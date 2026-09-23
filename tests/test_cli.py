@@ -1,0 +1,161 @@
+from datetime import date
+
+import pytest
+
+from personal_trainer.cli import build_parser, render_table, resolve_range
+from personal_trainer.garmin.models import WeighIn
+
+
+def test_resolve_range_defaults_to_last_seven_days():
+    assert resolve_range(None, None, date(2026, 9, 21)) == (date(2026, 9, 15), date(2026, 9, 21))
+
+
+def test_resolve_range_keeps_explicit_bounds():
+    assert resolve_range(date(2026, 9, 1), date(2026, 9, 3), date(2026, 9, 21)) == (date(2026, 9, 1), date(2026, 9, 3))
+
+
+def test_parser_reads_iso_dates():
+    args = build_parser().parse_args(["weight", "--from", "2026-09-01", "--to", "2026-09-02", "--json"])
+    assert (args.command, args.start, args.end, args.json) == ("weight", date(2026, 9, 1), date(2026, 9, 2), True)
+
+
+def test_render_table_aligns_columns_and_shows_dash_for_none():
+    text = render_table([WeighIn(date(2026, 9, 20), 81.25, None, 18.5)])
+    lines = text.splitlines()
+    assert lines[0].split() == ["day", "weight_kg", "bmi", "body_fat_pct"]
+    assert lines[2].split() == ["2026-09-20", "81.25", "-", "18.5"]
+
+
+def test_render_table_handles_empty():
+    assert render_table([]) == "(no data)"
+
+
+def test_parser_reads_measure_add_tokens():
+    args = build_parser().parse_args(["measure", "add", "waist=90", "hips=100", "--date", "2026-09-21"])
+    assert (args.command, args.measure_command, args.readings, args.day) == (
+        "measure", "add", ["waist=90", "hips=100"], date(2026, 9, 21)
+    )
+
+
+def test_run_measure_add_then_list(tmp_path, capsys):
+    from personal_trainer.cli import run_measure
+    from personal_trainer.measurements.repository import MeasurementRepository
+
+    repo = MeasurementRepository(tmp_path / "personal_trainer.db")
+    parser = build_parser()
+    assert run_measure(parser.parse_args(["measure", "add", "waist=90", "--date", "2026-09-21"]), repo) == 0
+    assert run_measure(parser.parse_args(["measure", "list"]), repo) == 0
+    out = capsys.readouterr().out
+    assert "Saved 1 reading(s) for 2026-09-21." in out
+    assert "2026-09-21  waist  90.0" in out
+
+
+def test_run_measure_add_rejects_unknown_site(tmp_path, capsys):
+    from personal_trainer.cli import run_measure
+    from personal_trainer.measurements.repository import MeasurementRepository
+
+    repo = MeasurementRepository(tmp_path / "personal_trainer.db")
+    assert run_measure(build_parser().parse_args(["measure", "add", "ankle=20"]), repo) == 2
+    assert "unknown site" in capsys.readouterr().err
+    assert repo.list() == []
+
+
+def test_render_workouts_lists_sets_per_exercise():
+    from datetime import datetime
+    from personal_trainer.technogym.models import Exercise, WorkSet, WorkoutSession
+
+    s = WorkoutSession(datetime(2026, 9, 21, 13, 58), "Seduta 2", "P", 29, 151, [
+        Exercise("Panca", "Manubri", "StrengthLoad", 14, [WorkSet(8, 22.5, None), WorkSet(8, 22.5, None)]),
+        Exercise("Band", "Power band", "StrengthNoLoad", 4, [WorkSet(None, None, 30)]),
+    ])
+    from personal_trainer.cli import render_workouts
+    lines = render_workouts([s]).splitlines()
+    assert lines[0] == "2026-09-21 13:58  Seduta 2  29 min  151 kcal  volume 360 kg"
+    assert lines[1] == "    Panca [Manubri]: 8x22.5kg, 8x22.5kg"
+    assert lines[2] == "    Band [Power band]: 30s"
+
+
+def test_render_workouts_shows_utc_start_in_local_time():
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    from personal_trainer.cli import render_workouts
+    from personal_trainer.technogym.models import WorkoutSession
+
+    # Hevy reports UTC: 12:04 UTC on a summer day is 14:04 in Italy (CEST, UTC+2).
+    s = WorkoutSession(datetime(2026, 9, 23, 12, 4, tzinfo=timezone.utc), "Seduta A", "Hevy", 47, None, [])
+    first = render_workouts([s], tz=ZoneInfo("Europe/Rome")).splitlines()[0]
+    assert first.startswith("2026-09-23 14:04  Seduta A")
+
+
+def test_parser_reads_log_command():
+    args = build_parser().parse_args(["log", "--date", "2026-09-05", "--meal", "dinner", "--name", "Cena stimata", "--kcal", "900", "--protein", "60"])
+    assert (args.command, args.day, args.meal, args.name, args.kcal, args.protein, args.carb) == (
+        "log", date(2026, 9, 5), "dinner", "Cena stimata", 900.0, 60.0, None
+    )
+
+
+def test_parser_workouts_source_defaults_to_hevy():
+    args = build_parser().parse_args(["workouts"])
+    assert args.source == "hevy"
+
+
+def test_parser_workouts_source_can_select_technogym():
+    args = build_parser().parse_args(["workouts", "--source", "technogym"])
+    assert args.source == "technogym"
+
+
+def test_parser_rejects_unknown_workouts_source():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["workouts", "--source", "garmin"])
+
+
+def test_main_routes_workouts_to_hevy_by_default(monkeypatch):
+    import personal_trainer.cli as cli_module
+
+    calls = []
+    monkeypatch.setattr(cli_module, "_run_hevy", lambda start, end: calls.append(("hevy", start, end)) or [])
+    monkeypatch.setattr(
+        cli_module,
+        "_run_technogym",
+        lambda start, end: (_ for _ in ()).throw(AssertionError("technogym should not be called")),
+    )
+    assert cli_module.main(["workouts", "--from", "2026-09-01", "--to", "2026-09-02"]) == 0
+    assert calls == [("hevy", date(2026, 9, 1), date(2026, 9, 2))]
+
+
+def test_main_routes_workouts_to_technogym_when_source_flag_set(monkeypatch):
+    import personal_trainer.cli as cli_module
+
+    calls = []
+    monkeypatch.setattr(
+        cli_module,
+        "_run_hevy",
+        lambda start, end: (_ for _ in ()).throw(AssertionError("hevy should not be called")),
+    )
+    monkeypatch.setattr(cli_module, "_run_technogym", lambda start, end: calls.append(("technogym", start, end)) or [])
+    assert cli_module.main(["workouts", "--source", "technogym", "--from", "2026-09-01", "--to", "2026-09-02"]) == 0
+    assert calls == [("technogym", date(2026, 9, 1), date(2026, 9, 2))]
+
+
+def test_main_maps_hevy_auth_error_to_exit_code_3(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.hevy.client import HevyAuthError
+
+    def raise_auth_error(start, end):
+        raise HevyAuthError("bad key")
+
+    monkeypatch.setattr(cli_module, "_run_hevy", raise_auth_error)
+    assert cli_module.main(["workouts"]) == 3
+    assert "Authentication failed" in capsys.readouterr().err
+
+
+def test_main_maps_hevy_api_error_to_exit_code_5(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.hevy.client import HevyApiError
+
+    def raise_api_error(start, end):
+        raise HevyApiError("Pro required (HTTP 403)")
+
+    monkeypatch.setattr(cli_module, "_run_hevy", raise_api_error)
+    assert cli_module.main(["workouts"]) == 5
+    assert "Remote service error" in capsys.readouterr().err

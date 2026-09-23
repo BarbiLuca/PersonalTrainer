@@ -1,0 +1,170 @@
+"""Thin client over the YAZIO app API: one method per endpoint.
+
+YAZIO has no public API. These are the endpoints the mobile app calls, as
+documented by the community (saganos/yazio_public_api). The OAuth client id
+and secret below identify the YAZIO app itself, not the user, and are public.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime
+from typing import Any, Callable
+
+import requests
+
+from personal_trainer.config import YazioSettings
+
+BASE_URL = "https://yzapi.yazio.com/v15"
+APP_CLIENT_ID = "1_4hiybetvfksgw40o0sog4s884kwc840wwso8go4k8c04goo4c"
+APP_CLIENT_SECRET = "6rok2m65xuskgkgogw40wkkk8sw0osg84s8cggsc4woos4s8o"
+REQUEST_TIMEOUT_S = 30
+GOAL_KEYS = frozenset(
+    {"energy.energy", "nutrient.protein", "nutrient.carb", "nutrient.fat", "bodyvalue.weight", "activity.step", "water"}
+)
+
+HttpFactory = Callable[[], requests.Session]
+
+
+class YazioError(RuntimeError):
+    """Base class for YAZIO client failures."""
+
+
+class YazioAuthError(YazioError):
+    """Login rejected, or an endpoint called before ``login``."""
+
+
+class YazioClient:
+    """Authenticated session against the YAZIO API."""
+
+    def __init__(self, settings: YazioSettings, http_factory: HttpFactory = requests.Session) -> None:
+        """
+        @param settings: Account credentials.
+        @param http_factory: Builds the HTTP session; injected so tests avoid the network.
+        """
+        self._settings = settings
+        self._http = http_factory()
+        self._logged_in = False
+
+    def login(self) -> None:
+        """Obtain a bearer token with the OAuth password grant.
+
+        @throws YazioAuthError: Wrong credentials or unexpected response.
+        @throws requests.RequestException: Network failure.
+        """
+        response = self._http.post(
+            f"{BASE_URL}/oauth/token",
+            data={
+                "client_id": APP_CLIENT_ID,
+                "client_secret": APP_CLIENT_SECRET,
+                "grant_type": "password",
+                "username": self._settings.login,
+                "password": self._settings.password,
+            },
+            timeout=REQUEST_TIMEOUT_S,
+        )
+        if response.status_code in (400, 401):
+            raise YazioAuthError(f"YAZIO rejected the credentials (HTTP {response.status_code})")
+        response.raise_for_status()
+        token = response.json().get("access_token")
+        if not token:
+            raise YazioAuthError("Login response has no access_token")
+        self._http.headers["Authorization"] = f"Bearer {token}"
+        self._logged_in = True
+
+    def get_nutrients_daily(self, start: date, end: date) -> list[dict[str, Any]]:
+        """Energy and macronutrient totals per day, inclusive range, one call.
+
+        @param start: First day.
+        @param end: Last day.
+        @return: Raw list of ``{date, energy, protein, carb, fat, energy_goal}``.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get("/user/consumed-items/nutrients-daily", {"start": start.isoformat(), "end": end.isoformat()})
+
+    def get_exercises(self, day: date) -> dict[str, Any]:
+        """Exercise entries and the activity imported from Apple Health for one day.
+
+        @param day: Calendar day.
+        @return: Raw ``{training, custom_training, activity}``; ``activity`` carries steps and energy.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get("/user/exercises", {"date": day.isoformat()})
+
+    def get_goals(self, day: date) -> dict[str, float]:
+        """Daily goals set in the app, as of one day.
+
+        @param day: Calendar day.
+        @return: Raw map, keys such as ``energy.energy`` (kcal), ``nutrient.protein``
+            (g), ``bodyvalue.weight`` (kg), ``activity.step``, ``water`` (ml).
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get("/user/goals", {"date": day.isoformat()})
+
+    def update_goals(self, day: date, goals: dict[str, float]) -> None:
+        """Change one or more daily goals from ``day`` on; keys not given are left untouched.
+
+        @param day: First day the new goals apply to.
+        @param goals: Subset of the keys returned by ``get_goals``.
+        @throws ValueError: Empty map or a key YAZIO does not know.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        if not goals:
+            raise ValueError("update_goals needs at least one goal")
+        unknown = set(goals) - GOAL_KEYS
+        if unknown:
+            raise ValueError(f"Unknown goal keys: {sorted(unknown)}")
+        self._send("PATCH", "/user/goals", {"date": day.isoformat(), "goals": goals})
+
+    def add_simple_product(self, moment: datetime, daytime: str, name: str, nutrients: dict[str, float]) -> str:
+        """Log a quick entry (free text plus nutrient values) in the diary.
+
+        This is what the app's "quick add" does; no product lookup involved.
+
+        @param moment: Local date and time of the meal.
+        @param daytime: One of ``breakfast``, ``lunch``, ``dinner``, ``snack``.
+        @param name: Label shown in the diary.
+        @param nutrients: Keys as YAZIO names them: ``energy.energy`` (kcal),
+            ``nutrient.protein`` / ``nutrient.carb`` / ``nutrient.fat`` (grams).
+        @return: The id of the created entry, needed to delete it.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        entry_id = str(uuid.uuid4())
+        payload = {
+            "products": [],
+            "recipe_portions": [],
+            "simple_products": [
+                {
+                    "id": entry_id,
+                    "date": moment.strftime("%Y-%m-%d %H:%M:%S"),
+                    "daytime": daytime,
+                    "type": "simple_product",
+                    "name": name,
+                    "nutrients": nutrients,
+                    "is_ai_generated": False,
+                }
+            ],
+        }
+        self._send("POST", "/user/consumed-items", payload)
+        return entry_id
+
+    def delete_consumed_items(self, entry_ids: list[str]) -> None:
+        """Remove diary entries by id (products, recipes or quick entries alike).
+
+        @param entry_ids: Ids as returned by the API or by ``add_simple_product``.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        self._send("DELETE", "/user/consumed-items", entry_ids)
+
+    def _send(self, method: str, path: str, payload: Any) -> None:
+        if not self._logged_in:
+            raise YazioAuthError("YazioClient.login() must be called first")
+        response = self._http.request(method, f"{BASE_URL}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
+        response.raise_for_status()
+
+    def _get(self, path: str, params: dict[str, str]) -> Any:
+        if not self._logged_in:
+            raise YazioAuthError("YazioClient.login() must be called first")
+        response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
+        response.raise_for_status()
+        return response.json()

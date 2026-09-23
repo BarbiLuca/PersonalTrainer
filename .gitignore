@@ -1,0 +1,18 @@
+.venv/
+.env
+.garmin_tokens/
+__pycache__/
+*.pyc
+.pytest_cache/
+notes.md
+
+# Personal data: never commit
+*.db
+CLAUDE.md
+CONTEXT.md
+docs/
+.ai/
+.claude/
+
+# OS
+.DS_Store

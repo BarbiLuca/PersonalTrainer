@@ -1,0 +1,143 @@
+"""Typed views over the Garmin Connect responses we care about."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+
+def _seconds_to_minutes(value: int | None) -> int | None:
+    return None if value is None else round(value / 60)
+
+
+@dataclass(frozen=True)
+class DailySummary:
+    """One day of wellness data (from ``get_user_summary``)."""
+
+    day: date
+    steps: int | None
+    total_kcal: int | None
+    active_kcal: int | None
+    bmr_kcal: int | None
+    resting_hr: int | None
+    avg_stress: int | None
+    body_battery_high: int | None
+    body_battery_low: int | None
+
+    @classmethod
+    def from_api(cls, day: date, data: dict[str, Any]) -> "DailySummary":
+        """Map a ``usersummary-service`` response onto the model.
+
+        @param day: The day that was requested; Garmin echoes it in ``calendarDate``.
+        @param data: Raw response.
+        @return: Parsed summary. Missing metrics become ``None``.
+        """
+        return cls(
+            day=day,
+            steps=data.get("totalSteps"),
+            total_kcal=_as_int(data.get("totalKilocalories")),
+            active_kcal=_as_int(data.get("activeKilocalories")),
+            bmr_kcal=_as_int(data.get("bmrKilocalories")),
+            resting_hr=data.get("restingHeartRate"),
+            avg_stress=data.get("averageStressLevel"),
+            body_battery_high=data.get("bodyBatteryHighestValue"),
+            body_battery_low=data.get("bodyBatteryLowestValue"),
+        )
+
+
+@dataclass(frozen=True)
+class WeighIn:
+    """A single weigh-in (from ``get_weigh_ins``). Garmin stores weight in grams."""
+
+    day: date
+    weight_kg: float
+    bmi: float | None
+    body_fat_pct: float | None
+
+    @classmethod
+    def from_api(cls, entry: dict[str, Any]) -> "WeighIn":
+        """Map one item of ``allWeightMetrics`` onto the model.
+
+        @param entry: Raw weigh-in with ``calendarDate`` and ``weight`` in grams.
+        @return: Parsed weigh-in.
+        @throws KeyError: If ``calendarDate`` or ``weight`` is missing.
+        """
+        return cls(
+            day=date.fromisoformat(entry["calendarDate"]),
+            weight_kg=round(entry["weight"] / 1000, 2),
+            bmi=None if entry.get("bmi") is None else round(entry["bmi"], 1),
+            body_fat_pct=entry.get("bodyFat"),
+        )
+
+
+@dataclass(frozen=True)
+class SleepNight:
+    """One night of sleep (from ``get_sleep_data`` → ``dailySleepDTO``)."""
+
+    day: date
+    total_min: int | None
+    deep_min: int | None
+    light_min: int | None
+    rem_min: int | None
+    awake_min: int | None
+    score: int | None
+    avg_hrv: float | None
+
+    @classmethod
+    def from_api(cls, day: date, data: dict[str, Any]) -> "SleepNight":
+        """Map a ``sleep-service`` response onto the model.
+
+        @param day: The requested day.
+        @param data: Raw response; ``dailySleepDTO`` may be absent when no sleep was tracked.
+        @return: Parsed night. All metrics are ``None`` when nothing was recorded.
+        """
+        dto = data.get("dailySleepDTO") or {}
+        scores = dto.get("sleepScores") or {}
+        overall = scores.get("overall") or {}
+        return cls(
+            day=day,
+            total_min=_seconds_to_minutes(dto.get("sleepTimeSeconds")),
+            deep_min=_seconds_to_minutes(dto.get("deepSleepSeconds")),
+            light_min=_seconds_to_minutes(dto.get("lightSleepSeconds")),
+            rem_min=_seconds_to_minutes(dto.get("remSleepSeconds")),
+            awake_min=_seconds_to_minutes(dto.get("awakeSleepSeconds")),
+            score=overall.get("value"),
+            avg_hrv=dto.get("avgSleepHRV"),
+        )
+
+
+@dataclass(frozen=True)
+class Activity:
+    """A recorded workout (from ``get_activities_by_date``)."""
+
+    started_at: datetime
+    activity_type: str
+    name: str | None
+    duration_min: int | None
+    distance_km: float | None
+    kcal: int | None
+    avg_hr: int | None
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> "Activity":
+        """Map one activity summary onto the model.
+
+        @param data: Raw activity with ``startTimeLocal`` as ``YYYY-MM-DD HH:MM:SS``.
+        @return: Parsed activity.
+        @throws KeyError: If ``startTimeLocal`` is missing.
+        """
+        distance_m = data.get("distance")
+        return cls(
+            started_at=datetime.fromisoformat(data["startTimeLocal"]),
+            activity_type=(data.get("activityType") or {}).get("typeKey", "unknown"),
+            name=data.get("activityName"),
+            duration_min=_seconds_to_minutes(data.get("duration")),
+            distance_km=None if distance_m is None else round(distance_m / 1000, 2),
+            kcal=_as_int(data.get("calories")),
+            avg_hr=_as_int(data.get("averageHR")),
+        )
+
+
+def _as_int(value: float | int | None) -> int | None:
+    return None if value is None else round(value)

@@ -1,0 +1,288 @@
+"""Command line entry point: ``python -m personal_trainer.cli <command> [options]``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict, fields, is_dataclass
+from datetime import date, timedelta, tzinfo
+from typing import Callable, Sequence
+
+import requests
+from garminconnect import (
+    GarminConnectAuthenticationError,
+    GarminConnectConnectionError,
+    GarminConnectTooManyRequestsError,
+)
+
+from personal_trainer.config import (
+    ConfigError,
+    load_database_path,
+    load_garmin_settings,
+    load_hevy_settings,
+    load_technogym_settings,
+    load_yazio_settings,
+)
+from personal_trainer.garmin.client import GarminClient
+from personal_trainer.garmin.service import GarminService
+from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
+from personal_trainer.hevy.service import HevyService
+from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
+from personal_trainer.measurements.repository import MeasurementRepository
+from personal_trainer.technogym.client import TechnogymAuthError, TechnogymClient, TechnogymError
+from personal_trainer.technogym.service import TechnogymService
+from personal_trainer.yazio.client import YazioAuthError, YazioClient, YazioError
+from personal_trainer.yazio.service import MEAL_TIMES, YazioService
+
+DEFAULT_DAYS = 7
+WORKOUT_SOURCES = ("hevy", "technogym")
+
+GARMIN_COMMANDS = {
+    "summary": "Daily steps, calories, resting HR, stress, body battery (Garmin).",
+    "weight": "Weigh-ins (Garmin scale).",
+    "sleep": "Sleep duration, stages and score per night (Garmin).",
+    "activities": "Recorded rides and other Garmin activities.",
+}
+WORKOUT_COMMANDS = {
+    "workouts": "Gym sessions with exercises, sets and loads (Hevy by default; --source technogym for the old history).",
+}
+YAZIO_COMMANDS = {
+    "intake": "Daily calories and macros logged in the food diary (YAZIO).",
+}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Define the CLI commands and options.
+
+    @return: Configured argument parser.
+    """
+    parser = argparse.ArgumentParser(prog="personal_trainer", description="Query Garmin, Hevy, Technogym and YAZIO data.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("login", help="Authenticate to Garmin once and save the session tokens.")
+
+    for name, help_text in {**GARMIN_COMMANDS, **WORKOUT_COMMANDS, **YAZIO_COMMANDS}.items():
+        cmd = sub.add_parser(name, help=help_text)
+        cmd.add_argument("--from", dest="start", type=date.fromisoformat, help="YYYY-MM-DD")
+        cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="YYYY-MM-DD")
+        cmd.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+        if name in WORKOUT_COMMANDS:
+            cmd.add_argument(
+                "--source",
+                choices=WORKOUT_SOURCES,
+                default="hevy",
+                help="Workout tracker to read from (default: hevy).",
+            )
+
+    log = sub.add_parser("log", help="Add an estimated meal to the YAZIO diary as a quick entry.")
+    log.add_argument("--date", dest="day", type=date.fromisoformat, help="YYYY-MM-DD, default today.")
+    log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner")
+    log.add_argument("--name", required=True, help="Label shown in the diary.")
+    log.add_argument("--kcal", type=float, required=True)
+    log.add_argument("--protein", type=float, help="grams")
+    log.add_argument("--carb", type=float, help="grams")
+    log.add_argument("--fat", type=float, help="grams")
+
+    measure = sub.add_parser("measure", help="Body circumferences (tape measure), stored locally.")
+    measure_sub = measure.add_subparsers(dest="measure_command", required=True)
+
+    add = measure_sub.add_parser("add", help=f"Record readings in cm. Sites: {', '.join(SITES)}.")
+    add.add_argument("readings", nargs="+", metavar="SITE=CM", help="e.g. waist=90 hips=100")
+    add.add_argument("--date", dest="day", type=date.fromisoformat, help="YYYY-MM-DD, default today.")
+
+    show = measure_sub.add_parser("list", help="Show recorded readings.")
+    show.add_argument("--from", dest="start", type=date.fromisoformat, help="YYYY-MM-DD")
+    show.add_argument("--to", dest="end", type=date.fromisoformat, help="YYYY-MM-DD")
+    show.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+
+    return parser
+
+
+def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
+    """Fill in missing bounds: default is the last ``DEFAULT_DAYS`` days up to today.
+
+    @param start: Explicit first day or ``None``.
+    @param end: Explicit last day or ``None``.
+    @param today: Reference day for the defaults.
+    @return: ``(start, end)`` with both bounds set.
+    """
+    end = end or today
+    start = start or end - timedelta(days=DEFAULT_DAYS - 1)
+    return start, end
+
+
+def render_table(rows: Sequence[object]) -> str:
+    """Format flat dataclass instances as an aligned text table.
+
+    @param rows: Dataclass instances of the same type.
+    @return: Table text, or a placeholder line when there are no rows.
+    """
+    if not rows:
+        return "(no data)"
+    names = [f.name for f in fields(rows[0])]
+    cells = [[_cell(getattr(r, n)) for n in names] for r in rows]
+    widths = [max(len(n), *(len(c[i]) for c in cells)) for i, n in enumerate(names)]
+    line = lambda values: "  ".join(v.ljust(w) for v, w in zip(values, widths))  # noqa: E731
+    return "\n".join([line(names), line(["-" * w for w in widths]), *(line(c) for c in cells)])
+
+
+def render_workouts(sessions: Sequence[object], tz: tzinfo | None = None) -> str:
+    """Format gym sessions as a header line per session plus one line per exercise.
+
+    Start times are shown in local time: Hevy reports UTC, so printing the raw
+    value put a 14:00 session at 12:00. Naive datetimes are taken as already local.
+
+    @param sessions: ``WorkoutSession`` instances.
+    @param tz: Zone to show start times in; ``None`` means the system's local zone.
+    @return: Text, or a placeholder line when there are no sessions.
+    """
+    if not sessions:
+        return "(no data)"
+    out: list[str] = []
+    for s in sessions:
+        out.append(
+            f"{s.started_at.astimezone(tz):%Y-%m-%d %H:%M}  {s.name}  {_cell(s.duration_min)} min  "
+            f"{_cell(s.kcal)} kcal  volume {s.volume_kg:.0f} kg"
+        )
+        for e in s.exercises:
+            sets = ", ".join(_format_set(w) for w in e.sets) or "-"
+            out.append(f"    {e.name} [{e.equipment}]: {sets}")
+    return "\n".join(out)
+
+
+def _format_set(w: object) -> str:
+    if w.reps is not None and w.weight_kg is not None:
+        return f"{w.reps}x{w.weight_kg:g}kg"
+    if w.reps is not None:
+        return f"{w.reps} reps"
+    if w.duration_s is not None:
+        return f"{w.duration_s}s"
+    return "?"
+
+
+def _cell(value: object) -> str:
+    return "-" if value is None else str(value)
+
+
+def _to_json(rows: Sequence[object]) -> str:
+    return json.dumps([asdict(r) if is_dataclass(r) else r for r in rows], default=str, indent=2)
+
+
+def _run_garmin(command: str, start: date, end: date) -> Sequence[object]:
+    settings = load_garmin_settings()
+    client = GarminClient(settings)
+    client.login(prompt_mfa=lambda: input("Garmin MFA code: "))
+    if command == "login":
+        print(f"Logged in. Tokens saved to {settings.tokenstore}")
+        return []
+    service = GarminService(client)
+    handlers: dict[str, Callable[[date, date], Sequence[object]]] = {
+        "summary": service.daily_summaries,
+        "weight": service.weigh_ins,
+        "sleep": service.sleep_nights,
+        "activities": service.activities,
+    }
+    return handlers[command](start, end)
+
+
+def _run_technogym(start: date, end: date) -> Sequence[object]:
+    client = TechnogymClient(load_technogym_settings())
+    client.login()
+    return TechnogymService(client).workout_sessions(start, end)
+
+
+def _run_hevy(start: date, end: date) -> Sequence[object]:
+    client = HevyClient(load_hevy_settings())
+    return HevyService(client).workout_sessions(start, end)
+
+
+def _run_yazio(start: date, end: date) -> Sequence[object]:
+    client = YazioClient(load_yazio_settings())
+    client.login()
+    return YazioService(client).daily_intake(start, end)
+
+
+def run_log(args: argparse.Namespace, service: YazioService) -> int:
+    """Handle ``log``: write one quick entry and print its id.
+
+    @param args: Parsed CLI arguments for the ``log`` command.
+    @param service: YAZIO service with a logged-in client.
+    @return: Process exit code.
+    """
+    day = args.day or date.today()
+    entry_id = service.log_quick_entry(day, args.meal, args.name, args.kcal, args.protein, args.carb, args.fat)
+    print(f"Logged '{args.name}' ({args.kcal:g} kcal) on {day} as {args.meal}. Entry id: {entry_id}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the CLI.
+
+    @param argv: Arguments without the program name; ``None`` reads ``sys.argv``.
+    @return: Process exit code.
+    """
+    args = build_parser().parse_args(argv)
+    if args.command == "measure":
+        return run_measure(args, MeasurementRepository(load_database_path()))
+    start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
+    try:
+        if args.command == "log":
+            client = YazioClient(load_yazio_settings())
+            client.login()
+            return run_log(args, YazioService(client))
+        if args.command in WORKOUT_COMMANDS:
+            rows = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
+        elif args.command in YAZIO_COMMANDS:
+            rows = _run_yazio(start, end)
+        else:
+            rows = _run_garmin(args.command, start, end)
+            if args.command == "login":
+                return 0
+    except ConfigError as exc:
+        print(f"Configuration error: {exc}", file=sys.stderr)
+        return 2
+    except (GarminConnectAuthenticationError, TechnogymAuthError, YazioAuthError, HevyAuthError) as exc:
+        print(f"Authentication failed: {exc}", file=sys.stderr)
+        return 3
+    except GarminConnectTooManyRequestsError:
+        print("Garmin rate limit hit, retry later.", file=sys.stderr)
+        return 4
+    except (GarminConnectConnectionError, TechnogymError, YazioError, HevyError, requests.RequestException) as exc:
+        print(f"Remote service error: {exc}", file=sys.stderr)
+        return 5
+
+    if args.json:
+        print(_to_json(rows))
+    elif args.command in WORKOUT_COMMANDS:
+        print(render_workouts(rows))
+    else:
+        print(render_table(rows))
+    return 0
+
+
+def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
+    """Handle ``measure add`` and ``measure list``; no remote service involved.
+
+    @param args: Parsed CLI arguments for the ``measure`` command.
+    @param repo: Storage for the readings.
+    @return: Process exit code.
+    """
+    if args.measure_command == "add":
+        day = args.day or date.today()
+        try:
+            readings = [parse_assignment(token, day) for token in args.readings]
+        except InvalidMeasurementError as exc:
+            print(f"Invalid reading: {exc}", file=sys.stderr)
+            return 2
+        repo.save(readings)
+        print(f"Saved {len(readings)} reading(s) for {day}.")
+        return 0
+
+    rows = repo.list(args.start, args.end)
+    print(_to_json(rows) if args.json else render_table(rows))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,17 @@
+[project]
+name = "personal-trainer"
+version = "0.1.0"
+description = "Personal diet and health data tooling (Garmin Connect queries)."
+requires-python = ">=3.12"
+dependencies = [
+    "garminconnect>=0.3.16",
+    "requests>=2.32",
+    "python-dotenv>=1.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
