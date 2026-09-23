@@ -33,7 +33,7 @@ Environment variables (`.env`):
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` |
 | `HEVY_API_KEY` | `workouts` (default source) |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `log` |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `log` |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
 
 ## Usage
@@ -51,6 +51,7 @@ Environment variables (`.env`):
 
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
+.venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)

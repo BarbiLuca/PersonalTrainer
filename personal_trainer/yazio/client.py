@@ -82,6 +82,37 @@ class YazioClient:
         """
         return self._get("/user/consumed-items/nutrients-daily", {"start": start.isoformat(), "end": end.isoformat()})
 
+    def get_consumed_items(self, day: date) -> dict[str, Any]:
+        """Diary entries of one day, without names or nutrients for products and recipes.
+
+        @param day: Calendar day.
+        @return: Raw ``{products, recipe_portions, simple_products}``; each entry has
+            ``daytime`` (meal slot) and ``date`` (when it was logged, not eaten).
+            Products carry ``product_id`` and ``amount`` in the product's base unit,
+            recipes ``recipe_id`` and ``portion_count``, quick entries ``name`` and ``nutrients``.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get("/user/consumed-items", {"date": day.isoformat()})
+
+    def get_product(self, product_id: str) -> dict[str, Any]:
+        """One product of the food database.
+
+        @param product_id: Id from a consumed product entry.
+        @return: Raw product with ``name``, ``base_unit`` (``g`` or ``ml``) and
+            ``nutrients`` per ONE base unit (kcal per gram, grams per gram).
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get(f"/products/{product_id}", {})
+
+    def get_recipe(self, recipe_id: str) -> dict[str, Any]:
+        """One recipe, the user's own or a public one.
+
+        @param recipe_id: Id from a consumed recipe entry.
+        @return: Raw recipe with ``name`` and ``nutrients`` per ONE portion.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._get(f"/recipes/{recipe_id}", {})
+
     def get_exercises(self, day: date) -> dict[str, Any]:
         """Exercise entries and the activity imported from Apple Health for one day.
 

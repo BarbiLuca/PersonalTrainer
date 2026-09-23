@@ -7,6 +7,7 @@ import json
 import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, timedelta, tzinfo
+from itertools import groupby
 from typing import Callable, Sequence
 
 import requests
@@ -49,6 +50,7 @@ WORKOUT_COMMANDS = {
 }
 YAZIO_COMMANDS = {
     "intake": "Daily calories and macros logged in the food diary (YAZIO).",
+    "meals": "Every food logged, grouped by day and meal with per-meal totals (YAZIO).",
 }
 
 
@@ -151,6 +153,31 @@ def render_workouts(sessions: Sequence[object], tz: tzinfo | None = None) -> str
     return "\n".join(out)
 
 
+def render_meals(entries: Sequence[object]) -> str:
+    """Format food entries as a subtotal line per day and meal plus one line per food.
+
+    Subtotals add up the rounded values shown below them, so the lines always sum.
+
+    @param entries: ``MealEntry`` instances, already ordered by day and meal.
+    @return: Text, or a placeholder line when there are no entries.
+    """
+    if not entries:
+        return "(no data)"
+    out: list[str] = []
+    for (day, meal), group in groupby(entries, key=lambda e: (e.day, e.meal)):
+        items = list(group)
+        total = lambda attr: sum(getattr(e, attr) for e in items)  # noqa: E731
+        out.append(f"{day} {meal}  {_macros(total('kcal'), total('protein_g'), total('carb_g'), total('fat_g'))}")
+        for e in items:
+            amount = "" if e.amount is None else f" {e.amount:g} {e.unit or ''}".rstrip()
+            out.append(f"    {e.name}{amount}: {_macros(e.kcal, e.protein_g, e.carb_g, e.fat_g)}")
+    return "\n".join(out)
+
+
+def _macros(kcal: int, protein_g: int, carb_g: int, fat_g: int) -> str:
+    return f"{kcal} kcal  P {protein_g}  C {carb_g}  F {fat_g}"
+
+
 def _format_set(w: object) -> str:
     if w.reps is not None and w.weight_kg is not None:
         return f"{w.reps}x{w.weight_kg:g}kg"
@@ -197,10 +224,15 @@ def _run_hevy(start: date, end: date) -> Sequence[object]:
     return HevyService(client).workout_sessions(start, end)
 
 
-def _run_yazio(start: date, end: date) -> Sequence[object]:
+def _run_yazio(command: str, start: date, end: date) -> Sequence[object]:
     client = YazioClient(load_yazio_settings())
     client.login()
-    return YazioService(client).daily_intake(start, end)
+    service = YazioService(client)
+    handlers: dict[str, Callable[[date, date], Sequence[object]]] = {
+        "intake": service.daily_intake,
+        "meals": service.meal_entries,
+    }
+    return handlers[command](start, end)
 
 
 def run_log(args: argparse.Namespace, service: YazioService) -> int:
@@ -234,7 +266,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command in WORKOUT_COMMANDS:
             rows = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
         elif args.command in YAZIO_COMMANDS:
-            rows = _run_yazio(start, end)
+            rows = _run_yazio(args.command, start, end)
         else:
             rows = _run_garmin(args.command, start, end)
             if args.command == "login":
@@ -256,6 +288,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(_to_json(rows))
     elif args.command in WORKOUT_COMMANDS:
         print(render_workouts(rows))
+    elif args.command == "meals":
+        print(render_meals(rows))
     else:
         print(render_table(rows))
     return 0

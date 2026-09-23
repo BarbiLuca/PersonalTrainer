@@ -35,3 +35,46 @@ class DailyIntake:
             fat_g=round(row.get("fat") or 0),
             goal_kcal=None if goal is None else round(goal),
         )
+
+
+@dataclass(frozen=True)
+class MealEntry:
+    """One food logged in a meal slot, with its nutrients already scaled to the amount eaten."""
+
+    day: date
+    meal: str
+    name: str
+    amount: float | None
+    unit: str | None
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+
+    @classmethod
+    def from_nutrients(
+        cls, day: date, meal: str, name: str, amount: float | None, unit: str | None, nutrients: dict[str, float], factor: float
+    ) -> "MealEntry":
+        """Build an entry from YAZIO nutrient keys multiplied by ``factor``.
+
+        @param day: Day of the diary.
+        @param meal: YAZIO meal slot (``breakfast``, ``lunch``, ``snack``, ``dinner``).
+        @param name: Food, recipe or quick entry label.
+        @param amount: Quantity eaten, ``None`` for quick entries.
+        @param unit: Unit of ``amount`` (``g``, ``ml``, ``portion``), ``None`` for quick entries.
+        @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys; missing keys count as zero.
+        @param factor: Multiplier turning ``nutrients`` into the amount eaten (grams, portions, or 1).
+        @return: Entry with values rounded to integers.
+        """
+        scaled = lambda key: round((nutrients.get(key) or 0) * factor)  # noqa: E731
+        return cls(
+            day=day,
+            meal=meal,
+            name=name,
+            amount=amount,
+            unit=unit,
+            kcal=scaled("energy.energy"),
+            protein_g=scaled("nutrient.protein"),
+            carb_g=scaled("nutrient.carb"),
+            fat_g=scaled("nutrient.fat"),
+        )

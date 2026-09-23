@@ -159,3 +159,33 @@ def test_main_maps_hevy_api_error_to_exit_code_5(monkeypatch, capsys):
     monkeypatch.setattr(cli_module, "_run_hevy", raise_api_error)
     assert cli_module.main(["workouts"]) == 5
     assert "Remote service error" in capsys.readouterr().err
+
+
+def test_parser_accepts_meals_command():
+    args = build_parser().parse_args(["meals", "--from", "2026-09-23"])
+    assert (args.command, args.start) == ("meals", date(2026, 9, 23))
+
+
+def test_render_meals_prints_one_subtotal_line_per_meal():
+    from personal_trainer.cli import render_meals
+    from personal_trainer.yazio.models import MealEntry
+
+    day = date(2026, 9, 23)
+    text = render_meals([
+        MealEntry(day, "lunch", "Albume d'uovo", 250, "g", 125, 25, 2, 0),
+        MealEntry(day, "lunch", "Gnocchi di patate fresche", 200, "g", 332, 8, 70, 1),
+        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4),
+    ])
+    assert text.splitlines() == [
+        "2026-09-23 lunch  457 kcal  P 33  C 72  F 1",
+        "    Albume d'uovo 250 g: 125 kcal  P 25  C 2  F 0",
+        "    Gnocchi di patate fresche 200 g: 332 kcal  P 8  C 70  F 1",
+        "2026-09-23 dinner  450 kcal  P 105  C 0  F 4",
+        "    Petto di pollo crudo 450 g: 450 kcal  P 105  C 0  F 4",
+    ]
+
+
+def test_render_meals_handles_empty():
+    from personal_trainer.cli import render_meals
+
+    assert render_meals([]) == "(no data)"

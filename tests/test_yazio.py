@@ -172,3 +172,89 @@ def test_update_goals_rejects_empty_or_unknown_keys():
         client.update_goals(date(2026, 9, 22), {})
     with pytest.raises(ValueError):
         client.update_goals(date(2026, 9, 22), {"calories": 1900})
+
+
+def logged_in_client():
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    http.get = lambda url, params=None, timeout=None: (http.calls.append((url, params)), FakeResponse({}))[1]
+    client.login()
+    return client, http
+
+
+def test_get_consumed_items_passes_iso_date():
+    client, http = logged_in_client()
+    client.get_consumed_items(date(2026, 9, 23))
+    assert http.calls[-1] == (f"{BASE_URL}/user/consumed-items", {"date": "2026-09-23"})
+
+
+def test_get_product_and_recipe_use_id_in_path():
+    client, http = logged_in_client()
+    client.get_product("p-1")
+    assert http.calls[-1] == (f"{BASE_URL}/products/p-1", {})
+    client.get_recipe("r-1")
+    assert http.calls[-1] == (f"{BASE_URL}/recipes/r-1", {})
+
+
+# Shapes as returned by the live API on 2026-09-23: product nutrients are per base
+# unit (gram), recipe nutrients per portion, quick entries carry absolute values.
+CHICKEN = {"name": "Petto di pollo crudo", "base_unit": "g", "nutrients": {"energy.energy": 1.0, "nutrient.protein": 0.233, "nutrient.fat": 0.008, "nutrient.carb": 0.0}}
+PECAN = {"name": "Noci pecan", "base_unit": "g", "nutrients": {"energy.energy": 7.3, "nutrient.protein": 0.1, "nutrient.fat": 0.72, "nutrient.carb": 0.04}}
+CAKE = {"name": "Torta di patate e banane", "nutrients": {"energy.energy": 14.772314, "nutrient.protein": 0.740384, "nutrient.carb": 3.074331, "nutrient.fat": 0.086508}}
+
+
+class DiaryClient:
+    def __init__(self, diaries):
+        self.diaries, self.product_calls = diaries, []
+
+    def get_consumed_items(self, day):
+        return self.diaries.get(day, {"products": [], "recipe_portions": [], "simple_products": []})
+
+    def get_product(self, product_id):
+        self.product_calls.append(product_id)
+        return {"chicken": CHICKEN, "pecan": PECAN}[product_id]
+
+    def get_recipe(self, recipe_id):
+        return CAKE
+
+
+def product(product_id, daytime, amount, logged_at="2026-09-23 07:00:00"):
+    return {"id": f"e-{product_id}-{amount}", "date": logged_at, "daytime": daytime, "type": "product", "product_id": product_id, "amount": amount}
+
+
+def test_meal_entries_scales_products_recipes_and_quick_entries():
+    from personal_trainer.yazio.models import MealEntry
+
+    diary = {
+        "products": [product("chicken", "dinner", 450)],
+        "recipe_portions": [{"id": "e-r", "date": "2026-09-23 06:55:48", "daytime": "breakfast", "type": "recipe_portion", "recipe_id": "cake", "portion_count": 14.7}],
+        "simple_products": [{"id": "e-s", "date": "2026-09-23 13:00:00", "daytime": "lunch", "type": "simple_product", "name": "Pasto non registrato (stima)", "nutrients": {"energy.energy": 650, "nutrient.protein": 60}}],
+    }
+    day = date(2026, 9, 23)
+    result = YazioService(DiaryClient({day: diary})).meal_entries(day, day)
+    assert result == [
+        MealEntry(day, "breakfast", "Torta di patate e banane", 14.7, "portion", 217, 11, 45, 1),
+        MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0),
+        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4),
+    ]
+
+
+def test_meal_entries_orders_by_meal_slot_not_logging_time_and_fetches_each_product_once():
+    # Dinner logged at 07:00 in the morning must still come after the snack.
+    diary = {
+        "products": [product("chicken", "dinner", 100, "2026-09-23 07:00:00"), product("pecan", "snack", 30, "2026-09-23 16:00:00"), product("pecan", "breakfast", 20, "2026-09-23 18:00:00")],
+        "recipe_portions": [],
+        "simple_products": [],
+    }
+    day = date(2026, 9, 23)
+    client = DiaryClient({day: diary})
+    result = YazioService(client).meal_entries(day, day)
+    assert [(e.meal, e.amount) for e in result] == [("breakfast", 20), ("snack", 30), ("dinner", 100)]
+    assert sorted(client.product_calls) == ["chicken", "pecan"]
+
+
+def test_meal_entries_covers_every_day_and_rejects_inverted_range():
+    client = DiaryClient({date(2026, 9, 22): {"products": [product("chicken", "lunch", 100)], "recipe_portions": [], "simple_products": []}})
+    result = YazioService(client).meal_entries(date(2026, 9, 21), date(2026, 9, 23))
+    assert [e.day for e in result] == [date(2026, 9, 22)]
+    with pytest.raises(ValueError):
+        YazioService(client).meal_entries(date(2026, 9, 2), date(2026, 9, 1))
