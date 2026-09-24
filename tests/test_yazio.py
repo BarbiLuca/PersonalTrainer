@@ -199,7 +199,12 @@ def test_get_product_and_recipe_use_id_in_path():
 # unit (gram), recipe nutrients per portion, quick entries carry absolute values.
 CHICKEN = {"name": "Petto di pollo crudo", "base_unit": "g", "nutrients": {"energy.energy": 1.0, "nutrient.protein": 0.233, "nutrient.fat": 0.008, "nutrient.carb": 0.0}}
 PECAN = {"name": "Noci pecan", "base_unit": "g", "nutrients": {"energy.energy": 7.3, "nutrient.protein": 0.1, "nutrient.fat": 0.72, "nutrient.carb": 0.04}}
-CAKE = {"name": "Torta di patate e banane", "nutrients": {"energy.energy": 14.772314, "nutrient.protein": 0.740384, "nutrient.carb": 3.074331, "nutrient.fat": 0.086508}}
+CAKE = {
+    "name": "Torta di patate e banane",
+    "portion_count": 121,
+    "nutrients": {"energy.energy": 14.772314, "nutrient.protein": 0.740384, "nutrient.carb": 3.074331, "nutrient.fat": 0.086508},
+    "servings": [{"name": n, "amount": a, "base_unit": "g"} for n, a in (("Farina di carrube", 50.0), ("Farina d'avena", 125.0), ("Manitoba", 90.0), ("Albume", 500.0), ("Patate dolci", 245.0), ("Banana", 240.0), ("Uvetta", 50.0), ("Truvia", 50.0))],
+}
 
 
 class DiaryClient:
@@ -232,7 +237,7 @@ def test_meal_entries_scales_products_recipes_and_quick_entries():
     day = date(2026, 9, 23)
     result = YazioService(DiaryClient({day: diary})).meal_entries(day, day)
     assert result == [
-        MealEntry(day, "breakfast", "Torta di patate e banane", 14.7, "portion", 217, 11, 45, 1),
+        MealEntry(day, "breakfast", "Torta di patate e banane", 147, "g", 217, 11, 45, 1),
         MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0),
         MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4),
     ]
@@ -258,3 +263,40 @@ def test_meal_entries_covers_every_day_and_rejects_inverted_range():
     assert [e.day for e in result] == [date(2026, 9, 22)]
     with pytest.raises(ValueError):
         YazioService(client).meal_entries(date(2026, 9, 2), date(2026, 9, 1))
+
+
+def test_grams_per_portion_follows_the_cooked_weight_method():
+    from personal_trainer.yazio.service import grams_per_portion
+
+    assert grams_per_portion(1350, 121) == 10  # cake, 1210 g cooked, logged as a tenth
+    assert grams_per_portion(100, 80) == 1  # small dish, 80 g cooked
+    assert grams_per_portion(500, 110) == 10  # pasta that gains water, 1100 g cooked
+    assert grams_per_portion(1350, 4) is None  # real portions, e.g. a public recipe
+    assert grams_per_portion(0, 10) is None
+
+
+def recipe_diary(recipe_id, eaten):
+    return {"products": [], "simple_products": [], "recipe_portions": [{"id": "e", "date": "2026-09-24 07:00:00", "daytime": "lunch", "type": "recipe_portion", "recipe_id": recipe_id, "portion_count": eaten}]}
+
+
+class RecipeClient(DiaryClient):
+    def __init__(self, diary, recipe):
+        super().__init__({date(2026, 9, 24): diary})
+        self.recipe = recipe
+
+    def get_recipe(self, recipe_id):
+        return self.recipe
+
+
+def test_meal_entries_keeps_portions_when_the_recipe_is_not_in_grams():
+    recipe = {"name": "Lasagne", "portion_count": 4, "nutrients": {"energy.energy": 600}, "servings": [{"amount": 1200.0, "base_unit": "g"}]}
+    day = date(2026, 9, 24)
+    [entry] = YazioService(RecipeClient(recipe_diary("r", 1), recipe)).meal_entries(day, day)
+    assert (entry.amount, entry.unit, entry.kcal) == (1, "portion", 600)
+
+
+def test_meal_entries_keeps_portions_when_an_ingredient_is_not_weighed():
+    recipe = {"name": "Frittata", "portion_count": 300, "nutrients": {"energy.energy": 1.5}, "servings": [{"amount": 250.0, "base_unit": "g"}, {"amount": 2.0, "base_unit": "piece"}]}
+    day = date(2026, 9, 24)
+    [entry] = YazioService(RecipeClient(recipe_diary("r", 120), recipe)).meal_entries(day, day)
+    assert (entry.amount, entry.unit) == (120, "portion")

@@ -17,6 +17,15 @@ MEAL_TIMES = {
 }
 # Order meals are eaten in; the entry timestamps are logging times and cannot be used.
 MEAL_ORDER = ("breakfast", "lunch", "snack", "dinner")
+# Luca sets a recipe's portion count to its cooked weight in grams, or to a tenth of it
+# when the dish is over 999 g (YAZIO's portion cap). Which one applies is inferred from
+# the cooked/raw yield each reading implies: cakes and roasts lose water (~0.7-0.9),
+# pasta and rice gain it (~2-3). The two readings differ 10x, the band only 6x, so at
+# most one fits; recipes with real portions (e.g. 4 slices) fit neither.
+GRAMS_PER_PORTION_CANDIDATES = (1, 10)
+MIN_COOKED_YIELD = 0.5
+MAX_COOKED_YIELD = 3.0
+WEIGHED_UNITS = frozenset({"g", "ml"})
 
 
 class YazioService:
@@ -72,10 +81,10 @@ class YazioService:
                 )
             for item in diary.get("recipe_portions", []):
                 recipe = _cached(recipes, item["recipe_id"], self._client.get_recipe)
-                portions = item["portion_count"]
-                entries.append(
-                    MealEntry.from_nutrients(day, item["daytime"], recipe["name"], portions, "portion", recipe["nutrients"], portions)
-                )
+                eaten = item["portion_count"]
+                grams = grams_per_portion(_raw_weight(recipe), recipe.get("portion_count") or 0)
+                amount, unit = (eaten, "portion") if grams is None else (round(eaten * grams, 1), "g")
+                entries.append(MealEntry.from_nutrients(day, item["daytime"], recipe["name"], amount, unit, recipe["nutrients"], eaten))
             for item in diary.get("simple_products", []):
                 entries.append(MealEntry.from_nutrients(day, item["daytime"], item["name"], None, None, item["nutrients"], 1))
             day += timedelta(days=1)
@@ -119,3 +128,27 @@ def _cached(cache: dict[str, dict[str, Any]], key: str, fetch: Callable[[str], d
     if key not in cache:
         cache[key] = fetch(key)
     return cache[key]
+
+
+def grams_per_portion(raw_g: float, portion_count: float) -> int | None:
+    """Cooked grams one recipe portion stands for, under Luca's cooked-weight method.
+
+    @param raw_g: Total raw weight of the ingredients.
+    @param portion_count: Portions the recipe is split into in YAZIO.
+    @return: 1 or 10, or ``None`` when neither gives a plausible cooking yield
+        (real portions, or missing weights): show portions then.
+    """
+    if raw_g <= 0 or portion_count <= 0:
+        return None
+    for grams in GRAMS_PER_PORTION_CANDIDATES:
+        if MIN_COOKED_YIELD <= portion_count * grams / raw_g <= MAX_COOKED_YIELD:
+            return grams
+    return None
+
+
+def _raw_weight(recipe: dict[str, Any]) -> float:
+    """Sum of ingredient weights; 0 when any ingredient is counted in pieces or servings."""
+    servings = recipe.get("servings") or []
+    if not servings or any(s.get("base_unit") not in WEIGHED_UNITS or not s.get("amount") for s in servings):
+        return 0
+    return sum(s["amount"] for s in servings)

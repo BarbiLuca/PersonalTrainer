@@ -63,7 +63,7 @@ Without the function, run the module from the repo root as below.
 
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
-.venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals
+.venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
