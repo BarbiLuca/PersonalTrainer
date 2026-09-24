@@ -38,6 +38,18 @@ Environment variables (`.env`):
 
 ## Usage
 
+Help and usage lines call the program `pt`: a zsh function that runs the CLI from any
+directory (kept in `~/.oh-my-zsh/custom/personal_trainer.zsh`, outside the repo):
+
+```sh
+pt() {
+  PYTHONPATH=~/PersonalTrainer ~/PersonalTrainer/.venv/bin/python -m personal_trainer.cli "$@"
+}
+```
+
+Every command has `--help` with its options, defaults and an example (`pt meals --help`).
+Without the function, run the module from the repo root as below.
+
 ```sh
 .venv/bin/python -m personal_trainer.cli --help
 

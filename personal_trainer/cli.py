@@ -54,51 +54,93 @@ YAZIO_COMMANDS = {
 }
 
 
+PROG = "pt"
+# One usage example per command, shown at the bottom of ``pt <command> --help``.
+EXAMPLES = {
+    "login": "pt login",
+    "summary": "pt summary --from 2026-09-01",
+    "weight": "pt weight --from 2026-09-10",
+    "sleep": "pt sleep --from 2026-09-10",
+    "activities": "pt activities --from 2026-09-01 --json",
+    "workouts": "pt workouts --from 2026-09-22\n  pt workouts --source technogym --from 2026-08-01",
+    "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
+    "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
+    "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
+    "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
+    "list": "pt measure list --from 2026-09-01",
+}
+
+
 def build_parser() -> argparse.ArgumentParser:
-    """Define the CLI commands and options.
+    """Define the CLI commands and options; every command and option carries help text.
 
     @return: Configured argument parser.
     """
-    parser = argparse.ArgumentParser(prog="personal_trainer", description="Query Garmin, Hevy, Technogym and YAZIO data.")
-    sub = parser.add_subparsers(dest="command", required=True)
+    parser = argparse.ArgumentParser(
+        prog=PROG,
+        description="Query Garmin, Hevy, Technogym and YAZIO data. Run 'pt <command> --help' for a command's options.",
+    )
+    sub = parser.add_subparsers(dest="command", required=True, metavar="<command>", help="One of the commands below.")
 
-    sub.add_parser("login", help="Authenticate to Garmin once and save the session tokens.")
+    _add_command(sub, "login", "Authenticate to Garmin once and save the session tokens.")
 
     for name, help_text in {**GARMIN_COMMANDS, **WORKOUT_COMMANDS, **YAZIO_COMMANDS}.items():
-        cmd = sub.add_parser(name, help=help_text)
-        cmd.add_argument("--from", dest="start", type=date.fromisoformat, help="YYYY-MM-DD")
-        cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="YYYY-MM-DD")
+        cmd = _add_command(sub, name, help_text)
+        _add_range_options(cmd)
         cmd.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
         if name in WORKOUT_COMMANDS:
             cmd.add_argument(
                 "--source",
                 choices=WORKOUT_SOURCES,
                 default="hevy",
-                help="Workout tracker to read from (default: hevy).",
+                help="Workout tracker to read from: hevy (default, from 2026-09-22) or technogym (older history).",
             )
 
-    log = sub.add_parser("log", help="Add an estimated meal to the YAZIO diary as a quick entry.")
-    log.add_argument("--date", dest="day", type=date.fromisoformat, help="YYYY-MM-DD, default today.")
-    log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner")
-    log.add_argument("--name", required=True, help="Label shown in the diary.")
-    log.add_argument("--kcal", type=float, required=True)
-    log.add_argument("--protein", type=float, help="grams")
-    log.add_argument("--carb", type=float, help="grams")
-    log.add_argument("--fat", type=float, help="grams")
+    log = _add_command(sub, "log", "Add an estimated meal to the YAZIO diary as a quick entry.")
+    log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
+    log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner", help="Diary slot. Default: dinner.")
+    log.add_argument("--name", required=True, help="Label shown in the diary. Required.")
+    log.add_argument("--kcal", type=float, required=True, help="Estimated energy in kcal. Required.")
+    log.add_argument("--protein", type=float, help="Estimated protein in grams. Optional.")
+    log.add_argument("--carb", type=float, help="Estimated carbohydrates in grams. Optional.")
+    log.add_argument("--fat", type=float, help="Estimated fat in grams. Optional.")
 
-    measure = sub.add_parser("measure", help="Body circumferences (tape measure), stored locally.")
-    measure_sub = measure.add_subparsers(dest="measure_command", required=True)
+    measure = _add_command(sub, "measure", "Body circumferences (tape measure), stored locally. Subcommands: add, list.")
+    measure_sub = measure.add_subparsers(
+        dest="measure_command", required=True, metavar="<subcommand>", help="Run 'pt measure <subcommand> --help' for its options."
+    )
 
-    add = measure_sub.add_parser("add", help=f"Record readings in cm. Sites: {', '.join(SITES)}.")
-    add.add_argument("readings", nargs="+", metavar="SITE=CM", help="e.g. waist=90 hips=100")
-    add.add_argument("--date", dest="day", type=date.fromisoformat, help="YYYY-MM-DD, default today.")
+    add = _add_command(measure_sub, "add", f"Record readings in cm. Sites: {', '.join(SITES)}.")
+    add.add_argument("readings", nargs="+", metavar="SITE=CM", help="One or more readings, e.g. waist=90 hips=100.")
+    add.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the readings, YYYY-MM-DD. Default: today.")
 
-    show = measure_sub.add_parser("list", help="Show recorded readings.")
-    show.add_argument("--from", dest="start", type=date.fromisoformat, help="YYYY-MM-DD")
-    show.add_argument("--to", dest="end", type=date.fromisoformat, help="YYYY-MM-DD")
+    show = _add_command(measure_sub, "list", "Show recorded readings, oldest first.")
+    show.add_argument("--from", dest="start", type=date.fromisoformat, help="First day, YYYY-MM-DD. Default: no lower bound.")
+    show.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day, YYYY-MM-DD. Default: no upper bound.")
     show.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     return parser
+
+
+def _add_command(sub: argparse._SubParsersAction, name: str, help_text: str) -> argparse.ArgumentParser:
+    example = EXAMPLES.get(name)
+    return sub.add_parser(
+        name,
+        help=help_text,
+        description=help_text,
+        epilog=f"example:\n  {example}" if example else None,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+
+def _add_range_options(cmd: argparse.ArgumentParser) -> None:
+    cmd.add_argument(
+        "--from",
+        dest="start",
+        type=date.fromisoformat,
+        help=f"First day, YYYY-MM-DD. Default: the last {DEFAULT_DAYS} days up to --to.",
+    )
+    cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day, YYYY-MM-DD. Default: today.")
 
 
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
