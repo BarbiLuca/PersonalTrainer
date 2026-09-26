@@ -20,11 +20,15 @@ from garminconnect import (
 from personal_trainer.config import (
     ConfigError,
     load_database_path,
+    load_easycoop_settings,
     load_garmin_settings,
     load_hevy_settings,
     load_technogym_settings,
     load_yazio_settings,
 )
+from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
+from personal_trainer.easycoop.repository import CatalogueRepository
+from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
@@ -68,6 +72,7 @@ EXAMPLES = {
     "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
     "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
+    "sync": "pt catalog sync",
 }
 
 
@@ -78,7 +83,10 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog=PROG,
-        description="Query Garmin, Hevy, Technogym and YAZIO data. Run 'pt <command> --help' for a command's options.",
+        description=(
+            "Query Garmin, Hevy, Technogym, YAZIO and the EasyCoop catalogue. "
+            "Run 'pt <command> --help' for a command's options."
+        ),
     )
     sub = parser.add_subparsers(dest="command", required=True, metavar="<command>", help="One of the commands below.")
 
@@ -118,6 +126,19 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("--from", dest="start", type=date.fromisoformat, help="First day, YYYY-MM-DD. Default: no lower bound.")
     show.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day, YYYY-MM-DD. Default: no upper bound.")
     show.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+
+    catalog = _add_command(
+        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync."
+    )
+    catalog_sub = catalog.add_subparsers(
+        dest="catalog_command", required=True, metavar="<subcommand>", help="Run 'pt catalog <subcommand> --help' for its options."
+    )
+    _add_command(
+        catalog_sub,
+        "sync",
+        "Download the whole in-scope catalogue and replace the local copy (about 10 minutes). "
+        "If any category comes back incomplete, nothing is replaced.",
+    )
 
     return parser
 
@@ -299,6 +320,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "measure":
         return run_measure(args, MeasurementRepository(load_database_path()))
+    if args.command == "catalog":
+        try:
+            settings = load_easycoop_settings()
+        except ConfigError as exc:
+            print(f"Configuration error: {exc}", file=sys.stderr)
+            return 2
+        repository = CatalogueRepository(load_database_path())
+        return run_catalog(args, CatalogueService(EasyCoopClient(settings), repository, settings.page_size))
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
@@ -357,6 +386,26 @@ def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
 
     rows = repo.list(args.start, args.end)
     print(_to_json(rows) if args.json else render_table(rows))
+    return 0
+
+
+def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
+    """Handle ``catalog sync``: crawl the catalogue, print per-category progress and the final report.
+
+    @param args: Parsed CLI arguments for the ``catalog`` command.
+    @param service: Catalogue service wired to the EasyCoop client and the local database.
+    @return: Process exit code: 0 on success, 5 if the sync was aborted.
+    """
+    progress = lambda category, count: print(f"{category.name}: {count} products", file=sys.stderr)  # noqa: E731
+    try:
+        report = service.sync(on_category=progress)
+    except CatalogueIncompleteError as exc:
+        print(f"Catalogue sync aborted, the previous copy is unchanged. Incomplete category: {exc}", file=sys.stderr)
+        return 5
+    except (EasyCoopError, requests.RequestException) as exc:
+        print(f"Catalogue sync aborted, the previous copy is unchanged. Remote service error: {exc}", file=sys.stderr)
+        return 5
+    print(f"Catalogue synced: {report.products} products read ({report.listings} listings) at {report.synced_at:%Y-%m-%d %H:%M}.")
     return 0
 
 

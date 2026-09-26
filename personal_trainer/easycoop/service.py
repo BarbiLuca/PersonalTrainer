@@ -1,0 +1,131 @@
+"""Full sync of the EasyCoop catalogue into the local SQLite copy."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Callable, Protocol, Sequence
+
+from personal_trainer.easycoop.client import EasyCoopError
+from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category, CatalogueProduct
+from personal_trainer.easycoop.repository import CatalogueRepository
+
+# A single query never returns more than 10,000 results: later pages come back
+# empty with no error. Every in-scope category is well below it (Dispensa,
+# the largest, had 3,376 products on 2026-09-26).
+API_RESULT_CAP = 10_000
+
+OnCategory = Callable[[Category, int], None]
+
+
+class CatalogueIncompleteError(EasyCoopError):
+    """A category returned fewer products than it declared, or an empty page before its last one."""
+
+
+class CategoryProductsSource(Protocol):
+    """The part of ``EasyCoopClient`` the service needs; lets tests script the pages."""
+
+    def get_category_products(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class SyncReport:
+    """Outcome of a full sync.
+
+    ``products`` counts distinct skus; ``listings`` counts (category, product)
+    pairs, so a product listed in two categories counts once and twice.
+    """
+
+    products: int
+    listings: int
+    synced_at: datetime
+
+
+class CatalogueService:
+    """Downloads the in-scope categories page by page and swaps the local copy only when all of them are complete."""
+
+    def __init__(
+        self,
+        client: CategoryProductsSource,
+        repository: CatalogueRepository,
+        page_size: int,
+        categories: Sequence[Category] = CATALOGUE_CATEGORIES,
+        clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+    ) -> None:
+        """
+        @param client: EasyCoop client (or a scripted stand-in).
+        @param repository: Where the catalogue is stored.
+        @param page_size: Products per request, 1-500 (validated by the settings and the client).
+        @param categories: Categories to crawl; defaults to the in-scope catalogue.
+        @param clock: Returns the sync timestamp; injected so tests are deterministic.
+        """
+        self._client = client
+        self._repository = repository
+        self._page_size = page_size
+        self._categories = categories
+        self._clock = clock
+
+    def sync(self, on_category: OnCategory | None = None) -> SyncReport:
+        """Download every category and replace the local catalogue.
+
+        Everything is read into memory first; the database is written only
+        after every category passed the completeness check, in one transaction,
+        so a failure at any point leaves the previous copy as it was.
+
+        @param on_category: Called after each complete category with its product count (progress output).
+        @return: Counts and timestamp of the stored catalogue.
+        @throws CatalogueIncompleteError: If a category is incomplete (see ``_crawl_category``).
+        @throws EasyCoopApiError: If the API answers with an error, including attribute
+            errors on single products (no fallback yet: the whole sync fails).
+        @throws requests.RequestException: Network failure.
+        @throws sqlite3.Error: If the database cannot be written.
+        """
+        products: dict[str, CatalogueProduct] = {}
+        listings = 0
+        for category in self._categories:
+            items = self._crawl_category(category)
+            for item in items:
+                sku = str(item["sku"])
+                known = products.get(sku) or CatalogueProduct.from_api(item)
+                products[sku] = replace(known, categories=(*known.categories, category))
+            listings += len(items)
+            if on_category is not None:
+                on_category(category, len(items))
+
+        synced_at = self._clock()
+        self._repository.replace_all(list(products.values()), synced_at)
+        return SyncReport(products=len(products), listings=listings, synced_at=synced_at)
+
+    def _crawl_category(self, category: Category) -> list[dict[str, Any]]:
+        """Read all pages of one category and check them against its declared ``total_count``.
+
+        The check counts distinct skus, not rows: without a stable sort, pages
+        can shift and return one product twice and another never, which a row
+        count would not notice.
+
+        @throws CatalogueIncompleteError: On zero or over-cap totals, an empty page
+            before the last expected one, or fewer distinct products than declared.
+        """
+        first = self._client.get_category_products(category.uid, page=1, page_size=self._page_size)
+        total = int(first.get("total_count") or 0)
+        if total <= 0:
+            raise CatalogueIncompleteError(f"{category.name}: the API declares no products (category moved or renamed?)")
+        if total > API_RESULT_CAP:
+            raise CatalogueIncompleteError(
+                f"{category.name}: {total} products exceed the API cap of {API_RESULT_CAP} results per query"
+            )
+
+        expected_pages = math.ceil(total / self._page_size)
+        items: list[dict[str, Any]] = []
+        for page in range(1, expected_pages + 1):
+            body = first if page == 1 else self._client.get_category_products(category.uid, page, self._page_size)
+            page_items = body.get("items") or []
+            if not page_items:
+                raise CatalogueIncompleteError(f"{category.name}: page {page} of {expected_pages} is empty")
+            items.extend(page_items)
+
+        distinct = len({str(i["sku"]) for i in items})
+        if distinct != total:
+            raise CatalogueIncompleteError(f"{category.name}: read {distinct} of {total} products declared by the API")
+        return items

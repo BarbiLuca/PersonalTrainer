@@ -10,7 +10,8 @@ AI assistant) can reason on real measurements instead of assumptions.
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
 | YAZIO | Food diary: kcal and macros per day, in-app goals | Unofficial mobile-app endpoints |
-| Local SQLite | Body circumferences taken with a tape measure | — |
+| EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
 
 The unofficial APIs can break without notice.
 
@@ -35,6 +36,9 @@ Environment variables (`.env`):
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `log` |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
+| `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` |
+| `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
+| `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 |
 
 ## Usage
 
@@ -69,6 +73,9 @@ Without the function, run the module from the repo root as below.
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
 .venv/bin/python -m personal_trainer.cli measure add waist=90 hips=100 --date 2026-09-01
 .venv/bin/python -m personal_trainer.cli measure list
+
+# EasyCoop food catalogue: download it and replace the local copy (about 10 minutes)
+.venv/bin/python -m personal_trainer.cli catalog sync
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output.
@@ -84,6 +91,7 @@ personal_trainer/
   config.py         .env loading and validation
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
+  easycoop/         catalogue client, models, sync service and SQLite repository
 tests/              pytest suite, no network calls
 ```
 
@@ -97,3 +105,24 @@ tests/              pytest suite, no network calls
 
 Credentials, tokens, the measurement database and the personal notes
 (profile, goals, training programme) are git-ignored and never committed.
+
+## EasyCoop catalogue
+
+`catalog sync` downloads the food categories of the EasyCoop online shop (the
+list is `CATALOGUE_CATEGORIES` in `personal_trainer/easycoop/models.py`) page by
+page and replaces the local copy in one transaction. Every category must return
+as many distinct products as its declared `total_count`, with no empty page
+before the last one; otherwise the sync aborts and the previous copy stays as it
+was. A GraphQL error on any page also aborts the sync: some products make the
+API fail on their attributes, so today a full sync stops at the first of them.
+
+The catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
+not a physical store: a product may be missing or priced differently on the shelf.
+
+Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/repository.py`):
+
+| Table | Content |
+|---|---|
+| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON |
+| `catalogue_product_categories` | The in-scope categories each sku is listed in |
+| `catalogue_syncs` | Time of the last successful full sync |

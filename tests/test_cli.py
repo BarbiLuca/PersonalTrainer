@@ -218,3 +218,44 @@ def test_help_states_default_date_range():
     meals = dict(_subparsers(build_parser()))["meals"]
     helps = {a.dest: a.help for a in meals._actions}
     assert "today" in helps["end"] and "7 days" in helps["start"]
+
+
+def test_parser_reads_catalog_sync():
+    args = build_parser().parse_args(["catalog", "sync"])
+    assert (args.command, args.catalog_command) == ("catalog", "sync")
+
+
+class FakeCatalogueService:
+    def __init__(self, error=None):
+        self.error = error
+
+    def sync(self, on_category=None):
+        from datetime import datetime, timezone
+
+        from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES
+        from personal_trainer.easycoop.service import SyncReport
+
+        if self.error:
+            raise self.error
+        on_category(CATALOGUE_CATEGORIES[0], 623)
+        return SyncReport(products=7950, listings=9565, synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc))
+
+
+def test_run_catalog_sync_prints_progress_and_report(capsys):
+    from personal_trainer.cli import run_catalog
+
+    assert run_catalog(build_parser().parse_args(["catalog", "sync"]), FakeCatalogueService()) == 0
+    captured = capsys.readouterr()
+    assert "Frutta e Verdura: 623 products" in captured.err
+    assert "Catalogue synced: 7950 products read (9565 listings)" in captured.out
+
+
+def test_run_catalog_sync_reports_an_incomplete_sync_and_keeps_the_old_copy(capsys):
+    from personal_trainer.cli import run_catalog
+    from personal_trainer.easycoop.service import CatalogueIncompleteError
+
+    service = FakeCatalogueService(CatalogueIncompleteError("Dispensa: read 3375 of 3376 products declared by the API"))
+    assert run_catalog(build_parser().parse_args(["catalog", "sync"]), service) == 5
+    err = capsys.readouterr().err
+    assert "Dispensa: read 3375 of 3376" in err
+    assert "previous copy is unchanged" in err

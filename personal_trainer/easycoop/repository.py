@@ -1,0 +1,163 @@
+"""SQLite persistence for the EasyCoop catalogue.
+
+The tables live in the same file as the body measurements
+(``PERSONAL_TRAINER_DB``). The advisor also reads them with plain SQL, so the
+column comments below are the schema documentation.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any, Sequence
+
+from personal_trainer.easycoop.models import Category, CatalogueProduct
+
+_SCHEMA = (
+    """
+    CREATE TABLE IF NOT EXISTS catalogue_products (
+        sku                    TEXT PRIMARY KEY,  -- EasyCoop sku
+        name                   TEXT NOT NULL,
+        stock_status           TEXT NOT NULL,     -- IN_STOCK or OUT_OF_STOCK (online warehouse, not the store shelf)
+        regular_price          REAL,              -- EUR, full price
+        final_price            REAL,              -- EUR, price charged today (promo or bundle discount applied)
+        special_price          REAL,              -- EUR, promo price, NULL without a promo
+        special_from           TEXT,              -- ISO date, first day of the promo
+        special_to             TEXT,              -- ISO date, last day of the promo
+        unit                   TEXT,              -- price unit: KG, LT or PZ (piece)
+        unit_size              REAL,              -- package size in `unit`, e.g. 0.15 for a 150 g pot
+        price_per_unit         REAL,              -- EUR per kg / litre / piece, from regular_price
+        special_price_per_unit REAL,              -- EUR per kg / litre / piece, from special_price
+        variable_weight        INTEGER,           -- 1 if sold by actual weight (loose fresh items)
+        ean                    TEXT,
+        manufacturer           TEXT,
+        brand_line             TEXT,              -- product line, e.g. FIOR FIORE, VIVI VERDE
+        ingredients            TEXT,
+        allergens              TEXT,
+        organic                INTEGER,           -- 0/1, NULL when unknown
+        vegan                  INTEGER,           -- 0/1, NULL when unknown
+        gluten_free            INTEGER,           -- 0/1, NULL when unknown
+        nutrition_raw          TEXT               -- `valori_nutrizionali` JSON string as sent by the shop, unparsed
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS catalogue_product_categories (
+        sku           TEXT NOT NULL REFERENCES catalogue_products (sku),
+        category_uid  TEXT NOT NULL,  -- in-scope top-level category the product is listed in
+        category_name TEXT NOT NULL,
+        PRIMARY KEY (sku, category_uid)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS catalogue_syncs (
+        kind      TEXT PRIMARY KEY,  -- 'full'
+        synced_at TEXT NOT NULL      -- ISO timestamp with UTC offset of the last successful sync
+    )
+    """,
+)
+
+_PRODUCT_COLUMNS = (
+    "sku", "name", "stock_status", "regular_price", "final_price", "special_price", "special_from", "special_to",
+    "unit", "unit_size", "price_per_unit", "special_price_per_unit", "variable_weight", "ean", "manufacturer",
+    "brand_line", "ingredients", "allergens", "organic", "vegan", "gluten_free", "nutrition_raw",
+)
+_DATE_COLUMNS = {"special_from", "special_to"}
+_FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free"}
+FULL_SYNC = "full"
+
+
+class CatalogueRepository:
+    """Replace and read the local catalogue copy. One row per sku; categories in a side table."""
+
+    def __init__(self, db_path: Path) -> None:
+        """
+        @param db_path: SQLite file, shared with the other local data.
+        """
+        self._path = db_path
+
+    def _connect(self) -> sqlite3.Connection:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self._path)
+        for statement in _SCHEMA:
+            conn.execute(statement)
+        return conn
+
+    def replace_all(self, products: Sequence[CatalogueProduct], synced_at: datetime) -> None:
+        """Swap the whole catalogue for ``products`` and record the full-sync time, in one transaction.
+
+        If any write fails the transaction rolls back and the previous copy stays as it was.
+
+        @param products: The complete catalogue, one entry per sku.
+        @param synced_at: When the sync finished.
+        @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
+        """
+        placeholders = ", ".join("?" for _ in _PRODUCT_COLUMNS)
+        with closing(self._connect()) as conn, conn:
+            conn.execute("DELETE FROM catalogue_product_categories")
+            conn.execute("DELETE FROM catalogue_products")
+            for product in products:
+                conn.execute(
+                    f"INSERT INTO catalogue_products ({', '.join(_PRODUCT_COLUMNS)}) VALUES ({placeholders})",
+                    [_to_column(c, getattr(product, c)) for c in _PRODUCT_COLUMNS],
+                )
+                conn.executemany(
+                    "INSERT INTO catalogue_product_categories (sku, category_uid, category_name) VALUES (?, ?, ?)",
+                    [(product.sku, c.uid, c.name) for c in product.categories],
+                )
+            conn.execute(
+                "INSERT OR REPLACE INTO catalogue_syncs (kind, synced_at) VALUES (?, ?)",
+                (FULL_SYNC, synced_at.isoformat(timespec="seconds")),
+            )
+
+    def list_products(self) -> list[CatalogueProduct]:
+        """Every stored product with its categories, ordered by sku.
+
+        @return: The local catalogue.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        with closing(self._connect()) as conn:
+            categories: dict[str, list[Category]] = {}
+            for sku, uid, name in conn.execute(
+                "SELECT sku, category_uid, category_name FROM catalogue_product_categories ORDER BY sku, rowid"
+            ):
+                categories.setdefault(sku, []).append(Category(uid, name))
+            rows = conn.execute(f"SELECT {', '.join(_PRODUCT_COLUMNS)} FROM catalogue_products ORDER BY sku").fetchall()
+        return [
+            CatalogueProduct(
+                **{c: _from_column(c, v) for c, v in zip(_PRODUCT_COLUMNS, row)},
+                categories=tuple(categories.get(row[0], ())),
+            )
+            for row in rows
+        ]
+
+    def last_full_sync(self) -> datetime | None:
+        """When the last successful full sync finished.
+
+        @return: The timestamp, or ``None`` if the catalogue was never synced.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        with closing(self._connect()) as conn:
+            row = conn.execute("SELECT synced_at FROM catalogue_syncs WHERE kind = ?", (FULL_SYNC,)).fetchone()
+        return None if row is None else datetime.fromisoformat(row[0])
+
+
+def _to_column(column: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if column in _DATE_COLUMNS:
+        return value.isoformat()
+    if column in _FLAG_COLUMNS:
+        return int(value)
+    return value
+
+
+def _from_column(column: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if column in _DATE_COLUMNS:
+        return date.fromisoformat(value)
+    if column in _FLAG_COLUMNS:
+        return bool(value)
+    return value
