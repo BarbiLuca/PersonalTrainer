@@ -4,11 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from personal_trainer.easycoop.client import EasyCoopApiError
+from personal_trainer.easycoop.client import EasyCoopApiError, EasyCoopClient
 from personal_trainer.easycoop.models import Category, CatalogueProduct
 from personal_trainer.easycoop.nutrition import NutritionFacts
 from personal_trainer.easycoop.repository import CatalogueRepository
 from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService, NutritionCoverage
+from tests.test_easycoop_client import SETTINGS, FakeHttp, FakeResponse
 
 DAIRY = Category("MTkyMDI=", "Latte, Latticini, Uova")
 SPORT = Category("MjgyMTY=", "Sport & Proteico")
@@ -30,6 +31,10 @@ def item(sku, name=None, stock="IN_STOCK", nutrition=None):
         "price_range": {"minimum_price": {"regular_price": {"value": 1.5}, "final_price": {"value": 1.5}}},
         "custom_attributesV2": {"items": attributes},
     }
+
+
+def replace_attributes(raw, attributes):
+    return {**raw, "custom_attributesV2": attributes}
 
 
 def page(total, *skus):
@@ -223,5 +228,19 @@ def test_sync_does_not_count_products_without_a_label_as_missing_attributes(tmp_
     assert service.sync().attributes_missing == 0
 
 
-def replace_attributes(raw, attributes):
-    return {**raw, "custom_attributesV2": attributes}
+
+def test_sync_through_the_real_client_keeps_a_page_whose_error_names_one_failing_product(tmp_path):
+    # The live API shape: `errors` names only the first failing product (index 1), the second (index 2) is null too.
+    items = [item("A", nutrition=SALAME_LABEL), replace_attributes(item("B"), None), replace_attributes(item("C"), None)]
+    body = {
+        "errors": [{"message": "Internal server error", "path": ["products", "items", 1, "custom_attributesV2"]}],
+        "data": {"products": {"total_count": 3, "items": items}},
+    }
+    client = EasyCoopClient(SETTINGS, http_factory=lambda: FakeHttp(FakeResponse(body)), sleep=lambda s: None)
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    service = CatalogueService(client, repo, page_size=3, categories=(DAIRY,), clock=lambda: NOW)
+
+    report = service.sync()
+
+    assert (report.products, report.attributes_missing) == (3, 2)
+    assert {p.sku: p.attributes_missing for p in repo.list_products()} == {"A": False, "B": True, "C": True}

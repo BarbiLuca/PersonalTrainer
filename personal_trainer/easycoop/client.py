@@ -50,8 +50,6 @@ query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
 
 HttpFactory = Callable[[], requests.Session]
 Sleep = Callable[[float], None]
-# Decides from the GraphQL ``errors`` and ``data`` whether a response is still usable.
-ErrorTolerance = Callable[[list[dict[str, Any]], dict[str, Any]], bool]
 
 
 class EasyCoopError(RuntimeError):
@@ -82,15 +80,15 @@ class EasyCoopClient:
     def get_category_products(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]:
         """One page of the products of a category, with prices, stock and all custom attributes.
 
-        @param category_uid: Category ``uid`` (base64 of the numeric id, e.g. ``MTkyMDI=``).
-        @param page: 1-based page number.
-        @param page_size: Items per page, 1-500.
         For some products the shop's server fails on ``custom_attributesV2``
         ("Internal server error"). The page still comes back whole: those products
         have ``custom_attributesV2: null`` and the rest are complete, so such errors
         are tolerated and the page returned. Callers spot the failed products by the
         ``null``, not by the error list, which names only the first of them.
 
+        @param category_uid: Category ``uid`` (base64 of the numeric id, e.g. ``MTkyMDI=``).
+        @param page: 1-based page number.
+        @param page_size: Items per page, 1-500.
         @return: Raw ``products`` object: ``{"total_count", "items": [...]}``.
         @throws ValueError: If ``page_size`` is outside 1-500 (above 500 the API silently returns nothing).
         @throws EasyCoopApiError: On an HTTP error, a GraphQL error anywhere but a product's
@@ -100,20 +98,23 @@ class EasyCoopClient:
         if not 1 <= page_size <= EasyCoopSettings.MAX_PAGE_SIZE:
             raise ValueError(f"page_size must be between 1 and {EasyCoopSettings.MAX_PAGE_SIZE}, got {page_size}")
         variables = {"uid": category_uid, "pageSize": page_size, "currentPage": page}
-        data = self._query(
-            CATEGORY_PRODUCTS_QUERY,
-            variables,
-            context=f"category {category_uid} page {page}",
-            tolerate=_is_page_with_failed_attributes,
-        )
+        context = f"category {category_uid} page {page}"
+        data, errors = self._query(CATEGORY_PRODUCTS_QUERY, variables, context)
+        if errors and not _is_page_with_failed_attributes(errors, data):
+            raise EasyCoopApiError(f"EasyCoop GraphQL error on {context}: {_describe_errors(errors)}")
         products = data.get("products")
         if not isinstance(products, dict):
-            raise EasyCoopApiError(f"EasyCoop returned no products for category {category_uid} page {page}")
+            raise EasyCoopApiError(f"EasyCoop returned no products for {context}")
         return products
 
     def _query(
-        self, query: str, variables: dict[str, Any], context: str, tolerate: ErrorTolerance = lambda errors, data: False
-    ) -> dict[str, Any]:
+        self, query: str, variables: dict[str, Any], context: str
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """Send one GraphQL GET and return its ``data`` and ``errors``, both empty when absent.
+
+        GraphQL errors are returned, not raised: whether a response with errors
+        is still usable depends on the query.
+        """
         if self._has_requested:
             self._sleep(self._settings.request_delay_s)
         self._has_requested = True
@@ -130,18 +131,19 @@ class EasyCoopClient:
             body = response.json()
         except ValueError as exc:
             raise EasyCoopApiError(f"EasyCoop returned a non-JSON body on {context}: {response.text[:200]}") from exc
-        errors = body.get("errors")
-        data = body.get("data") or {}
-        if errors and not tolerate(errors, data):
-            raise EasyCoopApiError(f"EasyCoop GraphQL error on {context}: {_describe_errors(errors)}")
-        return data
+        return body.get("data") or {}, body.get("errors") or []
 
 
 def _is_page_with_failed_attributes(errors: list[dict[str, Any]], data: dict[str, Any]) -> bool:
-    # Only the exact shape seen on the live API is tolerated: a page is present and
-    # every error is at products.items.<index>.custom_attributesV2. Any other error
-    # may mean missing products and must stop the sync.
-    return isinstance(data.get("products"), dict) and all(_is_attributes_path(e.get("path")) for e in errors)
+    # Only the exact shape seen on the live API is tolerated: a page whose items are
+    # all present, and every error at products.items.<index>.custom_attributesV2.
+    # Any other error may mean missing products and must stop the sync.
+    products = data.get("products")
+    return (
+        isinstance(products, dict)
+        and all(isinstance(item, dict) for item in products.get("items") or [])
+        and all(_is_attributes_path(error.get("path")) for error in errors)
+    )
 
 
 def _is_attributes_path(path: Any) -> bool:

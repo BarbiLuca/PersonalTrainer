@@ -93,7 +93,8 @@ class CatalogueProduct:
         @throws KeyError: If the item has no ``sku`` or an attribute has no ``code``.
         @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
         """
-        attributes = _attributes(item)
+        raw_attributes = item.get("custom_attributesV2")
+        attributes = _attributes(raw_attributes)
         prices = (item.get("price_range") or {}).get("minimum_price") or {}
         regular = _price(prices.get("regular_price"))
         special = item.get("special_price")
@@ -125,14 +126,14 @@ class CatalogueProduct:
             gluten_free=_flag(attributes.get("senza_glutine")),
             nutrition_raw=nutrition_raw,
             nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
-            attributes_missing=item.get("custom_attributesV2") is None,
+            attributes_missing=raw_attributes is None,
         )
 
 
-def _attributes(item: dict[str, Any]) -> dict[str, str]:
+def _attributes(raw: dict[str, Any] | None) -> dict[str, str]:
     """Flatten ``custom_attributesV2`` to ``code -> text``; select attributes give their first label."""
     flat: dict[str, str] = {}
-    for attribute in (item.get("custom_attributesV2") or {}).get("items") or []:
+    for attribute in (raw or {}).get("items") or []:
         options = attribute.get("selected_options")
         text = options[0].get("label") if options else attribute.get("value")
         if text not in (None, ""):

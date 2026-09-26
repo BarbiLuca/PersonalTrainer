@@ -136,3 +136,11 @@ def test_get_category_products_raises_on_errors_outside_product_attributes_even_
 
     with pytest.raises(EasyCoopApiError, match="Internal server error"):
         client.get_category_products("MTkxNTc=", page=1, page_size=100)
+
+
+def test_get_category_products_raises_when_a_tolerated_error_comes_with_a_null_product():
+    products = {"total_count": 2, "items": [{"sku": "7654715", "custom_attributesV2": None}, None]}
+    client, _ = make_client(FakeResponse({"errors": [attribute_error(0)], "data": {"products": products}}))
+
+    with pytest.raises(EasyCoopApiError, match="Internal server error"):
+        client.get_category_products("MTkxNTc=", page=1, page_size=100)
