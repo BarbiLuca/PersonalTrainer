@@ -75,7 +75,8 @@ _PRODUCT_COLUMNS = (
     "unit", "unit_size", "price_per_unit", "special_price_per_unit", "variable_weight", "ean", "manufacturer",
     "brand_line", "ingredients", "allergens", "organic", "vegan", "gluten_free", "nutrition_raw",
 )
-_NUTRITION_COLUMNS = NUTRITION_FIELDS
+# Every stored column: the product fields, then the parsed nutrition per 100 g.
+_COLUMNS = (*_PRODUCT_COLUMNS, *NUTRITION_FIELDS)
 _DATE_COLUMNS = {"special_from", "special_to"}
 _FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free"}
 FULL_SYNC = "full"
@@ -106,14 +107,13 @@ class CatalogueRepository:
         @param synced_at: When the sync finished.
         @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
         """
-        columns = (*_PRODUCT_COLUMNS, *_NUTRITION_COLUMNS)
-        placeholders = ", ".join("?" for _ in columns)
+        placeholders = ", ".join("?" for _ in _COLUMNS)
         with closing(self._connect()) as conn, conn:
             conn.execute("DELETE FROM catalogue_product_categories")
             conn.execute("DELETE FROM catalogue_products")
             for product in products:
                 conn.execute(
-                    f"INSERT INTO catalogue_products ({', '.join(columns)}) VALUES ({placeholders})",
+                    f"INSERT INTO catalogue_products ({', '.join(_COLUMNS)}) VALUES ({placeholders})",
                     [_to_column(c, getattr(product, c)) for c in _PRODUCT_COLUMNS] + _nutrition_values(product.nutrition),
                 )
                 conn.executemany(
@@ -137,12 +137,11 @@ class CatalogueRepository:
                 "SELECT sku, category_uid, category_name FROM catalogue_product_categories ORDER BY sku, rowid"
             ):
                 categories.setdefault(sku, []).append(Category(uid, name))
-            columns = (*_PRODUCT_COLUMNS, *_NUTRITION_COLUMNS)
-            rows = conn.execute(f"SELECT {', '.join(columns)} FROM catalogue_products ORDER BY sku").fetchall()
+            rows = conn.execute(f"SELECT {', '.join(_COLUMNS)} FROM catalogue_products ORDER BY sku").fetchall()
         products = []
         for row in rows:
             fields = {c: _from_column(c, v) for c, v in zip(_PRODUCT_COLUMNS, row)}
-            nutrition = NutritionFacts(*row[len(_PRODUCT_COLUMNS):])
+            nutrition = NutritionFacts(**dict(zip(NUTRITION_FIELDS, row[len(_PRODUCT_COLUMNS):])))
             products.append(CatalogueProduct(
                 **fields,
                 nutrition=None if fields["nutrition_raw"] is None else nutrition,
@@ -169,7 +168,7 @@ class CatalogueRepository:
         @param facts_by_sku: New per-100 g values keyed by sku; unknown skus are ignored.
         @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
         """
-        assignments = ", ".join(f"{c} = ?" for c in _NUTRITION_COLUMNS)
+        assignments = ", ".join(f"{c} = ?" for c in NUTRITION_FIELDS)
         with closing(self._connect()) as conn, conn:
             conn.executemany(
                 f"UPDATE catalogue_products SET {assignments} WHERE sku = ?",
@@ -188,7 +187,7 @@ class CatalogueRepository:
 
 
 def _nutrition_values(facts: NutritionFacts | None) -> list[float | None]:
-    return [None if facts is None else getattr(facts, c) for c in _NUTRITION_COLUMNS]
+    return [None if facts is None else getattr(facts, c) for c in NUTRITION_FIELDS]
 
 
 def _to_column(column: str, value: Any) -> Any:

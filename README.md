@@ -138,11 +138,13 @@ eight per-100 g columns:
 
 - the per-100 g (or per-100 ml) section is used; percent-of-reference-intake
   sections (`VNR`, `AR`, `RI`, any header with `%`) are ignored;
-- with only a portion section, values are scaled to 100 g when the header (or a
-  `HEADER` row) gives one size in g or ml, taking 1 ml = 1 g; otherwise NULL;
-- kcal come from the kcal figure, else from kJ / 4.184; when the kJ figure is
-  the smaller one the label swapped the units, and it is taken as kcal;
-- `<0,5 g` is stored as 0.5; values above 100 g or 900 kcal per 100 g are
+- only when no per-100 section gives any value, a portion section is scaled to
+  100 g if the header (or a `HEADER` row) gives one size in g or ml, taking
+  1 ml = 1 g; otherwise NULL;
+- kcal come from the kcal figure, else from kJ / 4.184. A kJ figure below the
+  kcal one is impossible: if the two keep the 4.184 ratio the units were
+  swapped and the smaller is taken as kcal, otherwise kcal stays NULL;
+- `<0,5 g` is stored as 0.5; values above 100 g or 950 kcal per 100 g are
   treated as unreadable;
 - anything unreadable stays NULL. The raw JSON is always kept, so after a
   parser fix `catalog reparse` recomputes the columns without downloading again.

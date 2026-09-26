@@ -17,14 +17,18 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, fields, replace
-from typing import Any, Iterable
+from dataclasses import dataclass, fields
+from typing import Iterable
 
 KJ_PER_KCAL = 4.184
+# Labels round both energy figures, so a true swap of the units gives a
+# kcal/kJ ratio near 4.184 but rarely exactly it.
+SWAPPED_RATIO_TOLERANCE = 0.1
 
-# Upper bounds per 100 g: pure fat is ~900 kcal and no nutrient exceeds 100 g.
-# A figure above them is a typo or a misread number, not a value to store.
-MAX_KCAL = 900.0
+# Upper bounds per 100 g: no nutrient exceeds 100 g, and pure fat is ~900 kcal,
+# with some margin because oils labelled in kJ only convert to just over 900
+# (3767 kJ = 900.3 kcal). A figure above them is a typo, not a value to store.
+MAX_KCAL = 950.0
 MAX_GRAMS = 100.0
 
 # Headers of percent-of-reference-intake columns: "VNR*", "%AR* per 100 g",
@@ -86,12 +90,18 @@ class NutritionFacts:
 
     @property
     def has_kcal_and_protein(self) -> bool:
-        """The parse-success rule: a label counts as parsed when both kcal and protein were read."""
+        """The parse-success rule: a label counts as parsed when both kcal and protein were read.
+
+        @return: True when neither ``kcal`` nor ``protein_g`` is ``None``.
+        """
         return self.kcal is not None and self.protein_g is not None
 
     @property
     def is_empty(self) -> bool:
-        """True when no field was read."""
+        """Whether the label gave nothing usable.
+
+        @return: True when every field is ``None``.
+        """
         return all(getattr(self, f.name) is None for f in fields(self))
 
 
@@ -101,9 +111,9 @@ NUTRITION_FIELDS: tuple[str, ...] = tuple(f.name for f in fields(NutritionFacts)
 def parse_nutrition(raw: str) -> NutritionFacts:
     """Read the per-100 g values out of one ``valori_nutrizionali`` string.
 
-    Among the usable sections (per-100 first, then portions scaled to 100 g),
-    the first that gives both kcal and protein wins; failing that, the first
-    that gives anything.
+    Portion sections, scaled to 100 g, are used only when no per-100 section
+    gives any value. Among the sections of the kind used, the first that gives
+    both kcal and protein wins; failing that, the first that gives anything.
 
     @param raw: The attribute as stored, a JSON object of sections.
     @return: The values found; all ``None`` when the JSON is malformed or no
@@ -128,11 +138,12 @@ def parse_nutrition(raw: str) -> NutritionFacts:
         elif size is not None:
             portions.append(_scale(_read_section(pairs), 100 / size))
 
-    candidates = [_within_bounds(c) for c in per_100 + portions]
-    for candidate in candidates:
-        if candidate.has_kcal_and_protein:
-            return candidate
-    return next((c for c in candidates if not c.is_empty), NutritionFacts())
+    usable = _non_empty(per_100) or _non_empty(portions)
+    return next((c for c in usable if c.has_kcal_and_protein), usable[0] if usable else NutritionFacts())
+
+
+def _non_empty(sections: list[NutritionFacts]) -> list[NutritionFacts]:
+    return [facts for facts in map(_within_bounds, sections) if not facts.is_empty]
 
 
 def _basis(header: str, pairs: list[tuple[str, str]]) -> float | None:
@@ -156,26 +167,31 @@ def _basis(header: str, pairs: list[tuple[str, str]]) -> float | None:
 def _read_section(pairs: Iterable[tuple[str, str]]) -> NutritionFacts:
     """Map a section's rows to nutrients; the first row for a nutrient wins."""
     values: dict[str, float] = {}
-    kcal: float | None = None
-    kj: float | None = None
+    energy: dict[str, float] = {}
     for label, value in pairs:
         name = _normalise_label(label)
         if not name or name.startswith(_ENERGY_LABEL_PREFIXES):
-            row_kj, row_kcal = _read_energy(label, value)
-            kj = kj if kj is not None else row_kj
-            kcal = kcal if kcal is not None else row_kcal
+            for unit, figure in _read_energy(label, value).items():
+                energy.setdefault(unit, figure)
             continue
         field = _FIELD_BY_LABEL.get(name)
         if field is not None and field not in values:
             grams = _read_grams(value)
             if grams is not None:
                 values[field] = grams
-    if kcal is not None and kj is not None and kj < kcal:
-        # "149 kJ/448 kcal": the units are swapped, since kJ is always 4.184 times kcal.
-        kcal = kj
-    elif kcal is None and kj is not None:
-        kcal = round(kj / KJ_PER_KCAL, 1)
-    return NutritionFacts(kcal=kcal, **values)
+    return NutritionFacts(kcal=_kcal(energy.get("kj"), energy.get("kcal")), **values)
+
+
+def _kcal(kj: float | None, kcal: float | None) -> float | None:
+    """kcal from the label's figures: the kcal one, else kJ / 4.184; ``None`` if they contradict each other."""
+    if kcal is None:
+        return None if kj is None else kj / KJ_PER_KCAL
+    if kj is None or kj >= kcal:
+        return kcal
+    # kJ below kcal is impossible as labelled. "168 kJ / 704 kcal" keeps the
+    # 4.184 ratio, so the units were swapped; "149 kJ / 448 kcal" fits neither way.
+    swapped = kj > 0 and abs(kcal / kj - KJ_PER_KCAL) <= SWAPPED_RATIO_TOLERANCE * KJ_PER_KCAL
+    return kj if swapped else None
 
 
 def _normalise_label(label: str) -> str:
@@ -188,35 +204,35 @@ def _normalise_label(label: str) -> str:
     return text.strip()
 
 
-def _read_energy(label: str, value: str) -> tuple[float | None, float | None]:
-    """Return ``(kJ, kcal)`` from one energy row; either may be ``None``."""
+def _read_energy(label: str, value: str) -> dict[str, float]:
+    """The energy figures of one row, keyed ``"kj"`` / ``"kcal"``; a unit is absent when unreadable."""
+    figures: dict[str, float] = {}
+    for unit, number in _energy_pairs(label, value):
+        figure = _energy_number(number)
+        if figure is not None:
+            figures.setdefault(unit, figure)
+    return figures
+
+
+def _energy_pairs(label: str, value: str) -> list[tuple[str, str]]:
+    """``(unit, number text)`` pairs of one energy row, in the order the label gives them."""
     units_first = _ENERGY_UNITS_FIRST.search(value)
     if units_first:
-        return _energy_number(units_first.group(1)), _energy_number(units_first.group(2))
+        return [("kj", units_first.group(1)), ("kcal", units_first.group(2))]
     numbers = _NUMBER.findall(value)
     if re.search(r"kj\s*/\s*kcal", label, re.IGNORECASE) and len(numbers) == 2:
         # "Energia (kj/kcal)": "1248 / 302"
-        return _energy_number(numbers[0]), _energy_number(numbers[1])
-    kj: float | None = None
-    kcal: float | None = None
-    unit_before = [(n, u) for u, n in _ENERGY_UNIT_BEFORE.findall(value)]
+        return [("kj", numbers[0]), ("kcal", numbers[1])]
+    unit_before = [(u.lower(), n) for u, n in _ENERGY_UNIT_BEFORE.findall(value)]
     # "Kcal 435  Kj 1828": when the value opens with a unit, every unit precedes its number.
-    pairs = unit_before if re.match(r"\s*(kcal|kj)", value, re.IGNORECASE) else _ENERGY.findall(value) or unit_before
-    for number, unit in pairs:
-        if unit.lower() == "kcal":
-            kcal = kcal if kcal is not None else _energy_number(number)
-        else:
-            kj = kj if kj is not None else _energy_number(number)
-    if kj is None and kcal is None and "%" not in value:
+    if re.match(r"\s*(kcal|kj)", value, re.IGNORECASE):
+        return unit_before
+    pairs = [(u.lower(), n) for n, u in _ENERGY.findall(value)] or unit_before
+    unit_in_label = re.search(r"\((kcal|kj)\)", label, re.IGNORECASE)
+    if not pairs and unit_in_label and numbers and "%" not in value:
         # "Energia (Kcal)": "92 g" -- the unit is in the label, the value's "g" is a typo.
-        unit_in_label = re.search(r"\((kcal|kj)\)", label, re.IGNORECASE)
-        number = _NUMBER.search(value)
-        if unit_in_label and number:
-            if unit_in_label.group(1).lower() == "kcal":
-                kcal = _energy_number(number.group())
-            else:
-                kj = _energy_number(number.group())
-    return kj, kcal
+        return [(unit_in_label.group(1).lower(), numbers[0])]
+    return pairs
 
 
 def _read_grams(value: str) -> float | None:
@@ -235,10 +251,14 @@ def _read_grams(value: str) -> float | None:
     return grams
 
 
-def _energy_number(text: str) -> float:
+def _energy_number(text: str) -> float | None:
+    """A number as labels write energy ("1.046", "314,5"); ``None`` for shapes like "1,046.5" or "1.2.3"."""
     if _THOUSANDS.fullmatch(text):
         text = text.replace(".", "")
-    return _to_float(text.rstrip(".,"))
+    try:
+        return _to_float(text.rstrip(".,"))
+    except ValueError:
+        return None
 
 
 def _to_float(text: str) -> float:
@@ -254,11 +274,10 @@ def _scale(facts: NutritionFacts, factor: float) -> NutritionFacts:
 
 def _within_bounds(facts: NutritionFacts) -> NutritionFacts:
     """Round, and drop values impossible per 100 g."""
-    cleaned: dict[str, Any] = {}
+    cleaned: dict[str, float] = {}
     for name in NUTRITION_FIELDS:
         value = getattr(facts, name)
-        if value is None:
-            continue
         limit, digits = (MAX_KCAL, 1) if name == "kcal" else (MAX_GRAMS, 2)
-        cleaned[name] = round(value, digits) if value <= limit else None
-    return replace(NutritionFacts(), **cleaned)
+        if value is not None and value <= limit:
+            cleaned[name] = round(value, digits)
+    return NutritionFacts(**cleaned)

@@ -155,7 +155,6 @@ def test_parse_reads_kcal_given_before_kj_and_in_brackets():
     assert parse_nutrition('{"Per 100 g":[{"Valore energetico":"350 Kcal (1464 kJ)"}]}').kcal == 350
 
 
-
 @pytest.mark.parametrize(
     "header",
     [
@@ -174,6 +173,7 @@ def test_parse_reads_energy_labels_abbreviated_or_with_both_units():
     # sku 4475868 (Zanella Nuvole) and sku 1108903 (Hummus Guru Jalapeno)
     assert parse_nutrition('{"Valori Nutrizionali medi per 100g":[{"Val. energetico":"485 kcal/2038 kJ"}]}').kcal == 485
     assert parse_nutrition('{"Valori medi per 100g":[{"Energia (kj/kcal)":"1248 / 302"}]}').kcal == 302
+
 
 def test_parse_reads_units_written_before_the_numbers():
     # sku 6627912, Madama Oliva Halkidiki
@@ -195,16 +195,22 @@ def test_parse_reads_kcal_written_before_a_single_number():
     assert (facts.kcal, facts.protein_g, facts.fibre_g) == (110, 16, 10)
 
 
-
 def test_parse_reads_each_unit_before_its_number():
     # sku 6763628, Le Streghe gallette di pane
     assert parse_nutrition('{"Valori medi 100 g":[{"Valore energetico":"Kcal 435  Kj 1828"}]}').kcal == 435
 
 
 def test_parse_takes_the_smaller_figure_as_kcal_when_the_label_swaps_the_units():
-    # sku 7525428, Masina filetto equino: a kJ figure is always 4.184 times the kcal one.
+    # sku 4456816, Prosciutto crudo light: 704 / 168 = 4.19, the kJ/kcal ratio with the units swapped.
+    raw = '{"Per 100 g":[{"Energia":"168 kJ / 704 kcal"},{"Proteine":"29 g"}]}'
+    assert parse_nutrition(raw).kcal == 168
+
+
+def test_parse_leaves_kcal_null_when_the_energy_figures_contradict_each_other():
+    # sku 7525428, Masina filetto equino: kJ below kcal, and 448 / 149 is not the 4.184 ratio either.
     raw = '{"Informazioni nutrizionali per 100 g di prodotto tal quale":[{"Energia":"149 kJ/448 kcal"},{"Proteine":"23,8 g"}]}'
-    assert parse_nutrition(raw).kcal == 149
+    assert (parse_nutrition(raw).kcal, parse_nutrition(raw).protein_g) == (None, 23.8)
+
 
 def test_parse_takes_the_energy_unit_from_the_label_when_the_value_says_grams():
     # sku 1128509, Patate Selenio: Coop own-brand produce, "Per porzione" listed before "Per 100g/100ml".
@@ -232,9 +238,24 @@ def test_parse_scales_a_per_portion_only_label_to_100_g():
 
 
 def test_parse_scales_a_portion_in_millilitres_as_grams():
-    raw = '{"Per porzione (250 ml)":[{"Energia":"450 kJ / 106 kcal"},{"Proteine":"8,0 g"}]}'
+    # sku 7045062, The alla pesca deteinato 250 ml, trimmed to its portion section.
+    raw = (
+        '{"Per porzione (250ml):":[{"Energia":"446 kJ / 105 kcal"},{"Carboidrati":"26,3 g"},'
+        '{"di cui Zuccheri":"26,3 g"},{"Proteine":"0 g"},{"Sale":"0 g"},{"Grassi":"0 g"}]}'
+    )
     facts = parse_nutrition(raw)
-    assert (facts.kcal, facts.protein_g) == (pytest.approx(42.4), pytest.approx(3.2))
+    assert (facts.kcal, facts.protein_g, facts.carbs_g) == (42, 0, pytest.approx(10.52))
+
+
+def test_parse_scales_a_30_g_portion_with_kj_only():
+    # sku 7859569, Noci sgusciate 250 G, trimmed to its portion section.
+    raw = (
+        '{"Per porzione (30 g)":[{"Energia":"853 kJ"},{"Grassi":"20 g"},{"di cui Acidi grassi saturi":"1,8 g"},'
+        '{"Carboidrati":"2,1 g"},{"di cui Zuccheri":"0,8 g"},{"Fibre":"2,0 g"},{"Proteine":"4,6 g"},{"Sale":"0 g"}]}'
+    )
+    facts = parse_nutrition(raw)
+    assert facts.kcal == pytest.approx(853 / 4.184 / 0.3, abs=0.1)
+    assert (facts.protein_g, facts.fat_g) == (pytest.approx(15.33), pytest.approx(66.67))
 
 
 def test_parse_scales_a_portion_named_in_a_header_row():
@@ -251,6 +272,14 @@ def test_parse_scales_a_portion_named_in_a_header_row():
 def test_parse_leaves_values_null_when_the_basis_is_unknown_or_ambiguous(header):
     raw = '{"%s":[{"Energia":"450 kJ / 106 kcal"},{"Proteine":"8,0 g"}]}' % header
     assert parse_nutrition(raw) == NutritionFacts()
+
+
+def test_parse_keeps_an_incomplete_per_100_section_rather_than_scaling_a_portion():
+    raw = (
+        '{"Per 100 g":[{"Energia":"314 kJ / 74 kcal"}],'
+        '"Per porzione (30 g)":[{"Energia":"94 kJ / 22 kcal"},{"Proteine":"3 g"}]}'
+    )
+    assert (parse_nutrition(raw).kcal, parse_nutrition(raw).protein_g) == (74, None)
 
 
 def test_parse_prefers_the_per_100_section_over_a_portion_section_listed_first():
@@ -285,6 +314,16 @@ def test_parse_ignores_sugar_like_rows_that_are_not_sugars():
 
 def test_parse_reads_salt_in_milligrams():
     assert parse_nutrition('{"Per 100 g":[{"Sale":"300 mg"}]}').salt_g == 0.3
+
+
+@pytest.mark.parametrize("energy", ["1,046.5 kJ", "kcal 1,234.5", "1.2.3 kcal"])
+def test_parse_leaves_a_malformed_energy_number_null_instead_of_failing(energy):
+    raw = '{"Per 100 g":[{"Energia":"%s"},{"Proteine":"8 g"}]}' % energy
+    assert (parse_nutrition(raw).kcal, parse_nutrition(raw).protein_g) == (None, 8)
+
+
+def test_parse_keeps_an_oil_whose_kj_figure_gives_just_over_900_kcal():
+    assert parse_nutrition('{"Per 100 ml":[{"Energia":"3767 kJ"},{"Grassi":"100 g"}]}').kcal == 900.3
 
 
 def test_parse_drops_values_impossible_per_100_g():

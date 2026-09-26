@@ -1,11 +1,10 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 from personal_trainer.easycoop.client import EasyCoopApiError
-from dataclasses import replace
-
 from personal_trainer.easycoop.models import Category, CatalogueProduct
 from personal_trainer.easycoop.nutrition import NutritionFacts
 from personal_trainer.easycoop.repository import CatalogueRepository
