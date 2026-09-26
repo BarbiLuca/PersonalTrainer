@@ -160,22 +160,70 @@ class YazioClient:
         @return: The id of the created entry, needed to delete it.
         @throws YazioAuthError: If called before ``login``.
         """
+        return self._post_entry("simple_products", "simple_product", moment, daytime, {
+            "name": name,
+            "nutrients": nutrients,
+            "is_ai_generated": False,
+        })
+
+    def add_product(
+        self,
+        moment: datetime,
+        daytime: str,
+        product_id: str,
+        amount: float,
+        serving: str | None = None,
+        serving_quantity: float | None = None,
+    ) -> str:
+        """Log a food-database product in the diary.
+
+        @param moment: Local date and time of the meal.
+        @param daytime: One of ``breakfast``, ``lunch``, ``dinner``, ``snack``.
+        @param product_id: Id as found in ``get_consumed_items`` entries.
+        @param amount: Quantity in the product's base unit (grams or ml).
+        @param serving: Optional app serving (``portion``, ``each``, ``teaspoon``...);
+            without it the app shows the plain base-unit amount.
+        @param serving_quantity: Number of servings, required together with ``serving``.
+        @return: The id of the created entry, needed to delete it.
+        @throws ValueError: ``serving`` and ``serving_quantity`` not given together.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        if (serving is None) != (serving_quantity is None):
+            raise ValueError("serving and serving_quantity must be given together")
+        return self._post_entry("products", "product", moment, daytime, {
+            "product_id": product_id,
+            "amount": amount,
+            "serving": serving,
+            "serving_quantity": serving_quantity,
+        })
+
+    def add_recipe_portion(self, moment: datetime, daytime: str, recipe_id: str, portion_count: float) -> str:
+        """Log portions of a recipe (the user's own or a public one) in the diary.
+
+        @param moment: Local date and time of the meal.
+        @param daytime: One of ``breakfast``, ``lunch``, ``dinner``, ``snack``.
+        @param recipe_id: Id as found in ``get_consumed_items`` entries.
+        @param portion_count: Portions eaten; fractions allowed.
+        @return: The id of the created entry, needed to delete it.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        return self._post_entry("recipe_portions", "recipe_portion", moment, daytime, {
+            "recipe_id": recipe_id,
+            "portion_count": portion_count,
+        })
+
+    def _post_entry(self, collection: str, entry_type: str, moment: datetime, daytime: str, fields: dict[str, Any]) -> str:
+        # The endpoint takes all three collections in every call, empty ones included.
         entry_id = str(uuid.uuid4())
-        payload = {
-            "products": [],
-            "recipe_portions": [],
-            "simple_products": [
-                {
-                    "id": entry_id,
-                    "date": moment.strftime("%Y-%m-%d %H:%M:%S"),
-                    "daytime": daytime,
-                    "type": "simple_product",
-                    "name": name,
-                    "nutrients": nutrients,
-                    "is_ai_generated": False,
-                }
-            ],
+        entry = {
+            "id": entry_id,
+            "date": moment.strftime("%Y-%m-%d %H:%M:%S"),
+            "daytime": daytime,
+            "type": entry_type,
+            **fields,
         }
+        payload: dict[str, list[dict[str, Any]]] = {"products": [], "recipe_portions": [], "simple_products": []}
+        payload[collection].append(entry)
         self._send("POST", "/user/consumed-items", payload)
         return entry_id
 
