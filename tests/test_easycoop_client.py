@@ -99,3 +99,40 @@ def test_get_category_products_rejects_page_size_the_api_would_silently_empty(pa
     with pytest.raises(ValueError, match="page_size"):
         client.get_category_products("MTkyMDI=", page=1, page_size=page_size)
     assert http.calls == []
+
+
+def attribute_error(index):
+    return {"message": "Internal server error", "path": ["products", "items", index, "custom_attributesV2"]}
+
+
+def test_get_category_products_returns_the_page_when_only_some_products_fail_on_their_attributes():
+    # Real behaviour (2026-09-26): the page comes back whole, the failing products with
+    # custom_attributesV2 null, and `errors` lists only the first of them.
+    products = {
+        "total_count": 3,
+        "items": [
+            {"sku": "7654715", "custom_attributesV2": {"items": []}},
+            {"sku": "4430218", "custom_attributesV2": None},
+            {"sku": "3692350", "custom_attributesV2": None},
+        ],
+    }
+    client, _ = make_client(FakeResponse({"errors": [attribute_error(1)], "data": {"products": products}}))
+
+    assert client.get_category_products("MTkxNTc=", page=1, page_size=100) == products
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        {"message": "Internal server error", "path": ["products", "items", 4, "price_range"]},
+        {"message": "Internal server error", "path": ["products", "items", "4", "custom_attributesV2"]},
+        {"message": "Internal server error", "path": ["products", "items", 4, "custom_attributesV2", "items"]},
+        {"message": "Internal server error"},
+    ],
+)
+def test_get_category_products_raises_on_errors_outside_product_attributes_even_with_data(error):
+    products = {"total_count": 1, "items": [{"sku": "7654715", "custom_attributesV2": None}]}
+    client, _ = make_client(FakeResponse({"errors": [attribute_error(0), error], "data": {"products": products}}))
+
+    with pytest.raises(EasyCoopApiError, match="Internal server error"):
+        client.get_category_products("MTkxNTc=", page=1, page_size=100)

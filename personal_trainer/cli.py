@@ -421,6 +421,7 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
     print(
         f"Catalogue synced: {report.products} products read ({report.listings} listings), "
         f"{report.nutrition.with_label} with a nutrition label, {_describe_failures(report.nutrition)}, "
+        f"{report.attributes_missing} without attributes (the shop's server fails on them), "
         f"at {report.synced_at:%Y-%m-%d %H:%M}."
     )
     return 0

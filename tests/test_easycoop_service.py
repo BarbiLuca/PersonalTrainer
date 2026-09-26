@@ -200,3 +200,28 @@ def test_reparse_nutrition_rewrites_the_columns_from_the_stored_json_without_the
     assert coverage == NutritionCoverage(with_label=2, parse_failures=1)
     assert offline.calls == []
     assert {p.sku: p.nutrition for p in repo.list_products()}["A"] == NutritionFacts(kcal=352, protein_g=25, fat_g=28)
+
+
+def test_sync_stores_a_product_whose_attributes_failed_without_them_and_passes_the_completeness_check(tmp_path):
+    broken = replace_attributes(item("B", name="Mandorle Sgusciate 250 G"), None)
+    items = [item("A", nutrition=SALAME_LABEL), broken, item("C", nutrition=SALAME_LABEL)]
+    service, client, repo = make_service(tmp_path, {(DAIRY.uid, 1): {"total_count": 3, "items": items}}, categories=(DAIRY,), page_size=3)
+
+    report = service.sync()
+
+    stored = {p.sku: p for p in repo.list_products()}
+    assert [sku for sku, p in stored.items() if p.nutrition is not None] == ["A", "C"]
+    assert (stored["B"].name, stored["B"].regular_price, stored["B"].categories) == ("Mandorle Sgusciate 250 G", 1.5, (DAIRY,))
+    assert (stored["B"].attributes_missing, stored["B"].nutrition_raw) == (True, None)
+    assert (report.products, report.attributes_missing) == (3, 1)
+    assert len(client.calls) == 1
+
+
+def test_sync_does_not_count_products_without_a_label_as_missing_attributes(tmp_path):
+    service, _, _ = make_service(tmp_path, {(DAIRY.uid, 1): page(1, "A")}, categories=(DAIRY,))
+
+    assert service.sync().attributes_missing == 0
+
+
+def replace_attributes(raw, attributes):
+    return {**raw, "custom_attributesV2": attributes}

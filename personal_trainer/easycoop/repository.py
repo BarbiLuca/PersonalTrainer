@@ -41,6 +41,8 @@ _SCHEMA = (
         vegan                  INTEGER,           -- 0/1, NULL when unknown
         gluten_free            INTEGER,           -- 0/1, NULL when unknown
         nutrition_raw          TEXT,              -- `valori_nutrizionali` JSON string as sent by the shop, unparsed
+        attributes_missing     INTEGER NOT NULL,  -- 1 if the shop's server failed on this product's attributes: every
+                                                  -- column from unit to nutrition_raw is then NULL as unknown, not absent
         -- Parsed from nutrition_raw, per 100 g (or 100 ml). NULL when the label does not give
         -- the value or cannot be read; all NULL when nutrition_raw is NULL. `catalog reparse`
         -- recomputes them from nutrition_raw without the network.
@@ -73,12 +75,12 @@ _SCHEMA = (
 _PRODUCT_COLUMNS = (
     "sku", "name", "stock_status", "regular_price", "final_price", "special_price", "special_from", "special_to",
     "unit", "unit_size", "price_per_unit", "special_price_per_unit", "variable_weight", "ean", "manufacturer",
-    "brand_line", "ingredients", "allergens", "organic", "vegan", "gluten_free", "nutrition_raw",
+    "brand_line", "ingredients", "allergens", "organic", "vegan", "gluten_free", "nutrition_raw", "attributes_missing",
 )
 # Every stored column: the product fields, then the parsed nutrition per 100 g.
 _COLUMNS = (*_PRODUCT_COLUMNS, *NUTRITION_FIELDS)
 _DATE_COLUMNS = {"special_from", "special_to"}
-_FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free"}
+_FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free", "attributes_missing"}
 FULL_SYNC = "full"
 
 

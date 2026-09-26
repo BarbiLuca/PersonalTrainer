@@ -68,12 +68,15 @@ class SyncReport:
 
     ``products`` counts distinct skus; ``listings`` counts (category, product)
     pairs, so a product listed in two categories counts once and twice.
+    ``attributes_missing`` counts the products stored without attributes because
+    the shop's server failed on them (see ``CatalogueProduct.attributes_missing``).
     """
 
     products: int
     listings: int
     synced_at: datetime
     nutrition: NutritionCoverage
+    attributes_missing: int
 
 
 class CatalogueService:
@@ -107,11 +110,14 @@ class CatalogueService:
         after every category passed the completeness check, in one transaction,
         so a failure at any point leaves the previous copy as it was.
 
+        Products whose attributes the shop's server fails on are stored without
+        them and count as read for the completeness check.
+
         @param on_category: Called after each complete category with its product count (progress output).
         @return: Counts and timestamp of the stored catalogue.
         @throws CatalogueIncompleteError: If a category is incomplete (see ``_crawl_category``).
-        @throws EasyCoopApiError: If the API answers with an error, including attribute
-            errors on single products (no fallback yet: the whole sync fails).
+        @throws EasyCoopApiError: If the API answers with an error other than a
+            failure on single products' attributes.
         @throws requests.RequestException: Network failure.
         @throws sqlite3.Error: If the database cannot be written.
         @throws KeyError: If a product in the response has no ``sku`` (malformed API data).
@@ -135,6 +141,7 @@ class CatalogueService:
             listings=listings,
             synced_at=synced_at,
             nutrition=NutritionCoverage.of(p.nutrition for p in products.values()),
+            attributes_missing=sum(p.attributes_missing for p in products.values()),
         )
 
     def reparse_nutrition(self) -> NutritionCoverage:

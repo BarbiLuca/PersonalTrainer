@@ -248,6 +248,7 @@ class FakeCatalogueService:
             listings=9565,
             synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc),
             nutrition=NutritionCoverage(with_label=5800, parse_failures=120),
+            attributes_missing=85,
         )
 
     def reparse_nutrition(self):
@@ -263,6 +264,7 @@ def test_run_catalog_sync_prints_progress_and_report(capsys):
     captured = capsys.readouterr()
     assert "Frutta e Verdura: 623 products" in captured.err
     assert "Catalogue synced: 7950 products read (9565 listings)" in captured.out
+    assert "85 without attributes (the shop's server fails on them)" in captured.out
     assert "5800 with a nutrition label, 120 parse failures (kcal or protein missing)" in captured.out
 
 

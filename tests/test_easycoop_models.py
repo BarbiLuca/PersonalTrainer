@@ -103,3 +103,18 @@ def test_catalogue_scope_is_the_eleven_food_categories_of_the_spec():
     assert len(CATALOGUE_CATEGORIES) == 11
     assert CATALOGUE_CATEGORIES[0].uid == "MTkxNTc=" and CATALOGUE_CATEGORIES[0].name == "Frutta e Verdura"
     assert CATALOGUE_CATEGORIES[-1].uid == "MjgyMTY=" and CATALOGUE_CATEGORIES[-1].name == "Sport & Proteico"
+
+
+def test_from_api_keeps_name_and_prices_of_a_product_whose_attributes_failed():
+    product = CatalogueProduct.from_api(api_item(custom_attributesV2=None))
+
+    assert product.attributes_missing is True
+    assert (product.name, product.regular_price, product.special_to) == (
+        "Semi Di Canapa Decorticati Biologici 150 G", 3.48, date(2026, 10, 7)
+    )
+    assert (product.nutrition_raw, product.nutrition, product.unit) == (None, None, None)
+
+
+def test_from_api_does_not_flag_a_product_that_simply_has_no_attributes():
+    assert CatalogueProduct.from_api(api_item(attributes=[])).attributes_missing is False
+    assert CatalogueProduct.from_api(api_item()).attributes_missing is False

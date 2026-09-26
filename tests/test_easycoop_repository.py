@@ -127,3 +127,14 @@ def test_repository_shares_the_database_file_with_measurements(tmp_path: Path):
     CatalogueRepository(path).replace_all([product()], SYNCED_AT)
 
     assert len(MeasurementRepository(path).list()) == 1
+
+
+def test_replace_all_roundtrips_the_attributes_missing_flag(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    failed = product(sku="4430218", attributes_missing=True, nutrition_raw=None, nutrition=None, ean=None)
+
+    repo.replace_all([failed, product()], SYNCED_AT)
+
+    assert {p.sku: p.attributes_missing for p in repo.list_products()} == {"4430218": True, "7207113": False}
+    with sqlite3.connect(tmp_path / "personal_trainer.db") as conn:
+        assert conn.execute("SELECT sku FROM catalogue_products WHERE attributes_missing = 1").fetchall() == [("4430218",)]

@@ -44,6 +44,9 @@ class CatalogueProduct:
     ``price_per_unit`` is EUR per kg, per litre or per piece. Attribute fields
     are ``None`` when the shop does not provide them. ``nutrition`` is the
     per-100 g reading of ``nutrition_raw``, ``None`` when the product has no label.
+    ``attributes_missing`` is set when the shop's server failed on the product's
+    attributes: every attribute field is then ``None`` because it is unknown, not
+    because the shop lacks it (name, prices, stock and categories are still read).
     """
 
     sku: str
@@ -69,6 +72,7 @@ class CatalogueProduct:
     gluten_free: bool | None
     nutrition_raw: str | None
     nutrition: NutritionFacts | None = None
+    attributes_missing: bool = False
     categories: tuple[Category, ...] = ()
 
     @classmethod
@@ -79,6 +83,10 @@ class CatalogueProduct:
         API has neither: per-unit prices are derived from ``misura_prezzo_chiaro``
         (package size in the ``tipo_misura`` unit). The result matches the shop's
         own ``transparent_price`` (final price per unit, in cents).
+
+        ``custom_attributesV2: null`` means the shop's server failed on this
+        product's attributes (see ``EasyCoopClient.get_category_products``); an
+        empty ``items`` list means the product simply has none.
 
         @param item: Raw product with ``price_range`` and ``custom_attributesV2``.
         @return: Parsed product.
@@ -117,6 +125,7 @@ class CatalogueProduct:
             gluten_free=_flag(attributes.get("senza_glutine")),
             nutrition_raw=nutrition_raw,
             nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
+            attributes_missing=item.get("custom_attributesV2") is None,
         )
 
 

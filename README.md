@@ -115,8 +115,15 @@ list is `CATALOGUE_CATEGORIES` in `personal_trainer/easycoop/models.py`) page by
 page and replaces the local copy in one transaction. Every category must return
 as many distinct products as its declared `total_count`, with no empty page
 before the last one; otherwise the sync aborts and the previous copy stays as it
-was. A GraphQL error on any page also aborts the sync: some products make the
-API fail on their attributes, so today a full sync stops at the first of them.
+was.
+
+For some products the shop's server answers "Internal server error" on their
+attributes (`custom_attributesV2`). The rest of the page still arrives complete:
+only those products come back with `custom_attributesV2: null`, and they fail
+the same way when fetched alone, so a retry would not help. They are stored
+with name, prices, stock and categories, `attributes_missing = 1` and every
+attribute column NULL, and they count as read for the completeness check. The
+sync report gives how many there are. Any other GraphQL error aborts the sync.
 
 The catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
 not a physical store: a product may be missing or priced differently on the shelf.
@@ -125,7 +132,7 @@ Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/
 
 | Table | Content |
 |---|---|
-| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON, and per-100 g `kcal`, `protein_g`, `carbs_g`, `sugars_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `salt_g` |
+| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON, per-100 g `kcal`, `protein_g`, `carbs_g`, `sugars_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `salt_g`, and `attributes_missing` (1 when the shop failed on the product's attributes: unknown, not absent) |
 | `catalogue_product_categories` | The in-scope categories each sku is listed in |
 | `catalogue_syncs` | Time of the last successful full sync |
 
