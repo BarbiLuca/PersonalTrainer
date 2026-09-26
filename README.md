@@ -170,7 +170,8 @@ usual failures.
 object with `synced_at`, `excluded_without_nutrition` and `products`). The first
 line gives the time of the last full sync.
 
-- Filters: words that must all appear in the name (any case, any order),
+- Filters: words that must all appear in the name (any order; case is ignored
+  for unaccented letters only, a SQLite `LIKE` limit),
   `--category` by name, and per-100 g bounds `--min-protein`, `--max-kcal`,
   `--max-fat`, `--max-saturated-fat`, `--max-carbs`, `--max-sugars`,
   `--min-fibre`, `--max-salt`.
@@ -184,6 +185,6 @@ line gives the time of the last full sync.
   uses the regular price, never the promo one. Products priced per piece (`PZ`)
   have no price per kg, so they sort last on price and protein per euro.
 - The promo price (and promo price per unit) is shown in its own columns only
-  while the promo runs: its last day is today or later. A promo without an end
-  date is not shown.
+  while the promo runs: its last day is today or later and its first day, when
+  known, today or earlier. A promo without an end date is not shown.
 - Out-of-stock products are hidden unless `--include-out-of-stock`.

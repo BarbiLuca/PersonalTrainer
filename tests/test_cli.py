@@ -313,7 +313,8 @@ class FakeSearchService:
         row = SearchRow(
             sku="7207113", name="Zymil Yogurt Alla Greca Zero Grassi 150 G", price=1.29, price_per_unit=8.6,
             unit="KG", promo_price=0.99, promo_price_per_unit=6.6, promo_to=date(2026, 10, 7), kcal=57.0,
-            protein_g=10.0, carbs_g=4.0, sugars_g=4.0, fat_g=0.0, protein_per_euro=11.6, stock_status="IN_STOCK",
+            protein_g=10.0, carbs_g=4.0, sugars_g=4.0, fat_g=0.0, saturated_fat_g=0.0, fibre_g=0.0, salt_g=0.1,
+            protein_per_euro=11.6, stock_status="IN_STOCK",
         )
         synced_at = datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc) if self.synced else None
         excluded = 12 if query.minimums or query.maximums else None

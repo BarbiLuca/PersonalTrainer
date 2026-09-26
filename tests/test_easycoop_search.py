@@ -92,6 +92,24 @@ def test_search_matches_every_word_of_the_text_in_any_case_and_order(tmp_path):
     assert skus(service.search(SearchQuery(text="greca megval"))) == []
 
 
+def test_search_text_matches_percent_and_underscore_literally(tmp_path):
+    service, _ = make_service(tmp_path, [MEGVAL, food("1000021", "Latte 2X Magro")])
+
+    assert skus(service.search(SearchQuery(text="2%"))) == ["7039583"]
+    assert skus(service.search(SearchQuery(text="2_"))) == []
+
+
+def test_search_shows_every_nutrient_that_can_be_bounded(tmp_path):
+    facts = NutritionFacts(kcal=57, protein_g=10, carbs_g=4, sugars_g=4, fat_g=0, saturated_fat_g=0.1, fibre_g=0.5, salt_g=0.12)
+    service, _ = make_service(tmp_path, [food("1000022", "Label", nutrition=facts)])
+
+    [row] = service.search(SearchQuery()).rows
+
+    assert (row.kcal, row.protein_g, row.carbs_g, row.sugars_g, row.fat_g, row.saturated_fat_g, row.fibre_g, row.salt_g) == (
+        57, 10, 4, 4, 0, 0.1, 0.5, 0.12
+    )
+
+
 def test_search_hides_out_of_stock_products_unless_asked(tmp_path):
     sold_out = food("1000003", "Yogurt Greco Proteico", protein=10, fat=0, stock_status="OUT_OF_STOCK")
     service, _ = make_service(tmp_path, [ZYMIL, sold_out])
@@ -120,6 +138,17 @@ def test_search_shows_the_promo_price_only_until_its_end_date(tmp_path):
     }
     assert (rows["1000005"].promo_price_per_unit, rows["1000005"].promo_to) == (7.5, date(2026, 9, 26))
     assert (rows["1000004"].promo_price_per_unit, rows["1000004"].promo_to) == (None, None)
+
+
+def test_search_hides_a_promo_that_has_not_started_yet(tmp_path):
+    def promo(sku, start):
+        return food(sku, f"Promo {sku}", special_price=1.5, special_from=start, special_to=date(2026, 10, 7))
+
+    service, _ = make_service(tmp_path, [promo("1000019", date(2026, 9, 27)), promo("1000020", date(2026, 9, 26))])
+
+    rows = {row.sku: row.promo_price for row in service.search(SearchQuery()).rows}
+
+    assert rows == {"1000019": None, "1000020": 1.5}
 
 
 def test_search_sorts_by_regular_price_per_kg_even_when_a_promo_is_cheaper(tmp_path):

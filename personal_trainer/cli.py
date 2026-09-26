@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, timedelta, tzinfo
 from itertools import groupby
-from typing import Callable, Sequence
+from typing import Callable, NamedTuple, Sequence
 
 import requests
 from garminconnect import (
@@ -60,18 +60,36 @@ GARMIN_COMMANDS = {
 WORKOUT_COMMANDS = {
     "workouts": "Gym sessions with exercises, sets and loads (Hevy by default; --source technogym for the old history).",
 }
-# Per-100 g bounds of ``catalog search``: (bound kind, nutrition column, option, unit).
-# The option's value lands in ``args.<kind>_<column>``.
+
+
+class NutrientFilter(NamedTuple):
+    """One per-100 g bound option of ``catalog search``."""
+
+    is_minimum: bool
+    column: str  # a column of NUTRITION_FIELDS
+    option: str
+    unit: str
+
+    @property
+    def dest(self) -> str:
+        """Attribute of the parsed arguments that holds the option's value.
+
+        @return: e.g. ``min_protein_g`` for ``--min-protein``.
+        """
+        return f"{'min' if self.is_minimum else 'max'}_{self.column}"
+
+
 NUTRIENT_FILTERS = (
-    ("min", "protein_g", "--min-protein", "g"),
-    ("max", "kcal", "--max-kcal", "kcal"),
-    ("max", "fat_g", "--max-fat", "g"),
-    ("max", "saturated_fat_g", "--max-saturated-fat", "g"),
-    ("max", "carbs_g", "--max-carbs", "g"),
-    ("max", "sugars_g", "--max-sugars", "g"),
-    ("min", "fibre_g", "--min-fibre", "g"),
-    ("max", "salt_g", "--max-salt", "g"),
+    NutrientFilter(True, "protein_g", "--min-protein", "g"),
+    NutrientFilter(False, "kcal", "--max-kcal", "kcal"),
+    NutrientFilter(False, "fat_g", "--max-fat", "g"),
+    NutrientFilter(False, "saturated_fat_g", "--max-saturated-fat", "g"),
+    NutrientFilter(False, "carbs_g", "--max-carbs", "g"),
+    NutrientFilter(False, "sugars_g", "--max-sugars", "g"),
+    NutrientFilter(True, "fibre_g", "--min-fibre", "g"),
+    NutrientFilter(False, "salt_g", "--max-salt", "g"),
 )
+CATEGORY_NAMES = "; ".join(c.name for c in CATALOGUE_CATEGORIES)
 YAZIO_COMMANDS = {
     "intake": "Daily calories and macros logged in the food diary (YAZIO).",
     "meals": "Every food logged, grouped by day and meal with per-meal totals (YAZIO).",
@@ -174,19 +192,24 @@ def build_parser() -> argparse.ArgumentParser:
         "Find products in the local copy, no network. Sorting uses the regular price; a promo price is "
         "shown in its own columns only until its last day. Out-of-stock products are hidden by default.",
     )
-    search.add_argument("text", nargs="?", help="Words that must all appear in the product name, any case. Optional.")
+    search.add_argument(
+        "text",
+        nargs="?",
+        help="Words that must all appear in the product name, in any order; case is ignored for "
+        "unaccented letters only. Optional.",
+    )
     search.add_argument(
         "--category",
-        help=f"Keep one category, by name (any case): {'; '.join(c.name for c in CATALOGUE_CATEGORIES)}.",
+        help=f"Keep one category, by name (any case): {CATEGORY_NAMES}.",
     )
-    for kind, column, option, unit in NUTRIENT_FILTERS:
-        label = column.removesuffix("_g").replace("_", " ")
+    for bound in NUTRIENT_FILTERS:
+        label = bound.column.removesuffix("_g").replace("_", " ")
         search.add_argument(
-            option,
-            dest=f"{kind}_{column}",
+            bound.option,
+            dest=bound.dest,
             type=float,
-            metavar=unit.upper(),
-            help=f"{'Minimum' if kind == 'min' else 'Maximum'} {label} per 100 g, in {unit}. "
+            metavar=bound.unit.upper(),
+            help=f"{'Minimum' if bound.is_minimum else 'Maximum'} {label} per 100 g, in {bound.unit}. "
             "Products without this value are left out and counted.",
         )
     search.add_argument(
@@ -316,7 +339,11 @@ def _cell(value: object) -> str:
 
 
 def _to_json(rows: Sequence[object]) -> str:
-    return json.dumps([asdict(r) if is_dataclass(r) else r for r in rows], default=str, indent=2)
+    return _dump_json([asdict(r) if is_dataclass(r) else r for r in rows])
+
+
+def _dump_json(data: object) -> str:
+    return json.dumps(data, default=str, indent=2)
 
 
 def _run_garmin(command: str, start: date, end: date) -> Sequence[object]:
@@ -487,19 +514,15 @@ def _run_catalog_search(args: argparse.Namespace, service: CatalogueService) -> 
     if args.category is not None:
         category = next((c for c in CATALOGUE_CATEGORIES if c.name.casefold() == args.category.casefold()), None)
         if category is None:
-            names = "; ".join(c.name for c in CATALOGUE_CATEGORIES)
-            print(f"Unknown category {args.category!r}. Categories: {names}.", file=sys.stderr)
+            print(f"Unknown category {args.category!r}. Categories: {CATEGORY_NAMES}.", file=sys.stderr)
             return 2
-    bounds = {
-        kind: {column: getattr(args, f"{kind}_{column}") for k, column, _, _ in NUTRIENT_FILTERS
-               if k == kind and getattr(args, f"{kind}_{column}") is not None}
-        for kind in ("min", "max")
-    }
+    values = {bound: getattr(args, bound.dest) for bound in NUTRIENT_FILTERS}
+    given = {bound: value for bound, value in values.items() if value is not None}
     result = service.search(SearchQuery(
         text=args.text,
         category=category,
-        minimums=bounds["min"],
-        maximums=bounds["max"],
+        minimums={bound.column: value for bound, value in given.items() if bound.is_minimum},
+        maximums={bound.column: value for bound, value in given.items() if not bound.is_minimum},
         sort=args.sort,
         include_out_of_stock=args.include_out_of_stock,
     ))
@@ -516,7 +539,7 @@ def render_search(result: SearchResult) -> str:
     @param result: Outcome of ``CatalogueService.search`` on a synced catalogue.
     @return: Text for the terminal.
     """
-    synced = "never" if result.synced_at is None else f"{result.synced_at:%Y-%m-%d %H:%M}"
+    synced = "-" if result.synced_at is None else f"{result.synced_at:%Y-%m-%d %H:%M}"
     summary = f"{len(result.rows)} products found"
     if result.excluded_without_nutrition is not None:
         summary += f"; {result.excluded_without_nutrition} excluded because a filtered nutrient value is missing"
@@ -524,15 +547,11 @@ def render_search(result: SearchResult) -> str:
 
 
 def _search_json(result: SearchResult) -> str:
-    return json.dumps(
-        {
-            "synced_at": None if result.synced_at is None else result.synced_at.isoformat(),
-            "excluded_without_nutrition": result.excluded_without_nutrition,
-            "products": [asdict(row) for row in result.rows],
-        },
-        default=str,
-        indent=2,
-    )
+    return _dump_json({
+        "synced_at": None if result.synced_at is None else result.synced_at.isoformat(),
+        "excluded_without_nutrition": result.excluded_without_nutrition,
+        "products": [asdict(row) for row in result.rows],
+    })
 
 
 def _describe_failures(coverage: NutritionCoverage) -> str:
