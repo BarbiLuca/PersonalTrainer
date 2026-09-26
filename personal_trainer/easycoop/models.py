@@ -78,6 +78,8 @@ class CatalogueProduct:
 
         @param item: Raw product with ``price_range`` and ``custom_attributesV2``.
         @return: Parsed product.
+        @throws KeyError: If the item has no ``sku`` or an attribute has no ``code``.
+        @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
         """
         attributes = _attributes(item)
         prices = (item.get("price_range") or {}).get("minimum_price") or {}

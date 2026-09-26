@@ -6,7 +6,7 @@ from personal_trainer.config import EasyCoopSettings
 from personal_trainer.easycoop.client import EasyCoopApiError, EasyCoopClient
 
 SETTINGS = EasyCoopSettings(base_url="https://shop.test", store="c_901", page_size=100, request_delay_s=0.5)
-PRODUCTS = {"total_count": 1, "page_info": {"total_pages": 1}, "items": [{"sku": "7896162"}]}
+PRODUCTS = {"total_count": 1, "items": [{"sku": "7896162"}]}
 
 
 class FakeResponse:

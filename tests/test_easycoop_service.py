@@ -155,3 +155,13 @@ def test_sync_leaves_the_previous_copy_untouched_when_the_api_fails(tmp_path):
         service.sync()
 
     assert repo.list_products() == [old]
+
+
+def test_sync_adds_a_category_once_when_its_pages_repeat_a_product(tmp_path):
+    # total_count changed during the crawl: a sku repeats on the next page, yet the distinct count still matches.
+    script = {(DAIRY.uid, 1): page(3, "A", "B"), (DAIRY.uid, 2): page(3, "B", "C")}
+    service, _, repo = make_service(tmp_path, script, categories=(DAIRY,))
+
+    service.sync()
+
+    assert {p.sku: p.categories for p in repo.list_products()} == {"A": (DAIRY,), "B": (DAIRY,), "C": (DAIRY,)}

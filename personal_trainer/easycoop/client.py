@@ -29,7 +29,6 @@ CATEGORY_PRODUCTS_QUERY = """
 query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
   products(filter: {category_uid: {eq: $uid}}, pageSize: $pageSize, currentPage: $currentPage) {
     total_count
-    page_info { total_pages }
     items {
       sku
       name
@@ -84,7 +83,7 @@ class EasyCoopClient:
         @param category_uid: Category ``uid`` (base64 of the numeric id, e.g. ``MTkyMDI=``).
         @param page: 1-based page number.
         @param page_size: Items per page, 1-500.
-        @return: Raw ``products`` object: ``{"total_count", "page_info", "items": [...]}``.
+        @return: Raw ``products`` object: ``{"total_count", "items": [...]}``.
         @throws ValueError: If ``page_size`` is outside 1-500 (above 500 the API silently returns nothing).
         @throws EasyCoopApiError: On an HTTP error, a GraphQL error (e.g. "Internal server error"
             on ``custom_attributesV2`` for some products) or a body without ``products``.

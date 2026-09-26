@@ -28,7 +28,8 @@ from personal_trainer.config import (
 )
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
 from personal_trainer.easycoop.repository import CatalogueRepository
-from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService
+from personal_trainer.easycoop.models import Category
+from personal_trainer.easycoop.service import CatalogueService
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
@@ -396,14 +397,15 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
     @param service: Catalogue service wired to the EasyCoop client and the local database.
     @return: Process exit code: 0 on success, 5 if the sync was aborted.
     """
-    progress = lambda category, count: print(f"{category.name}: {count} products", file=sys.stderr)  # noqa: E731
+
+    def progress(category: Category, count: int) -> None:
+        print(f"{category.name}: {count} products", file=sys.stderr)
+
     try:
         report = service.sync(on_category=progress)
-    except CatalogueIncompleteError as exc:
-        print(f"Catalogue sync aborted, the previous copy is unchanged. Incomplete category: {exc}", file=sys.stderr)
-        return 5
     except (EasyCoopError, requests.RequestException) as exc:
-        print(f"Catalogue sync aborted, the previous copy is unchanged. Remote service error: {exc}", file=sys.stderr)
+        # CatalogueIncompleteError is an EasyCoopError too; its message names the category.
+        print(f"Catalogue sync aborted, the previous copy is unchanged. {exc}", file=sys.stderr)
         return 5
     print(f"Catalogue synced: {report.products} products read ({report.listings} listings) at {report.synced_at:%Y-%m-%d %H:%M}.")
     return 0

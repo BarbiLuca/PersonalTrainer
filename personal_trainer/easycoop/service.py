@@ -26,7 +26,16 @@ class CatalogueIncompleteError(EasyCoopError):
 class CategoryProductsSource(Protocol):
     """The part of ``EasyCoopClient`` the service needs; lets tests script the pages."""
 
-    def get_category_products(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]: ...
+    def get_category_products(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]:
+        """One page of a category's products; see ``EasyCoopClient.get_category_products``.
+
+        @param category_uid: Category ``uid``.
+        @param page: 1-based page number.
+        @param page_size: Items per page.
+        @return: Raw ``products`` object with ``total_count`` and ``items``.
+        @throws EasyCoopApiError: If the API answers with an error.
+        """
+        ...
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,7 @@ class CatalogueService:
             errors on single products (no fallback yet: the whole sync fails).
         @throws requests.RequestException: Network failure.
         @throws sqlite3.Error: If the database cannot be written.
+        @throws KeyError: If a product in the response has no ``sku`` (malformed API data).
         """
         products: dict[str, CatalogueProduct] = {}
         listings = 0
@@ -87,8 +97,8 @@ class CatalogueService:
             items = self._crawl_category(category)
             for item in items:
                 sku = str(item["sku"])
-                known = products.get(sku) or CatalogueProduct.from_api(item)
-                products[sku] = replace(known, categories=(*known.categories, category))
+                product = products.get(sku) or CatalogueProduct.from_api(item)
+                products[sku] = replace(product, categories=(*product.categories, category))
             listings += len(items)
             if on_category is not None:
                 on_category(category, len(items))
@@ -104,6 +114,8 @@ class CatalogueService:
         can shift and return one product twice and another never, which a row
         count would not notice.
 
+        @return: The category's items, one per sku (first occurrence kept), so a
+            product repeated across pages is not listed in the category twice.
         @throws CatalogueIncompleteError: On zero or over-cap totals, an empty page
             before the last expected one, or fewer distinct products than declared.
         """
@@ -125,7 +137,9 @@ class CatalogueService:
                 raise CatalogueIncompleteError(f"{category.name}: page {page} of {expected_pages} is empty")
             items.extend(page_items)
 
-        distinct = len({str(i["sku"]) for i in items})
-        if distinct != total:
-            raise CatalogueIncompleteError(f"{category.name}: read {distinct} of {total} products declared by the API")
-        return items
+        unique: dict[str, dict[str, Any]] = {}
+        for item in items:
+            unique.setdefault(str(item["sku"]), item)
+        if len(unique) != total:
+            raise CatalogueIncompleteError(f"{category.name}: read {len(unique)} of {total} products declared by the API")
+        return list(unique.values())
