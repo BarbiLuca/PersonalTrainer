@@ -1,15 +1,15 @@
-"""Full sync of the EasyCoop catalogue into the local SQLite copy, and offline re-parsing of its nutrition labels."""
+"""Full sync of the EasyCoop catalogue into the local SQLite copy, offline re-parsing of its nutrition labels, and search."""
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import Any, Callable, Iterable, Protocol, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 
 from personal_trainer.easycoop.client import EasyCoopError
 from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category, CatalogueProduct
-from personal_trainer.easycoop.nutrition import NutritionFacts, parse_nutrition
+from personal_trainer.easycoop.nutrition import NUTRITION_FIELDS, NutritionFacts, parse_nutrition
 from personal_trainer.easycoop.repository import CatalogueRepository
 
 # A single query never returns more than 10,000 results: later pages come back
@@ -18,6 +18,14 @@ from personal_trainer.easycoop.repository import CatalogueRepository
 API_RESULT_CAP = 10_000
 
 OnCategory = Callable[[Category, int], None]
+
+SORT_BY_PRICE = "price"
+SORT_BY_PROTEIN = "protein"
+SORT_BY_PROTEIN_PER_EURO = "protein-per-euro"
+SORT_KEYS = (SORT_BY_PRICE, SORT_BY_PROTEIN, SORT_BY_PROTEIN_PER_EURO)
+# Price units whose price per unit is comparable with a price per kg: a litre
+# counts as a kilogram, as 1 ml counts as 1 g in the nutrition parser.
+WEIGHT_UNITS = ("KG", "LT")
 
 
 class CatalogueIncompleteError(EasyCoopError):
@@ -77,6 +85,76 @@ class SyncReport:
     synced_at: datetime
     nutrition: NutritionCoverage
     attributes_missing: int
+
+
+@dataclass(frozen=True)
+class SearchQuery:
+    """What ``CatalogueService.search`` looks for; every filter left empty keeps all products.
+
+    ``minimums`` and ``maximums`` map a per-100 g column of ``NUTRITION_FIELDS``
+    (e.g. ``protein_g``) to an inclusive bound.
+    """
+
+    text: str | None = None
+    category: Category | None = None
+    minimums: Mapping[str, float] = field(default_factory=dict)
+    maximums: Mapping[str, float] = field(default_factory=dict)
+    sort: str = SORT_BY_PRICE
+    include_out_of_stock: bool = False
+
+    def __post_init__(self) -> None:
+        """
+        @throws ValueError: On a sort key outside ``SORT_KEYS`` or a bound on an unknown nutrient.
+        """
+        if self.sort not in SORT_KEYS:
+            raise ValueError(f"unknown sort {self.sort!r}, expected one of {', '.join(SORT_KEYS)}")
+        for nutrient in (*self.minimums, *self.maximums):
+            if nutrient not in NUTRITION_FIELDS:
+                raise ValueError(f"unknown nutrient {nutrient!r}, expected one of {', '.join(NUTRITION_FIELDS)}")
+
+
+@dataclass(frozen=True)
+class SearchRow:
+    """One product found by a search, flattened for a table or JSON.
+
+    ``price`` and ``price_per_unit`` are the regular (full) price; ``unit`` says
+    whether the latter is per kg, litre or piece. The promo fields are set only
+    while the promo runs (its last day is today or later). ``protein_per_euro``
+    is grams of protein bought with one euro at the regular price, only for
+    products priced per kg or litre.
+    """
+
+    sku: str
+    name: str
+    price: float | None
+    price_per_unit: float | None
+    unit: str | None
+    promo_price: float | None
+    promo_price_per_unit: float | None
+    promo_to: date | None
+    kcal: float | None
+    protein_g: float | None
+    carbs_g: float | None
+    sugars_g: float | None
+    fat_g: float | None
+    protein_per_euro: float | None
+    stock_status: str
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    """Outcome of a search.
+
+    ``excluded_without_nutrition`` counts the products that passed the text,
+    category and stock filters but were dropped because a nutrient with a
+    bound is unknown while none of the known ones broke its bound; ``None``
+    when the query has no nutrient bound. ``synced_at`` is the last full sync,
+    ``None`` if the catalogue was never synced.
+    """
+
+    rows: list[SearchRow]
+    excluded_without_nutrition: int | None
+    synced_at: datetime | None
 
 
 class CatalogueService:
@@ -157,6 +235,40 @@ class CatalogueService:
         self._repository.update_nutrition(facts_by_sku)
         return NutritionCoverage.of(facts_by_sku.values())
 
+    def search(self, query: SearchQuery) -> SearchResult:
+        """Filter and sort the local catalogue; reads only the database.
+
+        Sorting uses the regular price even when a promo is cheaper (decision
+        D6 of the catalogue spec): a promo lasts days, the plan built on it
+        longer. Products without the sort value (unknown price or protein, or a
+        price per piece for the per-kg sorts) come last, then by sku.
+
+        @param query: Filters and sort key.
+        @return: The matching products and the context needed to read them.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        today = self._clock().date()
+        candidates = self._repository.search_products(
+            words=(query.text or "").split(),
+            category_uid=None if query.category is None else query.category.uid,
+            include_out_of_stock=query.include_out_of_stock,
+        )
+        has_bounds = bool(query.minimums or query.maximums)
+        rows: list[SearchRow] = []
+        without_nutrition = 0
+        for product in candidates:
+            verdict = _check_bounds(product.nutrition or NutritionFacts(), query)
+            if verdict is None:
+                without_nutrition += 1
+            elif verdict:
+                rows.append(_search_row(product, today))
+        rows.sort(key=_SORT_KEYS[query.sort])
+        return SearchResult(
+            rows=rows,
+            excluded_without_nutrition=without_nutrition if has_bounds else None,
+            synced_at=self._repository.last_full_sync(),
+        )
+
     def _crawl_category(self, category: Category) -> list[dict[str, Any]]:
         """Read all pages of one category and check them against its declared ``total_count``.
 
@@ -193,3 +305,67 @@ class CatalogueService:
         if len(unique) != total:
             raise CatalogueIncompleteError(f"{category.name}: read {len(unique)} of {total} products declared by the API")
         return list(unique.values())
+
+
+def _check_bounds(facts: NutritionFacts, query: SearchQuery) -> bool | None:
+    """Whether the per-100 g values meet every bound of the query.
+
+    @return: False if a known value breaks a bound, else None if a bounded value
+        is unknown (the product cannot be judged), else True.
+    """
+    bounds = [(n, v, True) for n, v in query.minimums.items()] + [(n, v, False) for n, v in query.maximums.items()]
+    unknown = False
+    for nutrient, bound, is_minimum in bounds:
+        value = getattr(facts, nutrient)
+        if value is None:
+            unknown = True
+        elif (value < bound) if is_minimum else (value > bound):
+            return False
+    return None if unknown else True
+
+
+def _search_row(product: CatalogueProduct, today: date) -> SearchRow:
+    facts = product.nutrition or NutritionFacts()
+    promo_running = product.special_price is not None and product.special_to is not None and product.special_to >= today
+    return SearchRow(
+        sku=product.sku,
+        name=product.name,
+        price=product.regular_price,
+        price_per_unit=product.price_per_unit,
+        unit=product.unit,
+        promo_price=product.special_price if promo_running else None,
+        promo_price_per_unit=product.special_price_per_unit if promo_running else None,
+        promo_to=product.special_to if promo_running else None,
+        kcal=facts.kcal,
+        protein_g=facts.protein_g,
+        carbs_g=facts.carbs_g,
+        sugars_g=facts.sugars_g,
+        fat_g=facts.fat_g,
+        protein_per_euro=_protein_per_euro(facts.protein_g, _price_per_kg(product.unit, product.price_per_unit)),
+        stock_status=product.stock_status,
+    )
+
+
+def _price_per_kg(unit: str | None, price_per_unit: float | None) -> float | None:
+    return price_per_unit if unit in WEIGHT_UNITS else None
+
+
+def _protein_per_euro(protein_g: float | None, price_per_kg: float | None) -> float | None:
+    """Grams of protein per euro: protein per kg (10 x per 100 g) over the price of a kg."""
+    if protein_g is None or not price_per_kg:
+        return None
+    return round(protein_g * 10 / price_per_kg, 1)
+
+
+def _last_when_missing(value: float | None, sku: str) -> tuple[bool, float, str]:
+    """Sort key putting unknown values after known ones, ascending, then by sku."""
+    return (value is None, 0.0 if value is None else value, sku)
+
+
+_SORT_KEYS: dict[str, Callable[[SearchRow], tuple[bool, float, str]]] = {
+    SORT_BY_PRICE: lambda r: _last_when_missing(_price_per_kg(r.unit, r.price_per_unit), r.sku),
+    SORT_BY_PROTEIN: lambda r: _last_when_missing(None if r.protein_g is None else -r.protein_g, r.sku),
+    SORT_BY_PROTEIN_PER_EURO: lambda r: _last_when_missing(
+        None if r.protein_per_euro is None else -r.protein_per_euro, r.sku
+    ),
+}

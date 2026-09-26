@@ -78,6 +78,9 @@ Without the function, run the module from the repo root as below.
 .venv/bin/python -m personal_trainer.cli catalog sync
 # Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
 .venv/bin/python -m personal_trainer.cli catalog reparse
+# Search the local copy, no network: text, category, per-100 g bounds, sort
+.venv/bin/python -m personal_trainer.cli catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3
+.venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output.
@@ -160,3 +163,27 @@ The sync report counts the products with a label and the parse failures: labels
 from which kcal or protein could not be read. Mineral waters (a chemical
 analysis, no macros) and drinks or fats whose label has no protein row are the
 usual failures.
+
+### Search
+
+`catalog search` reads only the local copy and prints a table (or `--json`, an
+object with `synced_at`, `excluded_without_nutrition` and `products`). The first
+line gives the time of the last full sync.
+
+- Filters: words that must all appear in the name (any case, any order),
+  `--category` by name, and per-100 g bounds `--min-protein`, `--max-kcal`,
+  `--max-fat`, `--max-saturated-fat`, `--max-carbs`, `--max-sugars`,
+  `--min-fibre`, `--max-salt`.
+- With any nutrient bound, a product whose bounded value is unknown (no label,
+  or that row missing) is left out and counted in the last line, unless a known
+  value already breaks a bound. Without nutrient bounds, products without a
+  label are listed like the others.
+- `--sort price` (default): regular price per kg or litre, cheapest first.
+  `--sort protein`: protein per 100 g, highest first. `--sort protein-per-euro`:
+  grams of protein per euro at the regular price, highest first. Sorting always
+  uses the regular price, never the promo one. Products priced per piece (`PZ`)
+  have no price per kg, so they sort last on price and protein per euro.
+- The promo price (and promo price per unit) is shown in its own columns only
+  while the promo runs: its last day is today or later. A promo without an end
+  date is not shown.
+- Out-of-stock products are hidden unless `--include-out-of-stock`.

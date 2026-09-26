@@ -82,6 +82,7 @@ _COLUMNS = (*_PRODUCT_COLUMNS, *NUTRITION_FIELDS)
 _DATE_COLUMNS = {"special_from", "special_to"}
 _FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free", "attributes_missing"}
 FULL_SYNC = "full"
+OUT_OF_STOCK = "OUT_OF_STOCK"
 
 
 class CatalogueRepository:
@@ -133,13 +134,44 @@ class CatalogueRepository:
         @return: The local catalogue.
         @throws sqlite3.Error: If the database cannot be read.
         """
+        return self._select_products("", [])
+
+    def search_products(
+        self, words: Sequence[str] = (), category_uid: str | None = None, include_out_of_stock: bool = False
+    ) -> list[CatalogueProduct]:
+        """Stored products matching the text, category and stock filters, ordered by sku.
+
+        @param words: Every word must appear in the name, in any case (ASCII letters) and order.
+        @param category_uid: Keep only products listed in this category; ``None`` for all.
+        @param include_out_of_stock: Keep products the online warehouse has run out of.
+        @return: The matching products, with all their categories.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        conditions: list[str] = []
+        params: list[Any] = []
+        for word in words:
+            conditions.append("name LIKE ? ESCAPE '\\'")
+            params.append(f"%{_escape_like(word)}%")
+        if category_uid is not None:
+            conditions.append("sku IN (SELECT sku FROM catalogue_product_categories WHERE category_uid = ?)")
+            params.append(category_uid)
+        if not include_out_of_stock:
+            conditions.append("stock_status != ?")
+            params.append(OUT_OF_STOCK)
+        return self._select_products(" AND ".join(conditions), params)
+
+    def _select_products(self, where: str, params: Sequence[Any]) -> list[CatalogueProduct]:
+        """Products matching an SQL condition on ``catalogue_products`` (empty for all), ordered by sku."""
+        where_clause = f"WHERE {where}" if where else ""
         with closing(self._connect()) as conn:
+            rows = conn.execute(
+                f"SELECT {', '.join(_COLUMNS)} FROM catalogue_products {where_clause} ORDER BY sku", params
+            ).fetchall()
             categories: dict[str, list[Category]] = {}
             for sku, uid, name in conn.execute(
                 "SELECT sku, category_uid, category_name FROM catalogue_product_categories ORDER BY sku, rowid"
             ):
                 categories.setdefault(sku, []).append(Category(uid, name))
-            rows = conn.execute(f"SELECT {', '.join(_COLUMNS)} FROM catalogue_products ORDER BY sku").fetchall()
         products = []
         for row in rows:
             fields = {c: _from_column(c, v) for c, v in zip(_PRODUCT_COLUMNS, row)}
@@ -186,6 +218,11 @@ class CatalogueRepository:
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT synced_at FROM catalogue_syncs WHERE kind = ?", (FULL_SYNC,)).fetchone()
         return None if row is None else datetime.fromisoformat(row[0])
+
+
+def _escape_like(word: str) -> str:
+    """Make ``%`` and ``_`` in user text match themselves in a LIKE pattern."""
+    return word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _nutrition_values(facts: NutritionFacts | None) -> list[float | None]:

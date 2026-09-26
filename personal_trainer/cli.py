@@ -28,8 +28,15 @@ from personal_trainer.config import (
 )
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
 from personal_trainer.easycoop.repository import CatalogueRepository
-from personal_trainer.easycoop.models import Category
-from personal_trainer.easycoop.service import CatalogueService, NutritionCoverage
+from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category
+from personal_trainer.easycoop.service import (
+    SORT_BY_PRICE,
+    SORT_KEYS,
+    CatalogueService,
+    NutritionCoverage,
+    SearchQuery,
+    SearchResult,
+)
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
@@ -53,6 +60,18 @@ GARMIN_COMMANDS = {
 WORKOUT_COMMANDS = {
     "workouts": "Gym sessions with exercises, sets and loads (Hevy by default; --source technogym for the old history).",
 }
+# Per-100 g bounds of ``catalog search``: (bound kind, nutrition column, option, unit).
+# The option's value lands in ``args.<kind>_<column>``.
+NUTRIENT_FILTERS = (
+    ("min", "protein_g", "--min-protein", "g"),
+    ("max", "kcal", "--max-kcal", "kcal"),
+    ("max", "fat_g", "--max-fat", "g"),
+    ("max", "saturated_fat_g", "--max-saturated-fat", "g"),
+    ("max", "carbs_g", "--max-carbs", "g"),
+    ("max", "sugars_g", "--max-sugars", "g"),
+    ("min", "fibre_g", "--min-fibre", "g"),
+    ("max", "salt_g", "--max-salt", "g"),
+)
 YAZIO_COMMANDS = {
     "intake": "Daily calories and macros logged in the food diary (YAZIO).",
     "meals": "Every food logged, grouped by day and meal with per-meal totals (YAZIO).",
@@ -75,6 +94,8 @@ EXAMPLES = {
     "list": "pt measure list --from 2026-09-01",
     "sync": "pt catalog sync",
     "reparse": "pt catalog reparse",
+    "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
+    '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
 
 
@@ -130,7 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     catalog = _add_command(
-        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync, reparse."
+        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync, reparse, search."
     )
     catalog_sub = catalog.add_subparsers(
         dest="catalog_command", required=True, metavar="<subcommand>", help="Run 'pt catalog <subcommand> --help' for its options."
@@ -147,6 +168,37 @@ def build_parser() -> argparse.ArgumentParser:
         "Re-read the stored raw nutrition labels into per-100 g values, without the network. "
         "Run it after a fix to the nutrition parser instead of a full sync.",
     )
+    search = _add_command(
+        catalog_sub,
+        "search",
+        "Find products in the local copy, no network. Sorting uses the regular price; a promo price is "
+        "shown in its own columns only until its last day. Out-of-stock products are hidden by default.",
+    )
+    search.add_argument("text", nargs="?", help="Words that must all appear in the product name, any case. Optional.")
+    search.add_argument(
+        "--category",
+        help=f"Keep one category, by name (any case): {'; '.join(c.name for c in CATALOGUE_CATEGORIES)}.",
+    )
+    for kind, column, option, unit in NUTRIENT_FILTERS:
+        label = column.removesuffix("_g").replace("_", " ")
+        search.add_argument(
+            option,
+            dest=f"{kind}_{column}",
+            type=float,
+            metavar=unit.upper(),
+            help=f"{'Minimum' if kind == 'min' else 'Maximum'} {label} per 100 g, in {unit}. "
+            "Products without this value are left out and counted.",
+        )
+    search.add_argument(
+        "--sort",
+        choices=SORT_KEYS,
+        default=SORT_BY_PRICE,
+        help="price: regular price per kg or litre, cheapest first (default); protein: protein per 100 g, "
+        "highest first; protein-per-euro: grams of protein per euro at the regular price, highest first. "
+        "Products priced per piece sort last on price and protein-per-euro.",
+    )
+    search.add_argument("--include-out-of-stock", action="store_true", help="Also show products the online warehouse ran out of.")
+    search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     return parser
 
@@ -398,12 +450,15 @@ def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
 
 
 def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
-    """Handle ``catalog sync`` (crawl, per-category progress, final report) and ``catalog reparse`` (offline).
+    """Handle ``catalog sync`` (crawl, per-category progress, final report), ``catalog reparse`` and ``catalog search`` (offline).
 
     @param args: Parsed CLI arguments for the ``catalog`` command.
     @param service: Catalogue service wired to the EasyCoop client and the local database.
-    @return: Process exit code: 0 on success, 5 if the sync was aborted.
+    @return: Process exit code: 0 on success, 1 if search finds no synced catalogue,
+        2 on an unknown search category, 5 if the sync was aborted.
     """
+    if args.catalog_command == "search":
+        return _run_catalog_search(args, service)
     if args.catalog_command == "reparse":
         coverage = service.reparse_nutrition()
         print(f"Nutrition re-parsed: {coverage.with_label} products with a nutrition label, {_describe_failures(coverage)}.")
@@ -425,6 +480,59 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
         f"at {report.synced_at:%Y-%m-%d %H:%M}."
     )
     return 0
+
+
+def _run_catalog_search(args: argparse.Namespace, service: CatalogueService) -> int:
+    category = None
+    if args.category is not None:
+        category = next((c for c in CATALOGUE_CATEGORIES if c.name.casefold() == args.category.casefold()), None)
+        if category is None:
+            names = "; ".join(c.name for c in CATALOGUE_CATEGORIES)
+            print(f"Unknown category {args.category!r}. Categories: {names}.", file=sys.stderr)
+            return 2
+    bounds = {
+        kind: {column: getattr(args, f"{kind}_{column}") for k, column, _, _ in NUTRIENT_FILTERS
+               if k == kind and getattr(args, f"{kind}_{column}") is not None}
+        for kind in ("min", "max")
+    }
+    result = service.search(SearchQuery(
+        text=args.text,
+        category=category,
+        minimums=bounds["min"],
+        maximums=bounds["max"],
+        sort=args.sort,
+        include_out_of_stock=args.include_out_of_stock,
+    ))
+    if result.synced_at is None:
+        print("The local catalogue is empty: run 'catalog sync' first.", file=sys.stderr)
+        return 1
+    print(_search_json(result) if args.json else render_search(result))
+    return 0
+
+
+def render_search(result: SearchResult) -> str:
+    """Format a catalogue search as the sync date, a table of products and a count line.
+
+    @param result: Outcome of ``CatalogueService.search`` on a synced catalogue.
+    @return: Text for the terminal.
+    """
+    synced = "never" if result.synced_at is None else f"{result.synced_at:%Y-%m-%d %H:%M}"
+    summary = f"{len(result.rows)} products found"
+    if result.excluded_without_nutrition is not None:
+        summary += f"; {result.excluded_without_nutrition} excluded because a filtered nutrient value is missing"
+    return "\n".join([f"Catalogue of the last full sync, {synced}.", render_table(result.rows), f"{summary}."])
+
+
+def _search_json(result: SearchResult) -> str:
+    return json.dumps(
+        {
+            "synced_at": None if result.synced_at is None else result.synced_at.isoformat(),
+            "excluded_without_nutrition": result.excluded_without_nutrition,
+            "products": [asdict(row) for row in result.rows],
+        },
+        default=str,
+        indent=2,
+    )
 
 
 def _describe_failures(coverage: NutritionCoverage) -> str:
