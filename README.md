@@ -76,6 +76,8 @@ Without the function, run the module from the repo root as below.
 
 # EasyCoop food catalogue: download it and replace the local copy (about 10 minutes)
 .venv/bin/python -m personal_trainer.cli catalog sync
+# Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
+.venv/bin/python -m personal_trainer.cli catalog reparse
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output.
@@ -123,6 +125,29 @@ Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/
 
 | Table | Content |
 |---|---|
-| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON |
+| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON, and per-100 g `kcal`, `protein_g`, `carbs_g`, `sugars_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `salt_g` |
 | `catalogue_product_categories` | The in-scope categories each sku is listed in |
 | `catalogue_syncs` | Time of the last successful full sync |
+
+### Nutrition values
+
+`valori_nutrizionali` is a label typed by hand for each product: a JSON object
+of sections (`"Per 100 g"`, `"VNR*"`, `"Per porzione (30 g)"`, ...) holding
+`{label: value}` rows. `personal_trainer/easycoop/nutrition.py` reads it into the
+eight per-100 g columns:
+
+- the per-100 g (or per-100 ml) section is used; percent-of-reference-intake
+  sections (`VNR`, `AR`, `RI`, any header with `%`) are ignored;
+- with only a portion section, values are scaled to 100 g when the header (or a
+  `HEADER` row) gives one size in g or ml, taking 1 ml = 1 g; otherwise NULL;
+- kcal come from the kcal figure, else from kJ / 4.184; when the kJ figure is
+  the smaller one the label swapped the units, and it is taken as kcal;
+- `<0,5 g` is stored as 0.5; values above 100 g or 900 kcal per 100 g are
+  treated as unreadable;
+- anything unreadable stays NULL. The raw JSON is always kept, so after a
+  parser fix `catalog reparse` recomputes the columns without downloading again.
+
+The sync report counts the products with a label and the parse failures: labels
+from which kcal or protein could not be read. Mineral waters (a chemical
+analysis, no macros) and drinks or fats whose label has no protein row are the
+usual failures.

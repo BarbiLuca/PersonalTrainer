@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from personal_trainer.easycoop.models import Category, CatalogueProduct
+from personal_trainer.easycoop.nutrition import NutritionFacts
 from personal_trainer.easycoop.repository import CatalogueRepository
 
 DAIRY = Category("MTkyMDI=", "Latte, Latticini, Uova")
@@ -37,6 +38,7 @@ def product(sku="7207113", **overrides):
         vegan=None,
         gluten_free=True,
         nutrition_raw='{"per 100 g":[{"Proteine":"10 g"}]}',
+        nutrition=NutritionFacts(kcal=None, protein_g=10.0),
         categories=(DAIRY, SPORT),
     )
     return replace(base, **overrides)
@@ -49,6 +51,39 @@ def test_replace_all_then_list_roundtrips_products_with_all_their_categories(tmp
     repo.replace_all(stored, SYNCED_AT)
 
     assert repo.list_products() == sorted(stored, key=lambda p: p.sku)
+
+
+def test_list_returns_no_nutrition_for_a_product_without_a_label(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    repo.replace_all([product(nutrition_raw=None, nutrition=None)], SYNCED_AT)
+
+    [stored] = repo.list_products()
+    assert (stored.nutrition_raw, stored.nutrition) == (None, None)
+
+
+def test_nutrition_columns_are_queryable_per_100_g(tmp_path: Path):
+    path = tmp_path / "personal_trainer.db"
+    facts = NutritionFacts(kcal=57, protein_g=10, carbs_g=4, sugars_g=4, fat_g=0, saturated_fat_g=0, fibre_g=0, salt_g=0.1)
+    CatalogueRepository(path).replace_all([product(nutrition=facts)], SYNCED_AT)
+
+    with sqlite3.connect(path) as conn:
+        row = conn.execute(
+            "SELECT kcal, protein_g, carbs_g, sugars_g, fat_g, saturated_fat_g, fibre_g, salt_g FROM catalogue_products"
+        ).fetchone()
+    assert row == (57, 10, 4, 4, 0, 0, 0, 0.1)
+
+
+def test_update_nutrition_rewrites_only_the_parsed_columns(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    repo.replace_all([product(), product(sku="3061837", nutrition_raw=None, nutrition=None)], SYNCED_AT)
+    assert repo.nutrition_labels() == [("7207113", '{"per 100 g":[{"Proteine":"10 g"}]}')]
+
+    repo.update_nutrition({"7207113": NutritionFacts(kcal=57, protein_g=10)})
+
+    stored = {p.sku: p for p in repo.list_products()}
+    assert stored["7207113"] == product(nutrition=NutritionFacts(kcal=57, protein_g=10))
+    assert stored["3061837"].nutrition is None
+    assert repo.last_full_sync() == SYNCED_AT
 
 
 def test_replace_all_drops_products_missing_from_the_new_sync(tmp_path: Path):

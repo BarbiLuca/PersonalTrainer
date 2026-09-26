@@ -4,16 +4,24 @@ from pathlib import Path
 import pytest
 
 from personal_trainer.easycoop.client import EasyCoopApiError
-from personal_trainer.easycoop.models import Category
+from dataclasses import replace
+
+from personal_trainer.easycoop.models import Category, CatalogueProduct
+from personal_trainer.easycoop.nutrition import NutritionFacts
 from personal_trainer.easycoop.repository import CatalogueRepository
-from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService
+from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService, NutritionCoverage
 
 DAIRY = Category("MTkyMDI=", "Latte, Latticini, Uova")
 SPORT = Category("MjgyMTY=", "Sport & Proteico")
 NOW = datetime(2026, 9, 26, 10, 30, tzinfo=timezone(timedelta(hours=2)))
 
 
-def item(sku, name=None, stock="IN_STOCK"):
+SALAME_LABEL = '{"Per 100 g":[{"Energia":"1461 kJ / 352 kcal"},{"Grassi":"28 g"},{"Proteine":"25 g"}]}'
+WATER_LABEL = '{"Valore":[{"Residuo fisso a 180°C:":"729 mg/L"},{"Calcio":"171"}]}'
+
+
+def item(sku, name=None, stock="IN_STOCK", nutrition=None):
+    attributes = [] if nutrition is None else [{"code": "valori_nutrizionali", "value": nutrition}]
     return {
         "sku": sku,
         "name": name or f"Product {sku}",
@@ -21,7 +29,7 @@ def item(sku, name=None, stock="IN_STOCK"):
         "special_price": None,
         "special_to_date": None,
         "price_range": {"minimum_price": {"regular_price": {"value": 1.5}, "final_price": {"value": 1.5}}},
-        "custom_attributesV2": {"items": []},
+        "custom_attributesV2": {"items": attributes},
     }
 
 
@@ -165,3 +173,31 @@ def test_sync_adds_a_category_once_when_its_pages_repeat_a_product(tmp_path):
     service.sync()
 
     assert {p.sku: p.categories for p in repo.list_products()} == {"A": (DAIRY,), "B": (DAIRY,), "C": (DAIRY,)}
+
+
+def test_sync_parses_nutrition_and_reports_labels_and_parse_failures(tmp_path):
+    items = [item("A", nutrition=SALAME_LABEL), item("B", nutrition=WATER_LABEL), item("C")]
+    service, _, repo = make_service(tmp_path, {(DAIRY.uid, 1): {"total_count": 3, "items": items}}, categories=(DAIRY,), page_size=3)
+
+    report = service.sync()
+
+    assert report.nutrition == NutritionCoverage(with_label=2, parse_failures=1)
+    stored = {p.sku: p.nutrition for p in repo.list_products()}
+    assert stored["A"] == NutritionFacts(kcal=352, protein_g=25, fat_g=28)
+    assert stored["B"] == NutritionFacts()
+    assert stored["C"] is None
+
+
+def test_reparse_nutrition_rewrites_the_columns_from_the_stored_json_without_the_network(tmp_path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    stale = replace(CatalogueProduct.from_api(item("A", nutrition=SALAME_LABEL)), nutrition=NutritionFacts())
+    water = CatalogueProduct.from_api(item("B", nutrition=WATER_LABEL))
+    repo.replace_all([stale, water, CatalogueProduct.from_api(item("C"))], NOW)
+    offline = FakeClient({})  # any request raises KeyError
+    service = CatalogueService(offline, repo, page_size=2, categories=(DAIRY,), clock=lambda: NOW)
+
+    coverage = service.reparse_nutrition()
+
+    assert coverage == NutritionCoverage(with_label=2, parse_failures=1)
+    assert offline.calls == []
+    assert {p.sku: p.nutrition for p in repo.list_products()}["A"] == NutritionFacts(kcal=352, protein_g=25, fat_g=28)

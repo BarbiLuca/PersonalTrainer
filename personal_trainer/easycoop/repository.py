@@ -11,9 +11,10 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from personal_trainer.easycoop.models import Category, CatalogueProduct
+from personal_trainer.easycoop.nutrition import NUTRITION_FIELDS, NutritionFacts
 
 _SCHEMA = (
     """
@@ -39,7 +40,18 @@ _SCHEMA = (
         organic                INTEGER,           -- 0/1, NULL when unknown
         vegan                  INTEGER,           -- 0/1, NULL when unknown
         gluten_free            INTEGER,           -- 0/1, NULL when unknown
-        nutrition_raw          TEXT               -- `valori_nutrizionali` JSON string as sent by the shop, unparsed
+        nutrition_raw          TEXT,              -- `valori_nutrizionali` JSON string as sent by the shop, unparsed
+        -- Parsed from nutrition_raw, per 100 g (or 100 ml). NULL when the label does not give
+        -- the value or cannot be read; all NULL when nutrition_raw is NULL. `catalog reparse`
+        -- recomputes them from nutrition_raw without the network.
+        kcal                   REAL,
+        protein_g              REAL,
+        carbs_g                REAL,
+        sugars_g               REAL,
+        fat_g                  REAL,
+        saturated_fat_g        REAL,
+        fibre_g                REAL,
+        salt_g                 REAL               -- a "<0,5 g" label is stored as its bound, 0.5
     )
     """,
     """
@@ -63,6 +75,7 @@ _PRODUCT_COLUMNS = (
     "unit", "unit_size", "price_per_unit", "special_price_per_unit", "variable_weight", "ean", "manufacturer",
     "brand_line", "ingredients", "allergens", "organic", "vegan", "gluten_free", "nutrition_raw",
 )
+_NUTRITION_COLUMNS = NUTRITION_FIELDS
 _DATE_COLUMNS = {"special_from", "special_to"}
 _FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free"}
 FULL_SYNC = "full"
@@ -93,14 +106,15 @@ class CatalogueRepository:
         @param synced_at: When the sync finished.
         @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
         """
-        placeholders = ", ".join("?" for _ in _PRODUCT_COLUMNS)
+        columns = (*_PRODUCT_COLUMNS, *_NUTRITION_COLUMNS)
+        placeholders = ", ".join("?" for _ in columns)
         with closing(self._connect()) as conn, conn:
             conn.execute("DELETE FROM catalogue_product_categories")
             conn.execute("DELETE FROM catalogue_products")
             for product in products:
                 conn.execute(
-                    f"INSERT INTO catalogue_products ({', '.join(_PRODUCT_COLUMNS)}) VALUES ({placeholders})",
-                    [_to_column(c, getattr(product, c)) for c in _PRODUCT_COLUMNS],
+                    f"INSERT INTO catalogue_products ({', '.join(columns)}) VALUES ({placeholders})",
+                    [_to_column(c, getattr(product, c)) for c in _PRODUCT_COLUMNS] + _nutrition_values(product.nutrition),
                 )
                 conn.executemany(
                     "INSERT INTO catalogue_product_categories (sku, category_uid, category_name) VALUES (?, ?, ?)",
@@ -123,14 +137,44 @@ class CatalogueRepository:
                 "SELECT sku, category_uid, category_name FROM catalogue_product_categories ORDER BY sku, rowid"
             ):
                 categories.setdefault(sku, []).append(Category(uid, name))
-            rows = conn.execute(f"SELECT {', '.join(_PRODUCT_COLUMNS)} FROM catalogue_products ORDER BY sku").fetchall()
-        return [
-            CatalogueProduct(
-                **{c: _from_column(c, v) for c, v in zip(_PRODUCT_COLUMNS, row)},
-                categories=tuple(categories.get(row[0], ())),
+            columns = (*_PRODUCT_COLUMNS, *_NUTRITION_COLUMNS)
+            rows = conn.execute(f"SELECT {', '.join(columns)} FROM catalogue_products ORDER BY sku").fetchall()
+        products = []
+        for row in rows:
+            fields = {c: _from_column(c, v) for c, v in zip(_PRODUCT_COLUMNS, row)}
+            nutrition = NutritionFacts(*row[len(_PRODUCT_COLUMNS):])
+            products.append(CatalogueProduct(
+                **fields,
+                nutrition=None if fields["nutrition_raw"] is None else nutrition,
+                categories=tuple(categories.get(fields["sku"], ())),
+            ))
+        return products
+
+    def nutrition_labels(self) -> list[tuple[str, str]]:
+        """The stored raw nutrition labels, for re-parsing without the network.
+
+        @return: ``(sku, nutrition_raw)`` of every product that has a label, ordered by sku.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        with closing(self._connect()) as conn:
+            return conn.execute(
+                "SELECT sku, nutrition_raw FROM catalogue_products WHERE nutrition_raw IS NOT NULL ORDER BY sku"
+            ).fetchall()
+
+    def update_nutrition(self, facts_by_sku: Mapping[str, NutritionFacts]) -> None:
+        """Overwrite the parsed nutrition columns of the given products, in one transaction.
+
+        Everything else, including the raw label and the sync times, is left as it is.
+
+        @param facts_by_sku: New per-100 g values keyed by sku; unknown skus are ignored.
+        @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
+        """
+        assignments = ", ".join(f"{c} = ?" for c in _NUTRITION_COLUMNS)
+        with closing(self._connect()) as conn, conn:
+            conn.executemany(
+                f"UPDATE catalogue_products SET {assignments} WHERE sku = ?",
+                [[*_nutrition_values(facts), sku] for sku, facts in facts_by_sku.items()],
             )
-            for row in rows
-        ]
 
     def last_full_sync(self) -> datetime | None:
         """When the last successful full sync finished.
@@ -141,6 +185,10 @@ class CatalogueRepository:
         with closing(self._connect()) as conn:
             row = conn.execute("SELECT synced_at FROM catalogue_syncs WHERE kind = ?", (FULL_SYNC,)).fetchone()
         return None if row is None else datetime.fromisoformat(row[0])
+
+
+def _nutrition_values(facts: NutritionFacts | None) -> list[float | None]:
+    return [None if facts is None else getattr(facts, c) for c in _NUTRITION_COLUMNS]
 
 
 def _to_column(column: str, value: Any) -> Any:

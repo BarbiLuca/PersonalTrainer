@@ -29,7 +29,7 @@ from personal_trainer.config import (
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
 from personal_trainer.easycoop.repository import CatalogueRepository
 from personal_trainer.easycoop.models import Category
-from personal_trainer.easycoop.service import CatalogueService
+from personal_trainer.easycoop.service import CatalogueService, NutritionCoverage
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
@@ -74,6 +74,7 @@ EXAMPLES = {
     "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
     "sync": "pt catalog sync",
+    "reparse": "pt catalog reparse",
 }
 
 
@@ -129,7 +130,7 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     catalog = _add_command(
-        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync."
+        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync, reparse."
     )
     catalog_sub = catalog.add_subparsers(
         dest="catalog_command", required=True, metavar="<subcommand>", help="Run 'pt catalog <subcommand> --help' for its options."
@@ -139,6 +140,12 @@ def build_parser() -> argparse.ArgumentParser:
         "sync",
         "Download the whole in-scope catalogue and replace the local copy (about 10 minutes). "
         "If any category comes back incomplete, nothing is replaced.",
+    )
+    _add_command(
+        catalog_sub,
+        "reparse",
+        "Re-read the stored raw nutrition labels into per-100 g values, without the network. "
+        "Run it after a fix to the nutrition parser instead of a full sync.",
     )
 
     return parser
@@ -391,12 +398,16 @@ def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
 
 
 def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
-    """Handle ``catalog sync``: crawl the catalogue, print per-category progress and the final report.
+    """Handle ``catalog sync`` (crawl, per-category progress, final report) and ``catalog reparse`` (offline).
 
     @param args: Parsed CLI arguments for the ``catalog`` command.
     @param service: Catalogue service wired to the EasyCoop client and the local database.
     @return: Process exit code: 0 on success, 5 if the sync was aborted.
     """
+    if args.catalog_command == "reparse":
+        coverage = service.reparse_nutrition()
+        print(f"Nutrition re-parsed: {coverage.with_label} products with a nutrition label, {_describe_failures(coverage)}.")
+        return 0
 
     def progress(category: Category, count: int) -> None:
         print(f"{category.name}: {count} products", file=sys.stderr)
@@ -407,8 +418,16 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
         # CatalogueIncompleteError is an EasyCoopError too; its message names the category.
         print(f"Catalogue sync aborted, the previous copy is unchanged. {exc}", file=sys.stderr)
         return 5
-    print(f"Catalogue synced: {report.products} products read ({report.listings} listings) at {report.synced_at:%Y-%m-%d %H:%M}.")
+    print(
+        f"Catalogue synced: {report.products} products read ({report.listings} listings), "
+        f"{report.nutrition.with_label} with a nutrition label, {_describe_failures(report.nutrition)}, "
+        f"at {report.synced_at:%Y-%m-%d %H:%M}."
+    )
     return 0
+
+
+def _describe_failures(coverage: NutritionCoverage) -> str:
+    return f"{coverage.parse_failures} parse failures (kcal or protein missing)"
 
 
 if __name__ == "__main__":

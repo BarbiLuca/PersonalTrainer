@@ -1,6 +1,7 @@
 from datetime import date
 
 from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, CatalogueProduct
+from personal_trainer.easycoop.nutrition import NutritionFacts
 
 
 def value(code, raw):
@@ -88,8 +89,14 @@ def test_from_api_without_promo_or_package_size_leaves_those_fields_empty():
     assert (product.unit, product.unit_size, product.price_per_unit, product.special_price_per_unit) == (
         "PZ", None, None, None
     )
-    assert product.nutrition_raw is None
+    assert (product.nutrition_raw, product.nutrition) == (None, None)
     assert product.organic is None
+
+
+def test_from_api_parses_the_nutrition_label_per_100_g():
+    product = CatalogueProduct.from_api(api_item())
+
+    assert product.nutrition == NutritionFacts(kcal=594, protein_g=33)
 
 
 def test_catalogue_scope_is_the_eleven_food_categories_of_the_spec():

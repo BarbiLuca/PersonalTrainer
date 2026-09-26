@@ -1,14 +1,15 @@
-"""Full sync of the EasyCoop catalogue into the local SQLite copy."""
+"""Full sync of the EasyCoop catalogue into the local SQLite copy, and offline re-parsing of its nutrition labels."""
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Callable, Protocol, Sequence
+from typing import Any, Callable, Iterable, Protocol, Sequence
 
 from personal_trainer.easycoop.client import EasyCoopError
 from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category, CatalogueProduct
+from personal_trainer.easycoop.nutrition import NutritionFacts, parse_nutrition
 from personal_trainer.easycoop.repository import CatalogueRepository
 
 # A single query never returns more than 10,000 results: later pages come back
@@ -39,6 +40,29 @@ class CategoryProductsSource(Protocol):
 
 
 @dataclass(frozen=True)
+class NutritionCoverage:
+    """How many products have a nutrition label, and how many of those the parser could not read.
+
+    A parse failure is a label from which kcal or protein could not be read
+    (see ``NutritionFacts.has_kcal_and_protein``); mineral waters, whose label
+    is a chemical analysis, always count as failures.
+    """
+
+    with_label: int
+    parse_failures: int
+
+    @classmethod
+    def of(cls, labels: Iterable[NutritionFacts | None]) -> "NutritionCoverage":
+        """Count over the parsed labels of a set of products; ``None`` means the product has no label.
+
+        @param labels: One entry per product.
+        @return: The counts.
+        """
+        parsed = [facts for facts in labels if facts is not None]
+        return cls(with_label=len(parsed), parse_failures=sum(not f.has_kcal_and_protein for f in parsed))
+
+
+@dataclass(frozen=True)
 class SyncReport:
     """Outcome of a full sync.
 
@@ -49,6 +73,7 @@ class SyncReport:
     products: int
     listings: int
     synced_at: datetime
+    nutrition: NutritionCoverage
 
 
 class CatalogueService:
@@ -105,7 +130,25 @@ class CatalogueService:
 
         synced_at = self._clock()
         self._repository.replace_all(list(products.values()), synced_at)
-        return SyncReport(products=len(products), listings=listings, synced_at=synced_at)
+        return SyncReport(
+            products=len(products),
+            listings=listings,
+            synced_at=synced_at,
+            nutrition=NutritionCoverage.of(p.nutrition for p in products.values()),
+        )
+
+    def reparse_nutrition(self) -> NutritionCoverage:
+        """Parse the stored raw nutrition labels again and overwrite the per-100 g columns.
+
+        Reads only the local database: no request is made, so a parser fix can
+        be applied without downloading the catalogue again.
+
+        @return: Counts over the stored products that have a label.
+        @throws sqlite3.Error: If the database cannot be read or written.
+        """
+        facts_by_sku = {sku: parse_nutrition(raw) for sku, raw in self._repository.nutrition_labels()}
+        self._repository.update_nutrition(facts_by_sku)
+        return NutritionCoverage.of(facts_by_sku.values())
 
     def _crawl_category(self, category: Category) -> list[dict[str, Any]]:
         """Read all pages of one category and check them against its declared ``total_count``.

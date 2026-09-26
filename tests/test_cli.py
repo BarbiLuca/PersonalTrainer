@@ -225,6 +225,11 @@ def test_parser_reads_catalog_sync():
     assert (args.command, args.catalog_command) == ("catalog", "sync")
 
 
+def test_parser_reads_catalog_reparse():
+    args = build_parser().parse_args(["catalog", "reparse"])
+    assert (args.command, args.catalog_command) == ("catalog", "reparse")
+
+
 class FakeCatalogueService:
     def __init__(self, error=None):
         self.error = error
@@ -233,12 +238,22 @@ class FakeCatalogueService:
         from datetime import datetime, timezone
 
         from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES
-        from personal_trainer.easycoop.service import SyncReport
+        from personal_trainer.easycoop.service import NutritionCoverage, SyncReport
 
         if self.error:
             raise self.error
         on_category(CATALOGUE_CATEGORIES[0], 623)
-        return SyncReport(products=7950, listings=9565, synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc))
+        return SyncReport(
+            products=7950,
+            listings=9565,
+            synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc),
+            nutrition=NutritionCoverage(with_label=5800, parse_failures=120),
+        )
+
+    def reparse_nutrition(self):
+        from personal_trainer.easycoop.service import NutritionCoverage
+
+        return NutritionCoverage(with_label=5800, parse_failures=120)
 
 
 def test_run_catalog_sync_prints_progress_and_report(capsys):
@@ -248,6 +263,15 @@ def test_run_catalog_sync_prints_progress_and_report(capsys):
     captured = capsys.readouterr()
     assert "Frutta e Verdura: 623 products" in captured.err
     assert "Catalogue synced: 7950 products read (9565 listings)" in captured.out
+    assert "5800 with a nutrition label, 120 parse failures (kcal or protein missing)" in captured.out
+
+
+def test_run_catalog_reparse_prints_the_nutrition_coverage(capsys):
+    from personal_trainer.cli import run_catalog
+
+    assert run_catalog(build_parser().parse_args(["catalog", "reparse"]), FakeCatalogueService()) == 0
+    out = capsys.readouterr().out
+    assert "5800 products with a nutrition label, 120 parse failures (kcal or protein missing)" in out
 
 
 def test_run_catalog_sync_reports_an_incomplete_sync_and_keeps_the_old_copy(capsys):

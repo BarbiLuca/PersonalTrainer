@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from personal_trainer.easycoop.nutrition import NutritionFacts, parse_nutrition
+
 
 @dataclass(frozen=True)
 class Category:
@@ -40,7 +42,8 @@ class CatalogueProduct:
     Prices are in EUR. ``unit`` is the shop's price unit (``KG``, ``LT`` or
     ``PZ`` for pieces) and ``unit_size`` the package size in that unit, so
     ``price_per_unit`` is EUR per kg, per litre or per piece. Attribute fields
-    are ``None`` when the shop does not provide them.
+    are ``None`` when the shop does not provide them. ``nutrition`` is the
+    per-100 g reading of ``nutrition_raw``, ``None`` when the product has no label.
     """
 
     sku: str
@@ -65,6 +68,7 @@ class CatalogueProduct:
     vegan: bool | None
     gluten_free: bool | None
     nutrition_raw: str | None
+    nutrition: NutritionFacts | None = None
     categories: tuple[Category, ...] = ()
 
     @classmethod
@@ -86,6 +90,7 @@ class CatalogueProduct:
         regular = _price(prices.get("regular_price"))
         special = item.get("special_price")
         unit_size = _positive_float(attributes.get("misura_prezzo_chiaro"))
+        nutrition_raw = attributes.get("valori_nutrizionali")
         return cls(
             sku=str(item["sku"]),
             name=str(item.get("name") or ""),
@@ -110,7 +115,8 @@ class CatalogueProduct:
             organic=_flag(attributes.get("bio")),
             vegan=_flag(attributes.get("vegan")),
             gluten_free=_flag(attributes.get("senza_glutine")),
-            nutrition_raw=attributes.get("valori_nutrizionali"),
+            nutrition_raw=nutrition_raw,
+            nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
         )
 
 
