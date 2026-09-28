@@ -40,6 +40,28 @@ Environment variables (`.env`):
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
 | `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 |
 
+## One clone per person
+
+Each person has their own clone of this repo, e.g. `FamilyPersonalTrainers/LucaPersonalTrainer`
+and a sibling folder per family member. The code is the same everywhere and is updated with
+`git pull`; the personal files below are git-ignored and exist only in that person's clone:
+
+| File | Content |
+|---|---|
+| `.env`, `.garmin_tokens/` | The person's own credentials and Garmin session |
+| `personal_trainer.db` | Tape measurements and the catalogue copy |
+| `PROFILE.md` | Profile, devices, goals pointer, data history; loaded by `CLAUDE.md` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, pantry, supplements |
+| `docs/`, `CONTEXT.md` | Goals, gym programme, vocabulary |
+
+To set up a new person: clone the repo, follow Setup above with their credentials, copy
+`plan_inputs.example.yaml` to `plan_inputs.yaml`, and write `PROFILE.md`. `CLAUDE.md` is
+shared: change it in one clone, commit, and `git pull` in the others.
+
+The CLI reads `.env` and the database from the folder of the code it runs, so run it from
+the person's own clone. The `pt` function below points to one fixed clone: with several
+clones, define one function per person or use `.venv/bin/python -m personal_trainer.cli`.
+
 ## Usage
 
 Help and usage lines call the program `pt`: a zsh function that runs the CLI from any
@@ -109,7 +131,8 @@ tests/              pytest suite, no network calls
 ## Personal data
 
 Credentials, tokens, the measurement database and the personal notes
-(profile, goals, training programme) are git-ignored and never committed.
+(profile, plan inputs, goals, training programme) are git-ignored and never committed.
+See "One clone per person" for the full list.
 
 ## EasyCoop catalogue
 

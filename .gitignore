@@ -8,7 +8,8 @@ notes.md
 
 # Personal data: never commit
 *.db
-CLAUDE.md
+PROFILE.md
+plan_inputs.yaml
 CONTEXT.md
 docs/
 .ai/
