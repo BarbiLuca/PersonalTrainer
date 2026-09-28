@@ -1,0 +1,167 @@
+"""Typed views over EasyCoop catalogue products."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+
+from personal_trainer.easycoop.nutrition import NutritionFacts, parse_nutrition
+
+
+@dataclass(frozen=True)
+class Category:
+    """One EasyCoop category, identified by its GraphQL ``uid``."""
+
+    uid: str
+    name: str
+
+
+# The in-scope catalogue (decision D1 of the catalogue spec): the food
+# categories under "Catalogo" plus "Integratori e benessere > Sport & Proteico".
+# Enoteca and non-food categories are out on purpose.
+CATALOGUE_CATEGORIES: tuple[Category, ...] = (
+    Category("MTkxNTc=", "Frutta e Verdura"),
+    Category("MTkyNDc=", "Pane e Pasticceria"),
+    Category("MTkyNjY=", "Pasta fresca e piatti pronti"),
+    Category("MTg4NjM=", "Carne e Pesce"),
+    Category("MTkyNzk=", "Salumi e Formaggi"),
+    Category("MTkyMDI=", "Latte, Latticini, Uova"),
+    Category("MTkwMDI=", "Dispensa"),
+    Category("MTkzMTM=", "Surgelati e Gelati"),
+    Category("MTg4MTI=", "Acqua e Bevande"),
+    Category("MTg5ODA=", "Diete speciali"),
+    Category("MjgyMTY=", "Sport & Proteico"),
+)
+
+
+@dataclass(frozen=True)
+class CatalogueProduct:
+    """One product of the catalogue, with the in-scope categories it was listed in.
+
+    Prices are in EUR. ``unit`` is the shop's price unit (``KG``, ``LT`` or
+    ``PZ`` for pieces) and ``unit_size`` the package size in that unit, so
+    ``price_per_unit`` is EUR per kg, per litre or per piece. Attribute fields
+    are ``None`` when the shop does not provide them. ``nutrition`` is the
+    per-100 g reading of ``nutrition_raw``, ``None`` when the product has no label.
+    ``attributes_missing`` is set when the shop's server failed on the product's
+    attributes: every attribute field is then ``None`` because it is unknown, not
+    because the shop lacks it (name, prices, stock and categories are still read).
+    """
+
+    sku: str
+    name: str
+    stock_status: str
+    regular_price: float | None
+    final_price: float | None
+    special_price: float | None
+    special_from: date | None
+    special_to: date | None
+    unit: str | None
+    unit_size: float | None
+    price_per_unit: float | None
+    special_price_per_unit: float | None
+    variable_weight: bool | None
+    ean: str | None
+    manufacturer: str | None
+    brand_line: str | None
+    ingredients: str | None
+    allergens: str | None
+    organic: bool | None
+    vegan: bool | None
+    gluten_free: bool | None
+    nutrition_raw: str | None
+    nutrition: NutritionFacts | None = None
+    attributes_missing: bool = False
+    categories: tuple[Category, ...] = ()
+
+    @classmethod
+    def from_api(cls, item: dict[str, Any]) -> "CatalogueProduct":
+        """Map one ``products.items[]`` entry; categories are left empty for the caller to fill.
+
+        The spec named ``price_per_kg`` and ``package_weight`` attributes, but the
+        API has neither: per-unit prices are derived from ``misura_prezzo_chiaro``
+        (package size in the ``tipo_misura`` unit). The result matches the shop's
+        own ``transparent_price`` (final price per unit, in cents).
+
+        ``custom_attributesV2: null`` means the shop's server failed on this
+        product's attributes (see ``EasyCoopClient.get_category_products``); an
+        empty ``items`` list means the product simply has none.
+
+        @param item: Raw product with ``price_range`` and ``custom_attributesV2``.
+        @return: Parsed product.
+        @throws KeyError: If the item has no ``sku`` or an attribute has no ``code``.
+        @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
+        """
+        raw_attributes = item.get("custom_attributesV2")
+        attributes = _attributes(raw_attributes)
+        prices = (item.get("price_range") or {}).get("minimum_price") or {}
+        regular = _price(prices.get("regular_price"))
+        special = item.get("special_price")
+        unit_size = _positive_float(attributes.get("misura_prezzo_chiaro"))
+        nutrition_raw = attributes.get("valori_nutrizionali")
+        return cls(
+            sku=str(item["sku"]),
+            name=str(item.get("name") or ""),
+            stock_status=str(item.get("stock_status") or ""),
+            regular_price=regular,
+            final_price=_price(prices.get("final_price")),
+            special_price=special,
+            special_from=_day(attributes.get("special_from_date")),
+            # The top-level date is the store-local last day (23:59:59); the
+            # attribute of the same name holds the next midnight instead.
+            special_to=_day(item.get("special_to_date")),
+            unit=attributes.get("tipo_misura"),
+            unit_size=unit_size,
+            price_per_unit=_per_unit(regular, unit_size),
+            special_price_per_unit=_per_unit(special, unit_size),
+            variable_weight=_flag(attributes.get("peso_variabile")),
+            ean=attributes.get("ean"),
+            manufacturer=attributes.get("manufacturer"),
+            brand_line=attributes.get("linea"),
+            ingredients=attributes.get("ingredienti"),
+            allergens=attributes.get("allergeni_intolleranze"),
+            organic=_flag(attributes.get("bio")),
+            vegan=_flag(attributes.get("vegan")),
+            gluten_free=_flag(attributes.get("senza_glutine")),
+            nutrition_raw=nutrition_raw,
+            nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
+            attributes_missing=raw_attributes is None,
+        )
+
+
+def _attributes(raw: dict[str, Any] | None) -> dict[str, str]:
+    """Flatten ``custom_attributesV2`` to ``code -> text``; select attributes give their first label."""
+    flat: dict[str, str] = {}
+    for attribute in (raw or {}).get("items") or []:
+        options = attribute.get("selected_options")
+        text = options[0].get("label") if options else attribute.get("value")
+        if text not in (None, ""):
+            flat[attribute["code"]] = str(text)
+    return flat
+
+
+def _price(amount: dict[str, Any] | None) -> float | None:
+    return None if not amount or amount.get("value") is None else float(amount["value"])
+
+
+def _positive_float(text: str | None) -> float | None:
+    if text is None:
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    return number if number > 0 else None
+
+
+def _per_unit(price: float | None, unit_size: float | None) -> float | None:
+    return None if price is None or unit_size is None else round(price / unit_size, 2)
+
+
+def _flag(text: str | None) -> bool | None:
+    return None if text is None else text == "1"
+
+
+def _day(text: str | None) -> date | None:
+    return None if not text else datetime.strptime(text[:10], "%Y-%m-%d").date()

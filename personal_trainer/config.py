@@ -134,6 +134,58 @@ class HevySettings:
         return cls(api_key=api_key)
 
 
+@dataclass(frozen=True)
+class EasyCoopSettings:
+    """Connection and crawl pacing for the EasyCoop GraphQL API (Coop Alleanza 3.0 online shop).
+
+    No credentials: the catalogue is public. Every field has a default, so the
+    ``EASYCOOP_*`` variables are only needed to override them.
+    """
+
+    base_url: str
+    store: str
+    page_size: int
+    request_delay_s: float
+
+    DEFAULT_BASE_URL = "https://www.easycoop.com"
+    DEFAULT_STORE = "c_901"
+    DEFAULT_PAGE_SIZE = 100
+    # Above 500 the API silently answers total_count 0 with no items, which
+    # would look like an empty catalogue instead of an error.
+    MAX_PAGE_SIZE = 500
+    DEFAULT_REQUEST_DELAY_S = 1.0
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "EasyCoopSettings":
+        """Build settings from environment variables, falling back to the defaults.
+
+        @param env: Mapping of environment variables (usually ``os.environ``).
+        @return: Validated settings.
+        @throws ConfigError: If ``EASYCOOP_PAGE_SIZE`` is not an integer in 1-500
+            or ``EASYCOOP_REQUEST_DELAY_S`` is not a non-negative number.
+        """
+        base_url = (env.get("EASYCOOP_BASE_URL") or "").strip().rstrip("/") or cls.DEFAULT_BASE_URL
+        store = (env.get("EASYCOOP_STORE") or "").strip() or cls.DEFAULT_STORE
+
+        raw_page_size = (env.get("EASYCOOP_PAGE_SIZE") or "").strip() or str(cls.DEFAULT_PAGE_SIZE)
+        try:
+            page_size = int(raw_page_size)
+        except ValueError as exc:
+            raise ConfigError(f"EASYCOOP_PAGE_SIZE must be an integer, got {raw_page_size!r}") from exc
+        if not 1 <= page_size <= cls.MAX_PAGE_SIZE:
+            raise ConfigError(f"EASYCOOP_PAGE_SIZE must be between 1 and {cls.MAX_PAGE_SIZE}, got {page_size}")
+
+        raw_delay = (env.get("EASYCOOP_REQUEST_DELAY_S") or "").strip() or str(cls.DEFAULT_REQUEST_DELAY_S)
+        try:
+            delay = float(raw_delay)
+        except ValueError as exc:
+            raise ConfigError(f"EASYCOOP_REQUEST_DELAY_S must be a number of seconds, got {raw_delay!r}") from exc
+        if delay < 0:
+            raise ConfigError(f"EASYCOOP_REQUEST_DELAY_S must not be negative, got {delay}")
+
+        return cls(base_url=base_url, store=store, page_size=page_size, request_delay_s=delay)
+
+
 def load_garmin_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> GarminSettings:
     """Load ``.env`` from disk and return the Garmin settings.
 
@@ -176,3 +228,14 @@ def load_hevy_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> HevySetting
     """
     load_dotenv(dotenv_path)
     return HevySettings.from_env(os.environ)
+
+
+def load_easycoop_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> EasyCoopSettings:
+    """Load ``.env`` from disk and return the EasyCoop settings.
+
+    @param dotenv_path: Path of the ``.env`` file to read.
+    @return: Validated EasyCoop settings.
+    @throws ConfigError: If an ``EASYCOOP_*`` override is invalid.
+    """
+    load_dotenv(dotenv_path)
+    return EasyCoopSettings.from_env(os.environ)

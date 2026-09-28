@@ -218,3 +218,169 @@ def test_help_states_default_date_range():
     meals = dict(_subparsers(build_parser()))["meals"]
     helps = {a.dest: a.help for a in meals._actions}
     assert "today" in helps["end"] and "7 days" in helps["start"]
+
+
+def test_parser_reads_catalog_sync():
+    args = build_parser().parse_args(["catalog", "sync"])
+    assert (args.command, args.catalog_command) == ("catalog", "sync")
+
+
+def test_parser_reads_catalog_reparse():
+    args = build_parser().parse_args(["catalog", "reparse"])
+    assert (args.command, args.catalog_command) == ("catalog", "reparse")
+
+
+class FakeCatalogueService:
+    def __init__(self, error=None):
+        self.error = error
+
+    def sync(self, on_category=None):
+        from datetime import datetime, timezone
+
+        from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES
+        from personal_trainer.easycoop.service import NutritionCoverage, SyncReport
+
+        if self.error:
+            raise self.error
+        on_category(CATALOGUE_CATEGORIES[0], 623)
+        return SyncReport(
+            products=7950,
+            listings=9565,
+            synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc),
+            nutrition=NutritionCoverage(with_label=5800, parse_failures=120),
+            attributes_missing=85,
+        )
+
+    def reparse_nutrition(self):
+        from personal_trainer.easycoop.service import NutritionCoverage
+
+        return NutritionCoverage(with_label=5800, parse_failures=120)
+
+
+def test_run_catalog_sync_prints_progress_and_report(capsys):
+    from personal_trainer.cli import run_catalog
+
+    assert run_catalog(build_parser().parse_args(["catalog", "sync"]), FakeCatalogueService()) == 0
+    captured = capsys.readouterr()
+    assert "Frutta e Verdura: 623 products" in captured.err
+    assert "Catalogue synced: 7950 products read (9565 listings)" in captured.out
+    assert "85 without attributes (the shop's server fails on them)" in captured.out
+    assert "5800 with a nutrition label, 120 parse failures (kcal or protein missing)" in captured.out
+
+
+def test_run_catalog_reparse_prints_the_nutrition_coverage(capsys):
+    from personal_trainer.cli import run_catalog
+
+    assert run_catalog(build_parser().parse_args(["catalog", "reparse"]), FakeCatalogueService()) == 0
+    out = capsys.readouterr().out
+    assert "5800 products with a nutrition label, 120 parse failures (kcal or protein missing)" in out
+
+
+def test_run_catalog_sync_reports_an_incomplete_sync_and_keeps_the_old_copy(capsys):
+    from personal_trainer.cli import run_catalog
+    from personal_trainer.easycoop.service import CatalogueIncompleteError
+
+    service = FakeCatalogueService(CatalogueIncompleteError("Dispensa: read 3375 of 3376 products declared by the API"))
+    assert run_catalog(build_parser().parse_args(["catalog", "sync"]), service) == 5
+    err = capsys.readouterr().err
+    assert "Dispensa: read 3375 of 3376" in err
+    assert "previous copy is unchanged" in err
+
+
+def test_parser_reads_catalog_search_filters_and_sort():
+    args = build_parser().parse_args([
+        "catalog", "search", "yogurt greco", "--category", "Latte, Latticini, Uova",
+        "--min-protein", "10", "--max-fat", "3", "--max-sugars", "5", "--sort", "protein-per-euro",
+        "--include-out-of-stock", "--json",
+    ])
+    assert (args.catalog_command, args.text, args.category, args.sort, args.include_out_of_stock, args.json) == (
+        "search", "yogurt greco", "Latte, Latticini, Uova", "protein-per-euro", True, True
+    )
+    assert (args.min_protein_g, args.max_fat_g, args.max_sugars_g, args.max_kcal) == (10, 3, 5, None)
+
+
+class FakeSearchService:
+    def __init__(self, synced=True):
+        self.synced = synced
+        self.queries = []
+
+    def search(self, query):
+        from datetime import datetime, timezone
+
+        from personal_trainer.easycoop.service import SearchResult, SearchRow
+
+        self.queries.append(query)
+        row = SearchRow(
+            sku="7207113", name="Zymil Yogurt Alla Greca Zero Grassi 150 G", price=1.29, price_per_unit=8.6,
+            unit="KG", promo_price=0.99, promo_price_per_unit=6.6, promo_to=date(2026, 10, 7), kcal=57.0,
+            protein_g=10.0, carbs_g=4.0, sugars_g=4.0, fat_g=0.0, saturated_fat_g=0.0, fibre_g=0.0, salt_g=0.1,
+            protein_per_euro=11.6, stock_status="IN_STOCK",
+        )
+        synced_at = datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc) if self.synced else None
+        excluded = 12 if query.minimums or query.maximums else None
+        return SearchResult(rows=[row] if self.synced else [], excluded_without_nutrition=excluded, synced_at=synced_at)
+
+
+def _search(argv, service):
+    from personal_trainer.cli import run_catalog
+
+    return run_catalog(build_parser().parse_args(["catalog", "search", *argv]), service)
+
+
+def test_run_catalog_search_builds_the_query_from_the_options(capsys):
+    from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES
+
+    service = FakeSearchService()
+    assert _search(["greco", "--category", "latte, latticini, uova", "--min-protein", "10", "--max-fat", "3"], service) == 0
+
+    [query] = service.queries
+    assert query.text == "greco"
+    assert query.category == next(c for c in CATALOGUE_CATEGORIES if c.name == "Latte, Latticini, Uova")
+    assert (dict(query.minimums), dict(query.maximums)) == ({"protein_g": 10}, {"fat_g": 3})
+    assert (query.sort, query.include_out_of_stock) == ("price", False)
+
+
+def test_run_catalog_search_prints_the_sync_date_the_table_and_the_excluded_count(capsys):
+    assert _search(["--min-protein", "10"], FakeSearchService()) == 0
+
+    out = capsys.readouterr().out
+    assert "Catalogue of the last full sync, 2026-09-25 21:00." in out
+    assert "Zymil Yogurt Alla Greca Zero Grassi 150 G" in out
+    assert "2026-10-07" in out
+    assert "1 products found; 12 excluded because a filtered nutrient value is missing." in out
+
+
+def test_run_catalog_search_without_nutrient_filters_does_not_mention_exclusions(capsys):
+    assert _search([], FakeSearchService()) == 0
+
+    out = capsys.readouterr().out
+    assert "1 products found." in out
+    assert "excluded" not in out
+
+
+def test_run_catalog_search_prints_json_with_the_sync_date_and_the_excluded_count(capsys):
+    import json
+
+    assert _search(["--max-kcal", "100", "--json"], FakeSearchService()) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["synced_at"] == "2026-09-25T21:00:00+00:00"
+    assert data["excluded_without_nutrition"] == 12
+    assert data["products"][0]["sku"] == "7207113"
+    assert data["products"][0]["promo_to"] == "2026-10-07"
+
+
+def test_run_catalog_search_rejects_an_unknown_category(capsys):
+    service = FakeSearchService()
+    assert _search(["--category", "Enoteca e birreria"], service) == 2
+
+    err = capsys.readouterr().err
+    assert "Unknown category 'Enoteca e birreria'" in err
+    assert "Sport & Proteico" in err
+    assert service.queries == []
+
+
+def test_run_catalog_search_asks_for_a_sync_when_the_catalogue_is_empty(capsys):
+    assert _search([], FakeSearchService(synced=False)) == 1
+
+    assert "catalog sync" in capsys.readouterr().err

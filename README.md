@@ -10,7 +10,8 @@ AI assistant) can reason on real measurements instead of assumptions.
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
 | YAZIO | Food diary: kcal and macros per day, in-app goals | Unofficial mobile-app endpoints |
-| Local SQLite | Body circumferences taken with a tape measure | — |
+| EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
 
 The unofficial APIs can break without notice.
 
@@ -35,6 +36,31 @@ Environment variables (`.env`):
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `log` |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
+| `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` |
+| `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
+| `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 |
+
+## One clone per person
+
+Each person has their own clone of this repo, e.g. `FamilyPersonalTrainers/LucaPersonalTrainer`
+and a sibling folder per family member. The code is the same everywhere and is updated with
+`git pull`; the personal files below are git-ignored and exist only in that person's clone:
+
+| File | Content |
+|---|---|
+| `.env`, `.garmin_tokens/` | The person's own credentials and Garmin session |
+| `personal_trainer.db` | Tape measurements and the catalogue copy |
+| `PROFILE.md` | Profile, devices, goals pointer, data history; loaded by `CLAUDE.md` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, pantry, supplements |
+| `docs/`, `CONTEXT.md` | Goals, gym programme, vocabulary |
+
+To set up a new person: clone the repo, follow Setup above with their credentials, copy
+`plan_inputs.example.yaml` to `plan_inputs.yaml`, and write `PROFILE.md`. `CLAUDE.md` is
+shared: change it in one clone, commit, and `git pull` in the others.
+
+The CLI reads `.env` and the database from the folder of the code it runs, so run it from
+the person's own clone. The `pt` function below points to one fixed clone: with several
+clones, define one function per person or use `.venv/bin/python -m personal_trainer.cli`.
 
 ## Usage
 
@@ -69,6 +95,14 @@ Without the function, run the module from the repo root as below.
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
 .venv/bin/python -m personal_trainer.cli measure add waist=90 hips=100 --date 2026-09-01
 .venv/bin/python -m personal_trainer.cli measure list
+
+# EasyCoop food catalogue: download it and replace the local copy (about 10 minutes)
+.venv/bin/python -m personal_trainer.cli catalog sync
+# Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
+.venv/bin/python -m personal_trainer.cli catalog reparse
+# Search the local copy, no network: text, category, per-100 g bounds, sort
+.venv/bin/python -m personal_trainer.cli catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3
+.venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output.
@@ -84,6 +118,7 @@ personal_trainer/
   config.py         .env loading and validation
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
+  easycoop/         catalogue client, models, sync service and SQLite repository
 tests/              pytest suite, no network calls
 ```
 
@@ -96,4 +131,83 @@ tests/              pytest suite, no network calls
 ## Personal data
 
 Credentials, tokens, the measurement database and the personal notes
-(profile, goals, training programme) are git-ignored and never committed.
+(profile, plan inputs, goals, training programme) are git-ignored and never committed.
+See "One clone per person" for the full list.
+
+## EasyCoop catalogue
+
+`catalog sync` downloads the food categories of the EasyCoop online shop (the
+list is `CATALOGUE_CATEGORIES` in `personal_trainer/easycoop/models.py`) page by
+page and replaces the local copy in one transaction. Every category must return
+as many distinct products as its declared `total_count`, with no empty page
+before the last one; otherwise the sync aborts and the previous copy stays as it
+was.
+
+For some products the shop's server answers "Internal server error" on their
+attributes (`custom_attributesV2`). The rest of the page still arrives complete:
+only those products come back with `custom_attributesV2: null`, and they fail
+the same way when fetched alone, so a retry would not help. They are stored
+with name, prices, stock and categories, `attributes_missing = 1` and every
+attribute column NULL, and they count as read for the completeness check. The
+sync report gives how many there are. Any other GraphQL error aborts the sync.
+
+The catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
+not a physical store: a product may be missing or priced differently on the shelf.
+
+Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/repository.py`):
+
+| Table | Content |
+|---|---|
+| `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON, per-100 g `kcal`, `protein_g`, `carbs_g`, `sugars_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `salt_g`, and `attributes_missing` (1 when the shop failed on the product's attributes: unknown, not absent) |
+| `catalogue_product_categories` | The in-scope categories each sku is listed in |
+| `catalogue_syncs` | Time of the last successful full sync |
+
+### Nutrition values
+
+`valori_nutrizionali` is a label typed by hand for each product: a JSON object
+of sections (`"Per 100 g"`, `"VNR*"`, `"Per porzione (30 g)"`, ...) holding
+`{label: value}` rows. `personal_trainer/easycoop/nutrition.py` reads it into the
+eight per-100 g columns:
+
+- the per-100 g (or per-100 ml) section is used; percent-of-reference-intake
+  sections (`VNR`, `AR`, `RI`, any header with `%`) are ignored;
+- only when no per-100 section gives any value, a portion section is scaled to
+  100 g if the header (or a `HEADER` row) gives one size in g or ml, taking
+  1 ml = 1 g; otherwise NULL;
+- kcal come from the kcal figure, else from kJ / 4.184. A kJ figure below the
+  kcal one is impossible: if the two keep the 4.184 ratio the units were
+  swapped and the smaller is taken as kcal, otherwise kcal stays NULL;
+- `<0,5 g` is stored as 0.5; values above 100 g or 950 kcal per 100 g are
+  treated as unreadable;
+- anything unreadable stays NULL. The raw JSON is always kept, so after a
+  parser fix `catalog reparse` recomputes the columns without downloading again.
+
+The sync report counts the products with a label and the parse failures: labels
+from which kcal or protein could not be read. Mineral waters (a chemical
+analysis, no macros) and drinks or fats whose label has no protein row are the
+usual failures.
+
+### Search
+
+`catalog search` reads only the local copy and prints a table (or `--json`, an
+object with `synced_at`, `excluded_without_nutrition` and `products`). The first
+line gives the time of the last full sync.
+
+- Filters: words that must all appear in the name (any order; case is ignored
+  for unaccented letters only, a SQLite `LIKE` limit),
+  `--category` by name, and per-100 g bounds `--min-protein`, `--max-kcal`,
+  `--max-fat`, `--max-saturated-fat`, `--max-carbs`, `--max-sugars`,
+  `--min-fibre`, `--max-salt`.
+- With any nutrient bound, a product whose bounded value is unknown (no label,
+  or that row missing) is left out and counted in the last line, unless a known
+  value already breaks a bound. Without nutrient bounds, products without a
+  label are listed like the others.
+- `--sort price` (default): regular price per kg or litre, cheapest first.
+  `--sort protein`: protein per 100 g, highest first. `--sort protein-per-euro`:
+  grams of protein per euro at the regular price, highest first. Sorting always
+  uses the regular price, never the promo one. Products priced per piece (`PZ`)
+  have no price per kg, so they sort last on price and protein per euro.
+- The promo price (and promo price per unit) is shown in its own columns only
+  while the promo runs: its last day is today or later and its first day, when
+  known, today or earlier. A promo without an end date is not shown.
+- Out-of-stock products are hidden unless `--include-out-of-stock`.

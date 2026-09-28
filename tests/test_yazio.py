@@ -115,6 +115,57 @@ def test_add_simple_product_posts_quick_entry_shape():
     assert entry["is_ai_generated"] is False
 
 
+def posting_client():
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    http.request = lambda method, url, json=None, timeout=None: (http.calls.append((method, url, json)), FakeResponse({}))[1]
+    client.login()
+    return client, http
+
+
+def test_add_product_posts_amount_in_base_unit():
+    from datetime import datetime
+
+    client, http = posting_client()
+    entry_id = client.add_product(datetime(2026, 9, 25, 13, 0), "lunch", "rice", 80)
+    method, url, payload = http.calls[-1]
+    assert (method, url) == ("POST", f"{BASE_URL}/user/consumed-items")
+    assert payload["recipe_portions"] == [] and payload["simple_products"] == []
+    assert payload["products"] == [{
+        "id": entry_id, "date": "2026-09-25 13:00:00", "daytime": "lunch", "type": "product",
+        "product_id": "rice", "amount": 80, "serving": None, "serving_quantity": None,
+    }]
+
+
+def test_add_product_keeps_serving_when_given():
+    from datetime import datetime
+
+    client, http = posting_client()
+    client.add_product(datetime(2026, 9, 25, 9, 0), "breakfast", "omega", 2, serving="each", serving_quantity=2)
+    entry = http.calls[-1][2]["products"][0]
+    assert (entry["serving"], entry["serving_quantity"]) == ("each", 2)
+
+
+def test_add_product_rejects_serving_without_quantity():
+    from datetime import datetime
+
+    client, _ = posting_client()
+    with pytest.raises(ValueError):
+        client.add_product(datetime(2026, 9, 25, 9, 0), "breakfast", "omega", 2, serving="each")
+
+
+def test_add_recipe_portion_posts_portion_count():
+    from datetime import datetime
+
+    client, http = posting_client()
+    entry_id = client.add_recipe_portion(datetime(2026, 9, 25, 17, 0), "snack", "cake", 10)
+    payload = http.calls[-1][2]
+    assert payload["products"] == [] and payload["simple_products"] == []
+    assert payload["recipe_portions"] == [{
+        "id": entry_id, "date": "2026-09-25 17:00:00", "daytime": "snack", "type": "recipe_portion",
+        "recipe_id": "cake", "portion_count": 10,
+    }]
+
+
 def test_delete_consumed_items_sends_id_list():
     client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
     http.request = lambda method, url, json=None, timeout=None: (http.calls.append((method, url, json)), FakeResponse({}))[1]

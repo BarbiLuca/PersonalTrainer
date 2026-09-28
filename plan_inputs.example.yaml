@@ -1,0 +1,38 @@
+# Inputs for building the meal plan and the training plan.
+# Copy to plan_inputs.yaml (git-ignored) and fill in.
+# Keys stay in English; values can be written in Italian.
+# Every list item is free text: one line, one idea.
+
+# Typical week. One list per day: what is done that day.
+# Empty list [] = rest day. e.g. [gym], [road_bike], [gym, road_bike]
+training_schedule:
+  monday: []
+  tuesday: []
+  wednesday: []
+  thursday: []
+  friday: []
+  saturday: []
+  sunday: []
+
+# Rules to follow when building the meal plan.
+# e.g. "Colazione sempre dolce", "Niente pesce a cena", "Pranzo al lavoro: deve essere trasportabile"
+diet_rules: []
+
+# Rules to follow when building the training plan.
+# e.g. "Sedute palestra massimo 35 minuti", "Mai palestra il giorno prima di un'uscita lunga in bici"
+training_rules: []
+
+# Foods always available at home.
+# name: how the person calls it. To add a food, writing only the name is enough.
+# yazio: the product as it appears in the YAZIO diary, "Name (Brand)".
+# yazio_id: the YAZIO product id, used to log it in the diary.
+# note: optional, anything to know about the match.
+# e.g.
+#   - name: Skyr Mila
+#     yazio: "Skyr prebiotici Mila (Mila Sudtirol)"
+#     yazio_id: a8a56112-6197-4f82-83b7-0ece6c75fe68
+pantry: []
+
+# Supplements currently taken: name, dose and when, on one line.
+# e.g. "Creatina monoidrato 6g/giorno"
+supplements: []
