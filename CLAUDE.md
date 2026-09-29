@@ -96,7 +96,8 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 2. Reason on 7-day averages. Daily weigh-ins swing about 1 kg with water; a
    single day proves nothing.
 3. Show the energy math: resting energy (Mifflin-St Jeor from the profile),
-   training energy (Garmin activities), the deficit or surplus implied by the
+   training energy (`active_kcal` of Garmin activities, never `total_kcal`: the total
+   repeats the resting energy of those minutes), the deficit or surplus implied by the
    weight trend. Numbers in a short table, assumptions stated.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change
    in real meals, what to eat around rides. Ride days and rest days differ.

@@ -116,7 +116,10 @@ class Activity:
     name: str | None
     duration_min: int | None
     distance_km: float | None
-    kcal: int | None
+    total_kcal: int | None
+    # Energy above resting metabolism. Totals include the resting kcal of the activity's
+    # minutes, which Mifflin-St Jeor already counts: add only this one to resting energy.
+    active_kcal: int | None
     avg_hr: int | None
 
     @classmethod
@@ -134,10 +137,17 @@ class Activity:
             name=data.get("activityName"),
             duration_min=_seconds_to_minutes(data.get("duration")),
             distance_km=None if distance_m is None else round(distance_m / 1000, 2),
-            kcal=_as_int(data.get("calories")),
+            total_kcal=_as_int(data.get("calories")),
+            active_kcal=_active_kcal(data.get("calories"), data.get("bmrCalories")),
             avg_hr=_as_int(data.get("averageHR")),
         )
 
 
 def _as_int(value: float | int | None) -> int | None:
     return None if value is None else round(value)
+
+
+def _active_kcal(total: float | int | None, bmr: float | int | None) -> int | None:
+    if total is None or bmr is None:
+        return None
+    return round(total - bmr)

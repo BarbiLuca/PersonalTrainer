@@ -76,7 +76,16 @@ def test_activities_maps_units():
     client = FakeClient(activities=[{
         "startTimeLocal": "2026-09-20 07:30:00", "activityType": {"typeKey": "running"},
         "activityName": "Morning run", "duration": 1830.2, "distance": 5120.0,
-        "calories": 410.7, "averageHR": 148.3,
+        "calories": 410.7, "bmrCalories": 45.7, "averageHR": 148.3,
     }])
     rows = GarminService(client).activities(date(2026, 9, 20), date(2026, 9, 20))
-    assert rows == [Activity(datetime(2026, 9, 20, 7, 30), "running", "Morning run", 31, 5.12, 411, 148)]
+    assert rows == [Activity(datetime(2026, 9, 20, 7, 30), "running", "Morning run", 31, 5.12, 411, 365, 148)]
+
+
+def test_activities_active_kcal_is_none_without_bmr():
+    client = FakeClient(activities=[{
+        "startTimeLocal": "2026-09-20 07:30:00", "calories": 410.7,
+    }])
+    rows = GarminService(client).activities(date(2026, 9, 20), date(2026, 9, 20))
+    assert rows[0].total_kcal == 411
+    assert rows[0].active_kcal is None
