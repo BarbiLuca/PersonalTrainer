@@ -104,4 +104,24 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 
+## Opened perishables
+
+A meal plan that opens a perishable package (chicken, surimi, fresh gnocchi, boiled
+carrots...) must also get it eaten before it spoils: spread over the next meals, never
+by breaking the day's kcal target. The list lives in `open_items.md` (git-ignored): one
+row per opened package with food, starting grams, opening date and use-by date.
+
+1. Before proposing to open a package, check that the coming days can absorb all of it
+   within the targets. If not, propose a smaller pack, freezing part of it (only foods
+   that freeze well, e.g. raw meat), or another food.
+2. When the person opens one, ask how much there is and what the label says about
+   keeping after opening. Use-by = the earlier of the printed date and opening date +
+   those days. If the label says nothing, pick a cautious standard value and say which.
+   Add the row.
+3. Before planning any meal, read `open_items.md` first. Remaining grams = starting
+   grams minus what the YAZIO diary (`meals`) shows of that food since the opening
+   date, not what was planned; ask when the diary does not settle it. Items closest to
+   their use-by date are constraints of the plan.
+4. Remove a row once the food is finished, or thrown away (ask, do not assume).
+
 Answers in Italian. Code, comments and docs in English.

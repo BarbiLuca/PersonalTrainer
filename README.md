@@ -52,6 +52,7 @@ and a sibling folder per family member. The code is the same everywhere and is u
 | `personal_trainer.db` | Tape measurements and the catalogue copy |
 | `PROFILE.md` | Profile, devices, goals pointer, data history; loaded by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, pantry, supplements |
+| `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `docs/`, `CONTEXT.md` | Goals, gym programme, vocabulary |
 
 To set up a new person: clone the repo, follow Setup above with their credentials, copy
