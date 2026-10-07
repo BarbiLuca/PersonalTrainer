@@ -76,10 +76,21 @@ class MealEntry:
     protein_g: int
     carb_g: int
     fat_g: int
+    entry_id: str
+    food_id: str | None
 
     @classmethod
     def from_nutrients(
-        cls, day: date, meal: str, name: str, amount: float | None, unit: str | None, nutrients: dict[str, float], factor: float
+        cls,
+        day: date,
+        meal: str,
+        name: str,
+        amount: float | None,
+        unit: str | None,
+        nutrients: dict[str, float],
+        factor: float,
+        entry_id: str,
+        food_id: str | None,
     ) -> "MealEntry":
         """Build an entry from YAZIO nutrient keys multiplied by ``factor``.
 
@@ -90,6 +101,8 @@ class MealEntry:
         @param unit: Unit of ``amount`` (``g``, ``ml``, ``portion``), ``None`` for quick entries.
         @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys; missing keys count as zero.
         @param factor: Multiplier turning ``nutrients`` into the amount eaten (grams, portions, or 1).
+        @param entry_id: Id of the diary entry, the one ``YazioClient.delete_consumed_items`` takes.
+        @param food_id: Id of the product or recipe logged, ``None`` for quick entries.
         @return: Entry with values rounded to integers.
         """
         scaled = lambda key: round((nutrients.get(key) or 0) * factor)  # noqa: E731
@@ -103,6 +116,8 @@ class MealEntry:
             protein_g=scaled("nutrient.protein"),
             carb_g=scaled("nutrient.carb"),
             fat_g=scaled("nutrient.fat"),
+            entry_id=entry_id,
+            food_id=food_id,
         )
 
 

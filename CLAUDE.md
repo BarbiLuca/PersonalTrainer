@@ -74,7 +74,10 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 
   `meals` groups by the YAZIO meal slot, not by time: entry timestamps are when the person
   logged the food (often the morning), not when they ate it. Per-food values are rounded,
-  so the day total can differ from `intake` by 1-2 kcal/g.
+  so the day total can differ from `intake` by 1-2 kcal/g. With `--json` each entry also
+  has `entry_id` (the diary entry, the id `YazioClient.delete_consumed_items` takes) and
+  `food_id` (the product or recipe; `null` for quick entries), e.g. to find a food the
+  person logged by hand and correct its grams.
 
   Unofficial app API (`personal_trainer/yazio/client.py`). A day under 1000 kcal is an
   incomplete log, not a fast: exclude it from averages. Missing days are absent from the

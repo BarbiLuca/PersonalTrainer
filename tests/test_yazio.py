@@ -312,9 +312,9 @@ def test_meal_entries_scales_products_recipes_and_quick_entries():
     day = date(2026, 9, 23)
     result = YazioService(DiaryClient({day: diary})).meal_entries(day, day)
     assert result == [
-        MealEntry(day, "breakfast", "Torta di patate e banane", 147, "g", 217, 11, 45, 1),
-        MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0),
-        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4),
+        MealEntry(day, "breakfast", "Torta di patate e banane", 147, "g", 217, 11, 45, 1, "e-r", "cake"),
+        MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0, "e-s", None),
+        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, "e-chicken-450", "chicken"),
     ]
 
 
