@@ -21,7 +21,7 @@ Requires Python 3.12+.
 
 ```sh
 python -m venv .venv
-.venv/bin/pip install garminconnect requests python-dotenv pytest   # versions in pyproject.toml
+.venv/bin/pip install garminconnect requests python-dotenv pytest mypy   # versions in pyproject.toml
 cp .env.example .env   # then fill in your credentials
 .venv/bin/python -m personal_trainer.cli login   # Garmin, once; tokens saved in .garmin_tokens/
 ```
@@ -128,6 +128,7 @@ tests/              pytest suite, no network calls
 
 ```sh
 .venv/bin/python -m pytest -q
+.venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
 
 ## Personal data
