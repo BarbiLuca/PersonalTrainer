@@ -79,10 +79,26 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   Unofficial app API (`personal_trainer/yazio/client.py`). A day under 1000 kcal is an
   incomplete log, not a fast: exclude it from averages. Missing days are absent from the
   response, not zero. Quick entries named "Pasto non registrato (stima)" are estimates,
-  not weighed food. `log` adds such an entry;
-  `YazioClient.delete_consumed_items` removes one by id. `YazioClient.add_product` /
-  `add_recipe_portion` log real foods and recipes (ids from `get_consumed_items`), e.g. to
-  put a day's meal plan in the diary ahead of time. The iPhone app caches each day's food
+  not weighed food. `log` adds such an entry.
+
+  A day's meal plan of products goes in the diary ahead of time with `diary write`, never
+  with an ad hoc script; `diary delete` removes entries by id (to fix one: delete, then
+  write it again with `--allow-filled`):
+
+  ```
+  .venv/bin/python -m personal_trainer.cli diary write PLAN.json [--allow-filled] [--json]
+  .venv/bin/python -m personal_trainer.cli diary delete ID [ID ...]
+  ```
+
+  `PLAN.json` is `{"date": "YYYY-MM-DD", "entries": [{"meal": "lunch", "product":
+  "<YAZIO product id>", "grams": 80}, ...]}`; write it in the session scratchpad, never in
+  the repo. Product ids come from `get_consumed_items` (or `yazio_id` in the pantry).
+  Recipes are not supported yet (`YazioClient.add_recipe_portion` still exists). The
+  command checks every entry before writing any: a past date, an unknown slot or id,
+  grams not above 0, or a slot that already has entries (unless `--allow-filled`) means
+  nothing is written, exit code 2. If a write fails halfway it deletes what it wrote; if
+  that fails too, it prints the `diary delete` command for the leftover ids. It prints
+  each created entry with its `entry_id`. The iPhone app caches each day's food
   list: entries written via the API count in the day totals at once, but show up in the
   meal lists only after logging out of YAZIO and back in (verified 2026-09-25; closing the
   app or switching day is not enough). Tell the person after every diary write.

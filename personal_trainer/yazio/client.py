@@ -34,6 +34,23 @@ class YazioAuthError(YazioError):
     """Login rejected, or an endpoint called before ``login``."""
 
 
+class YazioWriteError(YazioError):
+    """A diary write failed; YAZIO may still have saved the entry (e.g. a timeout after the save)."""
+
+    def __init__(self, message: str, entry_id: str) -> None:
+        """
+        @param message: What failed.
+        @param entry_id: Id the entry was sent with; deleting it is safe either way,
+            YAZIO answers 204 to unknown ids (verified 2026-10-07).
+        """
+        super().__init__(message)
+        self.entry_id = entry_id
+
+
+class YazioNotFoundError(YazioError):
+    """The requested product, recipe or entry does not exist (HTTP 404)."""
+
+
 class YazioClient:
     """Authenticated session against the YAZIO API."""
 
@@ -100,6 +117,7 @@ class YazioClient:
         @param product_id: Id from a consumed product entry.
         @return: Raw product with ``name``, ``base_unit`` (``g`` or ``ml``) and
             ``nutrients`` per ONE base unit (kcal per gram, grams per gram).
+        @throws YazioNotFoundError: No product with this id.
         @throws YazioAuthError: If called before ``login``.
         """
         return self._get(f"/products/{product_id}", {})
@@ -158,6 +176,7 @@ class YazioClient:
         @param nutrients: Keys as YAZIO names them: ``energy.energy`` (kcal),
             ``nutrient.protein`` / ``nutrient.carb`` / ``nutrient.fat`` (grams).
         @return: The id of the created entry, needed to delete it.
+        @throws YazioWriteError: The request failed; carries the id the entry was sent with.
         @throws YazioAuthError: If called before ``login``.
         """
         return self._post_entry("simple_products", "simple_product", moment, daytime, {
@@ -186,6 +205,7 @@ class YazioClient:
         @param serving_quantity: Number of servings, required together with ``serving``.
         @return: The id of the created entry, needed to delete it.
         @throws ValueError: ``serving`` and ``serving_quantity`` not given together.
+        @throws YazioWriteError: The request failed; carries the id the entry was sent with.
         @throws YazioAuthError: If called before ``login``.
         """
         if (serving is None) != (serving_quantity is None):
@@ -205,6 +225,7 @@ class YazioClient:
         @param recipe_id: Id as found in ``get_consumed_items`` entries.
         @param portion_count: Portions eaten; fractions allowed.
         @return: The id of the created entry, needed to delete it.
+        @throws YazioWriteError: The request failed; carries the id the entry was sent with.
         @throws YazioAuthError: If called before ``login``.
         """
         return self._post_entry("recipe_portions", "recipe_portion", moment, daytime, {
@@ -224,7 +245,12 @@ class YazioClient:
         }
         payload: dict[str, list[dict[str, Any]]] = {"products": [], "recipe_portions": [], "simple_products": []}
         payload[collection].append(entry)
-        self._send("POST", "/user/consumed-items", payload)
+        try:
+            self._send("POST", "/user/consumed-items", payload)
+        except YazioAuthError:
+            raise
+        except YazioError as exc:
+            raise YazioWriteError(str(exc), entry_id) from exc
         return entry_id
 
     def delete_consumed_items(self, entry_ids: list[str]) -> None:
@@ -238,12 +264,21 @@ class YazioClient:
     def _send(self, method: str, path: str, payload: Any) -> None:
         if not self._logged_in:
             raise YazioAuthError("YazioClient.login() must be called first")
-        response = self._http.request(method, f"{BASE_URL}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
-        response.raise_for_status()
+        # Wrapped so the service can react to a failed write without knowing about requests.
+        try:
+            response = self._http.request(method, f"{BASE_URL}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise YazioError(f"{method} {path} failed: {exc}") from exc
 
     def _get(self, path: str, params: dict[str, str]) -> Any:
         if not self._logged_in:
             raise YazioAuthError("YazioClient.login() must be called first")
-        response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
-        response.raise_for_status()
+        try:
+            response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
+            if response.status_code == 404:
+                raise YazioNotFoundError(f"YAZIO has nothing at {path}")
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise YazioError(f"GET {path} failed: {exc}") from exc
         return response.json()

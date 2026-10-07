@@ -375,3 +375,248 @@ def test_meal_entries_keeps_portions_when_an_ingredient_is_not_weighed():
     day = date(2026, 9, 24)
     [entry] = YazioService(RecipeClient(recipe_diary("r", 120), recipe)).meal_entries(day, day)
     assert (entry.amount, entry.unit) == (120, "portion")
+
+
+OATS = "0a6e5d1c-0000-4000-8000-000000000001"
+SKYR = "0a6e5d1c-0000-4000-8000-000000000002"
+PLAN_PRODUCTS = {OATS: {"name": "Fiocchi d'avena"}, SKYR: {"name": "Skyr"}}
+EMPTY_DIARY: dict[str, list[dict[str, object]]] = {"products": [], "recipe_portions": [], "simple_products": []}
+TODAY = date(2026, 10, 7)
+
+
+class PlanClient:
+    """Fake client that records diary writes; the ``fail_on``-th ``add_product`` call raises."""
+
+    def __init__(self, diary=None, fail_on=None, fail_delete=False):
+        self.diary, self.fail_on, self.fail_delete = diary or EMPTY_DIARY, fail_on, fail_delete
+        self.added, self.deleted, self.add_calls = [], [], 0
+
+    def get_consumed_items(self, day):
+        return self.diary
+
+    def get_product(self, product_id):
+        from personal_trainer.yazio.client import YazioNotFoundError
+
+        if product_id not in PLAN_PRODUCTS:
+            raise YazioNotFoundError(f"/products/{product_id} not found")
+        return PLAN_PRODUCTS[product_id]
+
+    def add_product(self, moment, daytime, product_id, amount):
+        from personal_trainer.yazio.client import YazioWriteError
+
+        self.add_calls += 1
+        if self.add_calls == self.fail_on:
+            raise YazioWriteError("HTTP 500", f"entry-{self.add_calls}")
+        self.added.append((moment, daytime, product_id, amount))
+        return f"entry-{self.add_calls}"
+
+    def delete_consumed_items(self, entry_ids):
+        from personal_trainer.yazio.client import YazioError
+
+        if self.fail_delete:
+            raise YazioError("HTTP 503")
+        self.deleted.append(list(entry_ids))
+
+
+def plan(*entries, day="2026-10-08"):
+    return {"date": day, "entries": list(entries)}
+
+
+def test_write_plan_logs_one_product_per_entry_at_the_slot_time():
+    from datetime import datetime
+
+    from personal_trainer.yazio.models import WrittenEntry
+
+    client = PlanClient()
+    written = YazioService(client).write_plan(
+        plan({"meal": "breakfast", "product": OATS, "grams": 60}, {"meal": "snack", "product": SKYR, "grams": 150}), TODAY
+    )
+    assert client.added == [
+        (datetime(2026, 10, 8, 8, 0), "breakfast", OATS, 60),
+        (datetime(2026, 10, 8, 16, 30), "snack", SKYR, 150),
+    ]
+    assert written == [
+        WrittenEntry("breakfast", "Fiocchi d'avena", 60, "entry-1"),
+        WrittenEntry("snack", "Skyr", 150, "entry-2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad_plan, message",
+    [
+        (plan({"meal": "brunch", "product": OATS, "grams": 60}), "unknown meal 'brunch'"),
+        (plan({"meal": "lunch", "product": OATS, "grams": 60}, day="2026-10-06"), "2026-10-06 is before today"),
+        (plan({"meal": "lunch", "product": OATS, "grams": 60}, day="08/10/2026"), "not an ISO date"),
+        (plan({"meal": "lunch", "product": OATS, "grams": 0}), "grams must be a number above 0"),
+        (plan({"meal": "lunch", "product": OATS, "grams": "60"}), "grams must be a number above 0"),
+        (plan({"meal": "lunch", "product": OATS}), "grams must be a number above 0"),
+        (plan({"meal": "lunch", "grams": 60}), "needs a product id"),
+        (plan({"meal": "lunch", "product": "pasta", "grams": 60}), "'pasta' is not a YAZIO id"),
+        (plan({"meal": "lunch", "product": "0a6e5d1c-0000-4000-8000-0000000000ff", "grams": 60}), "not found in YAZIO"),
+        (plan({"meal": "lunch", "recipe": OATS, "grams": 60}), "recipes are not supported yet"),
+        (plan(), "no entries"),
+        ({"entries": [{"meal": "lunch", "product": OATS, "grams": 60}]}, "not an ISO date"),
+    ],
+)
+def test_write_plan_rejects_an_invalid_plan_without_writing(bad_plan, message):
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    client = PlanClient()
+    with pytest.raises(InvalidPlanError) as raised:
+        YazioService(client).write_plan(bad_plan, TODAY)
+    assert message in str(raised.value)
+    assert client.added == [] and client.deleted == []
+
+
+def test_write_plan_lists_every_invalid_entry_at_once():
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    client = PlanClient()
+    with pytest.raises(InvalidPlanError) as raised:
+        YazioService(client).write_plan(
+            plan(
+                {"meal": "brunch", "product": OATS, "grams": 60},
+                {"meal": "lunch", "product": SKYR, "grams": 150},
+                {"meal": "dinner", "product": OATS, "grams": -5},
+            ),
+            TODAY,
+        )
+    assert raised.value.problems == ["entry 1: unknown meal 'brunch'; expected one of breakfast, lunch, dinner, snack",
+                                     "entry 3: grams must be a number above 0, got -5"]
+    assert client.added == []
+
+
+FILLED_DIARY = {
+    "products": [product("apple", "snack", 186)],
+    "recipe_portions": [{"id": "e-r", "date": "2026-10-07 07:00:00", "daytime": "breakfast", "type": "recipe_portion", "recipe_id": "cake", "portion_count": 120}],
+    "simple_products": [],
+}
+
+
+def test_write_plan_refuses_slots_that_already_have_entries():
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    client = PlanClient(diary=FILLED_DIARY)
+    with pytest.raises(InvalidPlanError) as raised:
+        YazioService(client).write_plan(
+            plan(
+                {"meal": "breakfast", "product": OATS, "grams": 60},
+                {"meal": "lunch", "product": OATS, "grams": 80},
+                {"meal": "snack", "product": SKYR, "grams": 150},
+            ),
+            TODAY,
+        )
+    assert raised.value.problems == [
+        "entry 1: breakfast of 2026-10-08 already has entries; pass --allow-filled to add to it",
+        "entry 3: snack of 2026-10-08 already has entries; pass --allow-filled to add to it",
+    ]
+    assert client.added == []
+
+
+def test_write_plan_adds_to_filled_slots_when_allowed():
+    client = PlanClient(diary=FILLED_DIARY)
+    written = YazioService(client).write_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY, allow_filled=True)
+    assert [(w.meal, w.entry_id) for w in written] == [("snack", "entry-1")]
+
+
+SEVEN_ENTRIES = plan(*({"meal": meal, "product": OATS, "grams": 10 + n} for n, meal in enumerate(["breakfast", "breakfast", "lunch", "lunch", "snack", "dinner", "dinner"])))
+
+
+def test_write_plan_deletes_the_written_entries_when_a_write_fails():
+    from personal_trainer.yazio.service import PlanWriteError
+
+    client = PlanClient(fail_on=7)
+    with pytest.raises(PlanWriteError) as raised:
+        YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
+    assert len(client.added) == 6
+    # entry-7 is the failed one: YAZIO may have saved it before the error (e.g. a timeout).
+    assert client.deleted == [["entry-1", "entry-2", "entry-3", "entry-4", "entry-5", "entry-6", "entry-7"]]
+    assert raised.value.leftover_ids == []
+    assert "entry 7" in str(raised.value) and "HTTP 500" in str(raised.value)
+
+
+def test_write_plan_reports_the_leftover_ids_when_the_rollback_fails_too():
+    from personal_trainer.yazio.service import PlanWriteError
+
+    client = PlanClient(fail_on=3, fail_delete=True)
+    with pytest.raises(PlanWriteError) as raised:
+        YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
+    assert raised.value.leftover_ids == ["entry-1", "entry-2", "entry-3"]
+    assert "HTTP 503" in str(raised.value)
+
+
+def test_write_plan_failing_on_the_first_entry_deletes_only_that_entry():
+    from personal_trainer.yazio.service import PlanWriteError
+
+    client = PlanClient(fail_on=1)
+    with pytest.raises(PlanWriteError) as raised:
+        YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
+    assert client.deleted == [["entry-1"]] and raised.value.leftover_ids == []
+
+
+def test_delete_entries_removes_every_given_id_in_one_call():
+    client = PlanClient()
+    YazioService(client).delete_entries(["entry-1", "entry-2"])
+    assert client.deleted == [["entry-1", "entry-2"]]
+
+
+def test_delete_entries_rejects_an_empty_list():
+    client = PlanClient()
+    with pytest.raises(ValueError):
+        YazioService(client).delete_entries([])
+    assert client.deleted == []
+
+
+@pytest.mark.parametrize("meal, grams", [(["lunch"], 60), ("lunch", float("nan")), ("lunch", True)])
+def test_write_plan_rejects_odd_json_values(meal, grams):
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    with pytest.raises(InvalidPlanError):
+        YazioService(PlanClient()).write_plan(plan({"meal": meal, "product": OATS, "grams": grams}), TODAY)
+
+
+class HttpErrorResponse:
+    def __init__(self, status):
+        self.status_code = status
+
+    def raise_for_status(self):
+        import requests
+
+        raise requests.HTTPError(f"HTTP {self.status_code}")
+
+
+def test_get_product_maps_404_to_not_found():
+    from personal_trainer.yazio.client import YazioNotFoundError
+
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    client.login()
+    http.get = lambda url, params=None, timeout=None: HttpErrorResponse(404)
+    with pytest.raises(YazioNotFoundError):
+        client.get_product(OATS)
+
+
+def test_client_wraps_http_failures_in_yazio_error():
+    from personal_trainer.yazio.client import YazioError, YazioNotFoundError
+
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    client.login()
+    http.get = lambda url, params=None, timeout=None: HttpErrorResponse(500)
+    http.request = lambda method, url, json=None, timeout=None: HttpErrorResponse(503)
+    with pytest.raises(YazioError) as raised:
+        client.get_product(OATS)
+    assert not isinstance(raised.value, YazioNotFoundError)
+    with pytest.raises(YazioError):
+        client.delete_consumed_items(["entry-1"])
+
+
+def test_failed_post_reports_the_id_it_tried_to_write():
+    from datetime import datetime
+
+    from personal_trainer.yazio.client import YazioWriteError
+
+    client, http = posting_client()
+    sent = []
+    http.request = lambda method, url, json=None, timeout=None: (sent.append(json), HttpErrorResponse(504))[1]
+    with pytest.raises(YazioWriteError) as raised:
+        client.add_product(datetime(2026, 10, 8, 13, 0), "lunch", OATS, 80)
+    assert raised.value.entry_id == sent[0]["products"][0]["id"]

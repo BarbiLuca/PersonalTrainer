@@ -447,3 +447,101 @@ def test_main_maps_yazio_auth_error_on_goals_to_exit_code_3(monkeypatch, capsys)
     monkeypatch.setattr(cli_module, "_yazio_service", raise_auth_error)
     assert cli_module.main(["goals"]) == 3
     assert "Authentication failed" in capsys.readouterr().err
+
+
+def test_parser_reads_diary_write_plan_file_and_flags(tmp_path):
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "p", "grams": 80}]}')
+    args = build_parser().parse_args(["diary", "write", str(plan_file), "--allow-filled", "--json"])
+    assert (args.command, args.diary_command, args.allow_filled, args.json) == ("diary", "write", True, True)
+    assert args.plan == {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "p", "grams": 80}]}
+
+
+def test_parser_diary_write_flags_default_to_off(tmp_path):
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    args = build_parser().parse_args(["diary", "write", str(plan_file)])
+    assert (args.allow_filled, args.json) == (False, False)
+
+
+@pytest.mark.parametrize("content, message", [(None, "cannot read"), ("{not json", "not valid JSON"), ("[1, 2]", "must be a JSON object")])
+def test_parser_rejects_an_unreadable_plan_file_with_exit_code_2(tmp_path, capsys, content, message):
+    plan_file = tmp_path / "plan.json"
+    if content is not None:
+        plan_file.write_text(content)
+    with pytest.raises(SystemExit) as raised:
+        build_parser().parse_args(["diary", "write", str(plan_file)])
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_parser_reads_diary_delete_ids():
+    args = build_parser().parse_args(["diary", "delete", "id-1", "id-2"])
+    assert (args.command, args.diary_command, args.entry_ids) == ("diary", "delete", ["id-1", "id-2"])
+
+
+def test_parser_diary_delete_needs_at_least_one_id():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["diary", "delete"])
+
+
+class FakeDiaryService:
+    def __init__(self, error=None):
+        from personal_trainer.yazio.models import WrittenEntry
+
+        self.error, self.deleted = error, []
+        self.written = [WrittenEntry("lunch", "Riso basmati", 80, "entry-1")]
+
+    def write_plan(self, plan, today, allow_filled=False):
+        if self.error:
+            raise self.error
+        return self.written
+
+    def delete_entries(self, entry_ids):
+        self.deleted.append(list(entry_ids))
+
+
+def _diary(argv, service, tmp_path):
+    from personal_trainer.cli import run_diary
+
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    argv = [str(plan_file) if a == "PLAN" else a for a in argv]
+    return run_diary(build_parser().parse_args(["diary", *argv]), service, date(2026, 10, 7))
+
+
+def test_run_diary_write_prints_one_line_per_created_entry(tmp_path, capsys):
+    assert _diary(["write", "PLAN"], FakeDiaryService(), tmp_path) == 0
+    out = capsys.readouterr().out
+    assert "lunch  Riso basmati  80     entry-1" in out
+    assert "Wrote 1 entries for 2026-10-08." in out
+
+
+def test_run_diary_write_json_reports_the_entry_ids(tmp_path, capsys):
+    import json
+
+    assert _diary(["write", "PLAN", "--json"], FakeDiaryService(), tmp_path) == 0
+    assert json.loads(capsys.readouterr().out) == [{"meal": "lunch", "name": "Riso basmati", "grams": 80, "entry_id": "entry-1"}]
+
+
+def test_run_diary_write_exits_2_listing_every_problem_of_an_invalid_plan(tmp_path, capsys):
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    service = FakeDiaryService(InvalidPlanError(["entry 1: unknown meal 'brunch'", "entry 2: grams must be a number above 0"]))
+    assert _diary(["write", "PLAN"], service, tmp_path) == 2
+    err = capsys.readouterr().err
+    assert "Nothing written" in err and "entry 1: unknown meal 'brunch'" in err and "entry 2: grams" in err
+
+
+def test_run_diary_write_exits_5_and_prints_the_delete_command_for_leftover_ids(tmp_path, capsys):
+    from personal_trainer.yazio.service import PlanWriteError
+
+    assert _diary(["write", "PLAN"], FakeDiaryService(PlanWriteError("writing entry 3 failed", ["entry-1", "entry-2"])), tmp_path) == 5
+    assert "Delete them by hand: pt diary delete entry-1 entry-2" in capsys.readouterr().err
+
+
+def test_run_diary_delete_removes_every_given_id(tmp_path, capsys):
+    service = FakeDiaryService()
+    assert _diary(["delete", "entry-1", "entry-2"], service, tmp_path) == 0
+    assert service.deleted == [["entry-1", "entry-2"]]
+    assert "Deleted 2 entries (YAZIO does not report ids that were not in the diary)." in capsys.readouterr().out
