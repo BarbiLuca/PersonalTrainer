@@ -113,12 +113,12 @@ EXAMPLES = {
     "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
     "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
     "goals": "pt goals --date 2026-10-09 --json",
-    "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
+    "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena fuori (stima)" --kcal 900 --protein 50',
     "write": "pt diary write plan.json\n"
     '  with plan.json: {"date": "2026-10-08", "entries": [\n'
     '    {"meal": "lunch", "product": "<YAZIO product id>", "grams": 80}]}',
     "delete": "pt diary delete 5f0c2a9e-1b7d-4c3e-9a51-0d2e7f6b8c41",
-    "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
+    "add": "pt measure add waist=90 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
     "sync": "pt catalog sync",
     "reparse": "pt catalog reparse",

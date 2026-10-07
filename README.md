@@ -1,89 +1,137 @@
 # PersonalTrainer
 
-A small command-line tool that pulls personal health and training data from
-several services into one place, so a diet and training advisor (a human or an
-AI assistant) can reason on real measurements instead of assumptions.
+A command-line tool that pulls one person's health, training and food data from several
+services into one place, plus a set of instructions (`CLAUDE.md`) that turn
+[Claude Code](https://claude.com/claude-code) into a diet and training advisor reasoning on
+those real numbers instead of on generic assumptions.
+
+It is a personal project, not a product: it was built for one person's devices and habits,
+and several of the services it reads have no public API. Read "Limits" before relying on it.
+
+## How it works
+
+There are two layers.
+
+1. **The CLI** (`personal_trainer/`) fetches data and prints it as a table or as JSON. It
+   is plain Python: you can use it on its own, without any AI assistant.
+2. **The advisor** is Claude Code started in the repo folder. Claude Code reads
+   `CLAUDE.md` automatically. That file tells it which CLI commands exist, how to read
+   their output (e.g. 7-day weight averages, active kcal only for exercise energy,
+   Mifflin-St Jeor for resting energy), and how to give diet advice. `CLAUDE.md` then
+   imports `PROFILE.md`, a file you write about yourself, so the advice is about you.
+
+A typical session: you ask Claude Code "how is my deficit going?", it runs `weight`,
+`activities` and `intake` for the last 14 days, does the energy math in a table, and
+answers. It can also write a planned day of meals into your YAZIO diary.
+
+The repo holds only code and shared instructions. Everything about the person lives in
+git-ignored files that you create (see "Your personal files").
 
 | Source | What it provides | API |
 |---|---|---|
-| Garmin Connect | Weigh-ins (smart scale), activities (rides), daily summaries | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
+| Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
-| YAZIO | Food diary: kcal and macros per day, in-app goals | Unofficial mobile-app endpoints |
+| YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
 
-The unofficial APIs can break without notice.
+You do not need every service. Each command only needs the credentials of its own source:
+with only Garmin and YAZIO set, `weight`, `activities` and `intake` work and `workouts`
+stops with a clear "HEVY_API_KEY must be set in .env" error.
 
 ## Setup
 
 Requires Python 3.12+.
 
 ```sh
-python -m venv .venv
-.venv/bin/pip install garminconnect requests python-dotenv pytest mypy   # versions in pyproject.toml
-cp .env.example .env   # then fill in your credentials
-.venv/bin/python -m personal_trainer.cli login   # Garmin, once; tokens saved in .garmin_tokens/
+git clone <repo-url> PersonalTrainer && cd PersonalTrainer
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'      # runtime deps + pytest and mypy, versions in pyproject.toml
+.venv/bin/python -m pytest -q          # offline, checks the install
+cp .env.example .env                   # then fill in the keys below
+cp plan_inputs.example.yaml plan_inputs.yaml
+.venv/bin/python -m personal_trainer.cli login   # Garmin, once
 ```
 
-Environment variables (`.env`):
+### Keys to set in `.env`
 
-| Variable | Required for |
-|---|---|
-| `GARMIN_LOGIN`, `GARMIN_PASSWORD` | Garmin commands (password only needed for `login`) |
-| `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` |
-| `HEVY_API_KEY` | `workouts` (default source) |
-| `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` |
-| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
-| `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` |
-| `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
-| `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 |
+`.env` is git-ignored and is read from the repo folder, whatever directory you run the
+command from. Values are stored in plain text: keep the file private.
 
-## One clone per person
+| Variable | Required for | Where it comes from |
+|---|---|---|
+| `GARMIN_LOGIN`, `GARMIN_PASSWORD` | `login`, `weight`, `activities`, `summary`, `sleep` | Your Garmin Connect email and password. The password is used only by `login`: after it, you can delete it from `.env` |
+| `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
+| `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
+| `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
+| `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
+| `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
+| `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 | — |
 
-Each person has their own clone of this repo, e.g. `FamilyPersonalTrainers/LucaPersonalTrainer`
-and a sibling folder per family member. The code is the same everywhere and is updated with
-`git pull`; the personal files below are git-ignored and exist only in that person's clone:
+Notes on the first login:
+
+- `login` prints a few `returned 429` lines while the library tries login strategies that
+  Garmin rate-limits, then succeeds. Only a final `Authentication failed` is an error.
+- Technogym and YAZIO log in again on every command (the Technogym token lasts minutes);
+  there is nothing to run once for them.
+- The YAZIO client sends an OAuth client id and secret hard-coded in
+  `personal_trainer/yazio/client.py`. They identify the YAZIO app, not a user, and are
+  the same for everyone (taken from the community documentation of the app's API).
+
+### Your personal files
+
+All git-ignored. The CLI works without them; the advisor needs at least `PROFILE.md`.
 
 | File | Content |
 |---|---|
-| `.env`, `.garmin_tokens/` | The person's own credentials and Garmin session |
+| `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements and the catalogue copy |
-| `PROFILE.md` | Profile, devices, goals pointer, data history; loaded by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, pantry, supplements |
+| `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, supplements. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
-| `docs/`, `CONTEXT.md` | Goals, gym programme, vocabulary |
+| `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 
-To set up a new person: clone the repo, follow Setup above with their credentials, copy
-`plan_inputs.example.yaml` to `plan_inputs.yaml`, and write `PROFILE.md`. `CLAUDE.md` is
-shared: change it in one clone, commit, and `git pull` in the others.
+`PROFILE.md` has no template. `CLAUDE.md` says that where the two disagree, `PROFILE.md`
+wins, so this is where you correct anything in the shared rules that does not fit you.
+Short facts, one per line, each with the date you stated it, work best. Useful sections:
 
-The CLI reads `.env` and the database from the folder of the code it runs, so run it from
-the person's own clone. The `pt` function below points to one fixed clone: with several
-clones, define one function per person or use `.venv/bin/python -m personal_trainer.cli`.
+- **Body**: sex, birth date, height, current weight and body fat, resting heart rate.
+  Claude needs these for the resting-energy formula.
+- **Devices**: which watch, scale and bike computer you use, and which data is therefore
+  missing (e.g. no Garmin watch means no Garmin sleep or steps).
+- **Training**: sports, how often, typical duration and kcal of a session.
+- **Goal**: what you want (lose fat, gain muscle, an event), with or without a deadline.
+- **Food habits**: intolerances, excluded foods, whether you weigh food raw or cooked,
+  how you log your own recipes in YAZIO (see "Limits", `meals`), planned free meals.
+- **Health**: injuries or conditions the plans must respect.
+- **Data history**: from which date your YAZIO diary and other logs are reliable, so
+  older junk data is ignored.
+
+The first time, you can ask Claude Code to interview you and write `PROFILE.md` for you.
 
 ## Usage
 
-Help and usage lines call the program `pt`: a zsh function that runs the CLI from any
-directory (kept in `~/.oh-my-zsh/custom/personal_trainer.zsh`, outside the repo):
+Every command has `--help` with its options, defaults and an example, and the help text
+calls the program `pt`. `pt` is not installed by the package: either run the module from
+the repo root as below, or define a shell function in your shell config, outside the repo:
 
 ```sh
 pt() {
-  PYTHONPATH=~/PersonalTrainer ~/PersonalTrainer/.venv/bin/python -m personal_trainer.cli "$@"
+  /path/to/PersonalTrainer/.venv/bin/python -m personal_trainer.cli "$@"
 }
 ```
-
-Every command has `--help` with its options, defaults and an example (`pt meals --help`).
-Without the function, run the module from the repo root as below.
 
 ```sh
 .venv/bin/python -m personal_trainer.cli --help
 
 # Garmin
 .venv/bin/python -m personal_trainer.cli weight --from 2026-09-01
-.venv/bin/python -m personal_trainer.cli activities --from 2026-09-01
+.venv/bin/python -m personal_trainer.cli activities --from 2026-09-01   # total and active kcal
 .venv/bin/python -m personal_trainer.cli summary --from 2026-09-01
+.venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
 
 # Gym sessions (Hevy by default, start times shown in local time)
 .venv/bin/python -m personal_trainer.cli workouts --from 2026-09-01 [--source technogym] [--json]
@@ -122,6 +170,56 @@ exits with code 2 listing every problem. If a write fails halfway it deletes the
 already written; if that fails too, it prints the `diary delete` command to run by hand.
 Recipes are not supported yet.
 
+Some functions have no CLI command and are used by Claude Code from Python: writing
+foods and recipe portions into the YAZIO diary (`YazioClient.add_product`,
+`add_recipe_portion`), reading and changing the YAZIO daily goals (`get_goals`,
+`update_goals`), and editing Hevy routines (`HevyClient.update_routine`).
+
+### Several people
+
+One clone per person. The code is the same everywhere and is updated with `git pull`;
+the personal files exist only in that person's clone. The CLI reads `.env` and the
+database from the folder of the code it runs, so run it from the person's own clone (with
+a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
+clone, commit, and `git pull` in the others.
+
+## Limits
+
+- **Unofficial APIs.** Garmin (through the `garminconnect` library), Technogym, YAZIO and
+  EasyCoop are read through endpoints their apps use, not through a public API. They can
+  change or block access without notice; a command then fails until the client is fixed.
+  Using them may also go against those services' terms of use. Only Hevy has an
+  official API.
+- **Garmin data depends on your devices.** It was built with a Garmin scale and bike
+  computer and an Apple Watch, not a Garmin watch. Without a Garmin watch, `summary` and
+  `sleep` are empty or unreliable (no steps, sleep, resting heart rate); with one they
+  should fill in, but this has not been tested.
+- **Apple Health is unreachable.** It has no API usable from a computer, so heart rate
+  and kcal recorded by an Apple Watch (e.g. during a Hevy session) never reach this tool.
+  You tell Claude those numbers by hand.
+- **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
+  once, but appear in the app's meal lists only after logging out of YAZIO and back in.
+  Closing the app or switching day is not enough.
+- **`meals` assumes a way of logging your own recipes.** The "cooked-weight method":
+  ingredients weighed raw, the cooked dish weighed, and the recipe's portion count set to
+  the cooked grams, so 1 portion = 1 g eaten; dishes over 999 g cooked (YAZIO's portion
+  cap) get a tenth, so 1 portion = 10 g. `meals` infers which one applies from the
+  cooked/raw ratio. Recipes logged with normal portions (e.g. "4 slices") are shown in
+  portions, not grams, which is correct but less useful.
+- **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a
+  fast, and left out of averages. Missing days are absent, not zero.
+- **EasyCoop is regional.** The default store `c_901` is the "Emilia 1 Dark Store"
+  warehouse of Coop Alleanza 3.0. Elsewhere in Italy prices and stock differ, other
+  areas may be served by a different store code, and the repo has no command to find it.
+  Outside Coop Alleanza's area the catalogue is of little use.
+- **One person per clone**, credentials in plain text in `.env`.
+- **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
+  Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
+  they need to run with the sandbox disabled.
+- **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
+  weight loss, dizziness, persistent fatigue), but the advice comes from a language model
+  reading your data, not from a professional.
+
 ## Structure
 
 Each external service has a client (one method per HTTP endpoint) and a service
@@ -143,12 +241,6 @@ tests/              pytest suite, no network calls
 .venv/bin/python -m pytest -q
 .venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
-
-## Personal data
-
-Credentials, tokens, the measurement database and the personal notes
-(profile, plan inputs, goals, training programme) are git-ignored and never committed.
-See "One clone per person" for the full list.
 
 ## EasyCoop catalogue
 

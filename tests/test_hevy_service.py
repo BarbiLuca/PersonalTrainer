@@ -39,24 +39,24 @@ class FakeClient:
 def test_workout_sessions_maps_fields_onto_shared_models():
     raw = workout(
         "w1",
-        "2026-09-21T11:58:28+00:00",
-        "2026-09-21T12:27:28+00:00",
+        "2026-09-21T16:30:00+00:00",
+        "2026-09-21T17:00:00+00:00",
         title="Seduta 2",
-        exercises=[exercise("Bench press", sets=[a_set(reps=8, weight_kg=22.5), a_set(reps=8, weight_kg=22.5, type="warmup")])],
+        exercises=[exercise("Bench press", sets=[a_set(reps=8, weight_kg=17.5), a_set(reps=8, weight_kg=17.5, type="warmup")])],
     )
     client = FakeClient([{"page": 1, "page_count": 1, "workouts": [raw]}])
     sessions = HevyService(client).workout_sessions(date(2026, 9, 20), date(2026, 9, 22))
     assert sessions == [
         WorkoutSession(
-            started_at=datetime(2026, 9, 21, 11, 58, 28, tzinfo=timezone.utc),
+            started_at=datetime(2026, 9, 21, 16, 30, 0, tzinfo=timezone.utc),
             name="Seduta 2",
             program="Hevy",
-            duration_min=29,
+            duration_min=30,
             kcal=None,
             exercises=[
                 Exercise(
                     "Bench press", "", "", None,
-                    [WorkSet(8, 22.5, None), WorkSet(8, 22.5, None)],
+                    [WorkSet(8, 17.5, None), WorkSet(8, 17.5, None)],
                 )
             ],
         )
@@ -64,7 +64,7 @@ def test_workout_sessions_maps_fields_onto_shared_models():
 
 
 def test_workout_sessions_duration_none_without_end_time():
-    raw = workout("w1", "2026-09-21T11:58:28+00:00", end=None)
+    raw = workout("w1", "2026-09-21T16:30:00+00:00", end=None)
     client = FakeClient([{"page": 1, "page_count": 1, "workouts": [raw]}])
     sessions = HevyService(client).workout_sessions(date(2026, 9, 21), date(2026, 9, 21))
     assert sessions[0].duration_min is None

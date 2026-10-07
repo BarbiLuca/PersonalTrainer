@@ -65,14 +65,14 @@ def test_render_workouts_lists_sets_per_exercise():
     from datetime import datetime
     from personal_trainer.technogym.models import Exercise, WorkSet, WorkoutSession
 
-    s = WorkoutSession(datetime(2026, 9, 21, 13, 58), "Seduta 2", "P", 29, 151, [
-        Exercise("Panca", "Manubri", "StrengthLoad", 14, [WorkSet(8, 22.5, None), WorkSet(8, 22.5, None)]),
+    s = WorkoutSession(datetime(2026, 9, 21, 18, 30), "Seduta 2", "P", 30, 150, [
+        Exercise("Panca", "Manubri", "StrengthLoad", 14, [WorkSet(8, 17.5, None), WorkSet(8, 17.5, None)]),
         Exercise("Band", "Power band", "StrengthNoLoad", 4, [WorkSet(None, None, 30)]),
     ])
     from personal_trainer.cli import render_workouts
     lines = render_workouts([s]).splitlines()
-    assert lines[0] == "2026-09-21 13:58  Seduta 2  29 min  151 kcal  volume 360 kg"
-    assert lines[1] == "    Panca [Manubri]: 8x22.5kg, 8x22.5kg"
+    assert lines[0] == "2026-09-21 18:30  Seduta 2  30 min  150 kcal  volume 280 kg"
+    assert lines[1] == "    Panca [Manubri]: 8x17.5kg, 8x17.5kg"
     assert lines[2] == "    Band [Power band]: 30s"
 
 

@@ -80,13 +80,13 @@ class FakeClient:
 
 def test_service_parses_rounds_and_sorts():
     rows = [
-        {"date": "2026-09-15", "energy": 1802.4, "carb": 150.2, "protein": 170.6, "fat": 40.1, "energy_goal": 1750},
-        {"date": "2026-09-14", "energy": 1702.67, "carb": 167.262, "protein": 193.0904, "fat": 22.438, "energy_goal": 1750},
+        {"date": "2026-09-15", "energy": 2100.4, "carb": 220.2, "protein": 150.6, "fat": 70.1, "energy_goal": 2000},
+        {"date": "2026-09-14", "energy": 1850.6, "carb": 180.4, "protein": 160.7, "fat": 50.2, "energy_goal": 2000},
     ]
     result = YazioService(FakeClient(rows)).daily_intake(date(2026, 9, 14), date(2026, 9, 15))
     assert result == [
-        DailyIntake(date(2026, 9, 14), 1703, 193, 167, 22, 1750),
-        DailyIntake(date(2026, 9, 15), 1802, 171, 150, 40, 1750),
+        DailyIntake(date(2026, 9, 14), 1851, 161, 180, 50, 2000),
+        DailyIntake(date(2026, 9, 15), 2100, 151, 220, 70, 2000),
     ]
 
 
@@ -275,10 +275,10 @@ def test_get_product_and_recipe_use_id_in_path():
 CHICKEN = {"name": "Petto di pollo crudo", "base_unit": "g", "nutrients": {"energy.energy": 1.0, "nutrient.protein": 0.233, "nutrient.fat": 0.008, "nutrient.carb": 0.0}}
 PECAN = {"name": "Noci pecan", "base_unit": "g", "nutrients": {"energy.energy": 7.3, "nutrient.protein": 0.1, "nutrient.fat": 0.72, "nutrient.carb": 0.04}}
 CAKE = {
-    "name": "Torta di patate e banane",
+    "name": "Torta di mele",
     "portion_count": 121,
-    "nutrients": {"energy.energy": 14.772314, "nutrient.protein": 0.740384, "nutrient.carb": 3.074331, "nutrient.fat": 0.086508},
-    "servings": [{"name": n, "amount": a, "base_unit": "g"} for n, a in (("Farina di carrube", 50.0), ("Farina d'avena", 125.0), ("Manitoba", 90.0), ("Albume", 500.0), ("Patate dolci", 245.0), ("Banana", 240.0), ("Uvetta", 50.0), ("Truvia", 50.0))],
+    "nutrients": {"energy.energy": 14.0, "nutrient.protein": 0.8, "nutrient.carb": 3.0, "nutrient.fat": 0.1},
+    "servings": [{"name": n, "amount": a, "base_unit": "g"} for n, a in (("Farina", 300.0), ("Mele", 600.0), ("Uova", 250.0), ("Zucchero", 150.0), ("Latte", 50.0))],
 }
 
 
@@ -313,7 +313,7 @@ def test_meal_entries_scales_products_recipes_and_quick_entries():
     result = YazioService(DiaryClient({day: diary})).meal_entries(day, day)
     # The cake is a recipe shown in grams like a product: only kind tells them apart.
     assert result == [
-        MealEntry(day, "breakfast", "Torta di patate e banane", 147, "g", 217, 11, 45, 1, "e-r", "cake", "recipe"),
+        MealEntry(day, "breakfast", "Torta di mele", 147, "g", 206, 12, 44, 1, "e-r", "cake", "recipe"),
         MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0, "e-s", None, "quick"),
         MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, "e-chicken-450", "chicken", "product"),
     ]

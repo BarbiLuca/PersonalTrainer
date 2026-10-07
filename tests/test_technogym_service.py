@@ -13,11 +13,11 @@ def prop(name, value):
 
 
 SESSION_90 = {
-    "startedOn": "2026-09-21 13:58:28 +02:00",
+    "startedOn": "2026-09-21 18:30:00 +02:00",
     "displayName": "Seduta 2",
-    "tpName": "Programma di Luca",
-    "displayDurationDoneShort": "29 min",
-    "doneSummary": [prop("Calories", 151.0), prop("Move", 271.0)],
+    "tpName": "Programma base",
+    "displayDurationDoneShort": "30 min",
+    "doneSummary": [prop("Calories", 150.0), prop("Move", 271.0)],
     "physicalActivities": [
         {
             "physicalActivityShortName": "Distensioni - panca inclinata",
@@ -25,8 +25,8 @@ SESSION_90 = {
             "physicalActivityType": "StrengthLoad",
             "displayCaloriesDoneShort": "14 kcal",
             "performedPhysicalActivity": {"data": {"steps": [
-                {"data": [prop("IsoReps", 8.0), prop("IsoWeight", 22.5)]},
-                {"data": [prop("IsoReps", 8.0), prop("IsoWeight", 22.5)]},
+                {"data": [prop("IsoReps", 8.0), prop("IsoWeight", 17.5)]},
+                {"data": [prop("IsoReps", 8.0), prop("IsoWeight", 17.5)]},
             ]}},
         },
         {
@@ -55,14 +55,14 @@ class FakeClient:
 
 def test_workout_session_from_api_parses_sets_and_volume():
     session = WorkoutSession.from_api(SESSION_90)
-    assert session.started_at == datetime(2026, 9, 21, 13, 58, 28, tzinfo=TZ)
-    assert (session.name, session.program, session.duration_min, session.kcal) == ("Seduta 2", "Programma di Luca", 29, 151)
+    assert session.started_at == datetime(2026, 9, 21, 18, 30, 0, tzinfo=TZ)
+    assert (session.name, session.program, session.duration_min, session.kcal) == ("Seduta 2", "Programma base", 30, 150)
     assert session.exercises[0] == Exercise(
         "Distensioni - panca inclinata", "Manubri", "StrengthLoad", 14,
-        [WorkSet(8, 22.5, None), WorkSet(8, 22.5, None)],
+        [WorkSet(8, 17.5, None), WorkSet(8, 17.5, None)],
     )
     assert session.exercises[1].sets == [WorkSet(None, None, 30)]
-    assert session.volume_kg == 360.0
+    assert session.volume_kg == 280.0
 
 
 def test_service_skips_garmin_imports_and_sorts_oldest_first():

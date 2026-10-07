@@ -19,8 +19,9 @@ MEAL_TIMES = {
 }
 # Order meals are eaten in; the entry timestamps are logging times and cannot be used.
 MEAL_ORDER = ("breakfast", "lunch", "snack", "dinner")
-# Luca sets a recipe's portion count to its cooked weight in grams, or to a tenth of it
-# when the dish is over 999 g (YAZIO's portion cap). Which one applies is inferred from
+# The cooked-weight method (see README): the person sets a recipe's portion count to its
+# cooked weight in grams, or to a tenth of it when the dish is over 999 g (YAZIO's
+# portion cap). Which one applies is inferred from
 # the cooked/raw yield each reading implies: cakes and roasts lose water (~0.7-0.9),
 # pasta and rice gain it (~2-3). The two readings differ 10x, the band only 6x, so at
 # most one fits; recipes with real portions (e.g. 4 slices) fit neither.
@@ -345,7 +346,7 @@ def _cached(cache: dict[str, dict[str, Any]], key: str, fetch: Callable[[str], d
 
 
 def grams_per_portion(raw_g: float, portion_count: float) -> int | None:
-    """Cooked grams one recipe portion stands for, under Luca's cooked-weight method.
+    """Cooked grams one recipe portion stands for, under the cooked-weight method (see README).
 
     @param raw_g: Total raw weight of the ingredients.
     @param portion_count: Portions the recipe is split into in YAZIO.

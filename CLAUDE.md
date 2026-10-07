@@ -40,7 +40,7 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 
   ```
   .venv/bin/python -m personal_trainer.cli measure list
-  .venv/bin/python -m personal_trainer.cli measure add waist=98 hips=101 --date YYYY-MM-DD
+  .venv/bin/python -m personal_trainer.cli measure add waist=90 hips=100 --date YYYY-MM-DD
   ```
 
   Sites: neck, chest, waist, hips, arm, thigh. Waist is measured at the navel, relaxed,
