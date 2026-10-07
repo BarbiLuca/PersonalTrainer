@@ -48,7 +48,7 @@ from personal_trainer.technogym.models import WorkoutSession, WorkSet
 from personal_trainer.technogym.service import TechnogymService
 from personal_trainer.yazio.client import YazioAuthError, YazioClient, YazioError
 from personal_trainer.yazio.models import MealEntry
-from personal_trainer.yazio.service import MEAL_TIMES, YazioService
+from personal_trainer.yazio.service import MEAL_TIMES, InvalidPlanError, PlanWriteError, YazioService
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -114,6 +114,10 @@ EXAMPLES = {
     "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
     "goals": "pt goals --date 2026-10-09 --json",
     "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
+    "write": "pt diary write plan.json\n"
+    '  with plan.json: {"date": "2026-10-08", "entries": [\n'
+    '    {"meal": "lunch", "product": "<YAZIO product id>", "grams": 80}]}',
+    "delete": "pt diary delete 5f0c2a9e-1b7d-4c3e-9a51-0d2e7f6b8c41",
     "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
     "sync": "pt catalog sync",
@@ -163,6 +167,29 @@ def build_parser() -> argparse.ArgumentParser:
     log.add_argument("--protein", type=float, help="Estimated protein in grams. Optional.")
     log.add_argument("--carb", type=float, help="Estimated carbohydrates in grams. Optional.")
     log.add_argument("--fat", type=float, help="Estimated fat in grams. Optional.")
+
+    diary = _add_command(sub, "diary", "Write a meal plan to the YAZIO diary, or delete entries. Subcommands: write, delete.")
+    diary_sub = diary.add_subparsers(
+        dest="diary_command", required=True, metavar="<subcommand>", help="Run 'pt diary <subcommand> --help' for its options."
+    )
+    write = _add_command(
+        diary_sub,
+        "write",
+        "Write a day's plan of food-database products, all entries or none. Every entry is checked "
+        "first (meal slot, date not in the past, grams above 0, product id known to YAZIO, slot still "
+        "empty); if a write fails halfway, the entries already written are deleted.",
+    )
+    write.add_argument(
+        "plan",
+        type=read_plan_file,
+        metavar="PLAN",
+        help=f"JSON file with 'date' (YYYY-MM-DD) and 'entries': each with 'meal' ({', '.join(MEAL_TIMES)}), "
+        "'product' (YAZIO product id, as in the diary) and 'grams'.",
+    )
+    write.add_argument("--allow-filled", action="store_true", help="Also add to meal slots that already have entries that day.")
+    write.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    delete = _add_command(diary_sub, "delete", "Delete diary entries by id, e.g. the ones 'diary write' printed.")
+    delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
 
     measure = _add_command(sub, "measure", "Body circumferences (tape measure), stored locally. Subcommands: add, list.")
     measure_sub = measure.add_subparsers(
@@ -255,6 +282,25 @@ def _add_range_options(cmd: argparse.ArgumentParser) -> None:
         help=f"First day, YYYY-MM-DD. Default: the last {DEFAULT_DAYS} days up to --to.",
     )
     cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day, YYYY-MM-DD. Default: today.")
+
+
+def read_plan_file(path: str) -> dict[str, object]:
+    """Load a ``diary write`` plan file; used as an argparse ``type``, so errors exit with code 2.
+
+    @param path: Path of the JSON file.
+    @return: The parsed top-level object.
+    @throws argparse.ArgumentTypeError: Unreadable file, invalid JSON, or not a JSON object.
+    """
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except OSError as exc:
+        raise argparse.ArgumentTypeError(f"cannot read {path}: {exc.strerror}") from exc
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise argparse.ArgumentTypeError(f"{path} must be a JSON object with 'date' and 'entries'")
+    return data
 
 
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
@@ -424,6 +470,37 @@ def run_log(args: argparse.Namespace, service: YazioService) -> int:
     return 0
 
 
+def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> int:
+    """Handle ``diary write`` and ``diary delete``.
+
+    @param args: Parsed CLI arguments for the ``diary`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param today: Reference day; plans for earlier days are rejected.
+    @return: Process exit code: 0 on success, 2 on an invalid plan (nothing written),
+        5 if a write failed (the entries still in the diary, if any, are printed).
+    """
+    if args.diary_command == "delete":
+        service.delete_entries(args.entry_ids)
+        print(f"Deleted {len(args.entry_ids)} entries.")
+        return 0
+    try:
+        written = service.write_plan(args.plan, today, allow_filled=args.allow_filled)
+    except InvalidPlanError as exc:
+        print(f"Nothing written, {exc}", file=sys.stderr)
+        return 2
+    except PlanWriteError as exc:
+        print(f"Plan not written: {exc}", file=sys.stderr)
+        if exc.leftover_ids:
+            print(f"Delete them by hand: {PROG} diary delete {' '.join(exc.leftover_ids)}", file=sys.stderr)
+        return 5
+    if args.json:
+        print(_to_json(written))
+    else:
+        print(render_table(written))
+        print(f"Wrote {len(written)} entries for {args.plan['date']}.")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI.
 
@@ -447,6 +524,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_log(args, _yazio_service())
         if args.command == "goals":
             return run_goals(args, _yazio_service())
+        if args.command == "diary":
+            return run_diary(args, _yazio_service(), date.today())
         if args.command in WORKOUT_COMMANDS:
             sessions = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
             print(_to_json(sessions) if args.json else render_workouts(sessions))

@@ -34,7 +34,7 @@ Environment variables (`.env`):
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` |
 | `HEVY_API_KEY` | `workouts` (default source) |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log` |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
@@ -93,6 +93,10 @@ Without the function, run the module from the repo root as below.
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
+# Write a day's plan of products, all entries or none; print each entry id
+# plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80}]}
+.venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
+.venv/bin/python -m personal_trainer.cli diary delete ENTRY_ID [ENTRY_ID ...]
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
 .venv/bin/python -m personal_trainer.cli measure add waist=90 hips=100 --date 2026-09-01
@@ -108,6 +112,12 @@ Without the function, run the module from the repo root as below.
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output.
+
+`diary write` checks every entry before writing any (meal slot, date not in the past,
+grams above 0, product id known to YAZIO, slot still empty unless `--allow-filled`) and
+exits with code 2 listing every problem. If a write fails halfway it deletes the entries
+already written; if that fails too, it prints the `diary delete` command to run by hand.
+Recipes are not supported yet.
 
 ## Structure
 

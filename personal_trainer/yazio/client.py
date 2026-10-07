@@ -34,6 +34,10 @@ class YazioAuthError(YazioError):
     """Login rejected, or an endpoint called before ``login``."""
 
 
+class YazioNotFoundError(YazioError):
+    """The requested product, recipe or entry does not exist (HTTP 404)."""
+
+
 class YazioClient:
     """Authenticated session against the YAZIO API."""
 
@@ -100,6 +104,7 @@ class YazioClient:
         @param product_id: Id from a consumed product entry.
         @return: Raw product with ``name``, ``base_unit`` (``g`` or ``ml``) and
             ``nutrients`` per ONE base unit (kcal per gram, grams per gram).
+        @throws YazioNotFoundError: No product with this id.
         @throws YazioAuthError: If called before ``login``.
         """
         return self._get(f"/products/{product_id}", {})
@@ -245,5 +250,7 @@ class YazioClient:
         if not self._logged_in:
             raise YazioAuthError("YazioClient.login() must be called first")
         response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
+        if response.status_code == 404:
+            raise YazioNotFoundError(f"YAZIO has nothing at {path}")
         response.raise_for_status()
         return response.json()

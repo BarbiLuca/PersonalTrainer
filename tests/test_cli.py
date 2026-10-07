@@ -447,3 +447,39 @@ def test_main_maps_yazio_auth_error_on_goals_to_exit_code_3(monkeypatch, capsys)
     monkeypatch.setattr(cli_module, "_yazio_service", raise_auth_error)
     assert cli_module.main(["goals"]) == 3
     assert "Authentication failed" in capsys.readouterr().err
+
+
+def test_parser_reads_diary_write_plan_file_and_flags(tmp_path):
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "p", "grams": 80}]}')
+    args = build_parser().parse_args(["diary", "write", str(plan_file), "--allow-filled", "--json"])
+    assert (args.command, args.diary_command, args.allow_filled, args.json) == ("diary", "write", True, True)
+    assert args.plan == {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "p", "grams": 80}]}
+
+
+def test_parser_diary_write_flags_default_to_off(tmp_path):
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    args = build_parser().parse_args(["diary", "write", str(plan_file)])
+    assert (args.allow_filled, args.json) == (False, False)
+
+
+@pytest.mark.parametrize("content, message", [(None, "cannot read"), ("{not json", "not valid JSON"), ("[1, 2]", "must be a JSON object")])
+def test_parser_rejects_an_unreadable_plan_file_with_exit_code_2(tmp_path, capsys, content, message):
+    plan_file = tmp_path / "plan.json"
+    if content is not None:
+        plan_file.write_text(content)
+    with pytest.raises(SystemExit) as raised:
+        build_parser().parse_args(["diary", "write", str(plan_file)])
+    assert raised.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_parser_reads_diary_delete_ids():
+    args = build_parser().parse_args(["diary", "delete", "id-1", "id-2"])
+    assert (args.command, args.diary_command, args.entry_ids) == ("diary", "delete", ["id-1", "id-2"])
+
+
+def test_parser_diary_delete_needs_at_least_one_id():
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["diary", "delete"])

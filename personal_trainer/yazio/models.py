@@ -108,3 +108,23 @@ class MealEntry:
 
 def _round_or_none(value: float | None) -> int | None:
     return None if value is None else round(value)
+
+
+@dataclass(frozen=True)
+class PlanEntry:
+    """One product of a meal plan, validated and ready to be written to the diary."""
+
+    meal: str
+    product_id: str
+    name: str
+    grams: float
+
+
+@dataclass(frozen=True)
+class WrittenEntry:
+    """One diary entry created from a meal plan; ``entry_id`` is what deletes it."""
+
+    meal: str
+    name: str
+    grams: float
+    entry_id: str
