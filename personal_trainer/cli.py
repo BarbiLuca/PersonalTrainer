@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, timedelta, tzinfo
 from itertools import groupby
-from typing import Callable, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence
 
 import requests
 from garminconnect import (
@@ -44,9 +44,14 @@ from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
 from personal_trainer.measurements.repository import MeasurementRepository
 from personal_trainer.technogym.client import TechnogymAuthError, TechnogymClient, TechnogymError
+from personal_trainer.technogym.models import WorkoutSession, WorkSet
 from personal_trainer.technogym.service import TechnogymService
 from personal_trainer.yazio.client import YazioAuthError, YazioClient, YazioError
+from personal_trainer.yazio.models import MealEntry
 from personal_trainer.yazio.service import MEAL_TIMES, YazioService
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 DEFAULT_DAYS = 7
 WORKOUT_SOURCES = ("hevy", "technogym")
@@ -107,6 +112,7 @@ EXAMPLES = {
     "workouts": "pt workouts --from 2026-09-22\n  pt workouts --source technogym --from 2026-08-01",
     "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
     "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
+    "goals": "pt goals --date 2026-10-09 --json",
     "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
     "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
@@ -144,6 +150,10 @@ def build_parser() -> argparse.ArgumentParser:
                 default="hevy",
                 help="Workout tracker to read from: hevy (default, from 2026-09-22) or technogym (older history).",
             )
+
+    goals = _add_command(sub, "goals", "Daily kcal, protein, carb and fat goals set in the YAZIO app for one day.")
+    goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
+    goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
 
     log = _add_command(sub, "log", "Add an estimated meal to the YAZIO diary as a quick entry.")
     log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
@@ -260,7 +270,7 @@ def resolve_range(start: date | None, end: date | None, today: date) -> tuple[da
     return start, end
 
 
-def render_table(rows: Sequence[object]) -> str:
+def render_table(rows: Sequence[DataclassInstance]) -> str:
     """Format flat dataclass instances as an aligned text table.
 
     @param rows: Dataclass instances of the same type.
@@ -275,7 +285,7 @@ def render_table(rows: Sequence[object]) -> str:
     return "\n".join([line(names), line(["-" * w for w in widths]), *(line(c) for c in cells)])
 
 
-def render_workouts(sessions: Sequence[object], tz: tzinfo | None = None) -> str:
+def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None) -> str:
     """Format gym sessions as a header line per session plus one line per exercise.
 
     Start times are shown in local time: Hevy reports UTC, so printing the raw
@@ -299,7 +309,7 @@ def render_workouts(sessions: Sequence[object], tz: tzinfo | None = None) -> str
     return "\n".join(out)
 
 
-def render_meals(entries: Sequence[object]) -> str:
+def render_meals(entries: Sequence[MealEntry]) -> str:
     """Format food entries as a subtotal line per day and meal plus one line per food.
 
     Subtotals add up the rounded values shown below them, so the lines always sum.
@@ -324,7 +334,7 @@ def _macros(kcal: int, protein_g: int, carb_g: int, fat_g: int) -> str:
     return f"{kcal} kcal  P {protein_g}  C {carb_g}  F {fat_g}"
 
 
-def _format_set(w: object) -> str:
+def _format_set(w: WorkSet) -> str:
     if w.reps is not None and w.weight_kg is not None:
         return f"{w.reps}x{w.weight_kg:g}kg"
     if w.reps is not None:
@@ -339,14 +349,14 @@ def _cell(value: object) -> str:
 
 
 def _to_json(rows: Sequence[object]) -> str:
-    return _dump_json([asdict(r) if is_dataclass(r) else r for r in rows])
+    return _dump_json([asdict(r) if is_dataclass(r) and not isinstance(r, type) else r for r in rows])
 
 
 def _dump_json(data: object) -> str:
     return json.dumps(data, default=str, indent=2)
 
 
-def _run_garmin(command: str, start: date, end: date) -> Sequence[object]:
+def _run_garmin(command: str, start: date, end: date) -> Sequence[Any]:
     settings = load_garmin_settings()
     client = GarminClient(settings)
     client.login(prompt_mfa=lambda: input("Garmin MFA code: "))
@@ -354,7 +364,7 @@ def _run_garmin(command: str, start: date, end: date) -> Sequence[object]:
         print(f"Logged in. Tokens saved to {settings.tokenstore}")
         return []
     service = GarminService(client)
-    handlers: dict[str, Callable[[date, date], Sequence[object]]] = {
+    handlers: dict[str, Callable[[date, date], Sequence[Any]]] = {
         "summary": service.daily_summaries,
         "weight": service.weigh_ins,
         "sleep": service.sleep_nights,
@@ -363,26 +373,42 @@ def _run_garmin(command: str, start: date, end: date) -> Sequence[object]:
     return handlers[command](start, end)
 
 
-def _run_technogym(start: date, end: date) -> Sequence[object]:
+def _run_technogym(start: date, end: date) -> list[WorkoutSession]:
     client = TechnogymClient(load_technogym_settings())
     client.login()
     return TechnogymService(client).workout_sessions(start, end)
 
 
-def _run_hevy(start: date, end: date) -> Sequence[object]:
+def _run_hevy(start: date, end: date) -> list[WorkoutSession]:
     client = HevyClient(load_hevy_settings())
     return HevyService(client).workout_sessions(start, end)
 
 
-def _run_yazio(command: str, start: date, end: date) -> Sequence[object]:
+def _yazio_service() -> YazioService:
     client = YazioClient(load_yazio_settings())
     client.login()
-    service = YazioService(client)
-    handlers: dict[str, Callable[[date, date], Sequence[object]]] = {
+    return YazioService(client)
+
+
+def _run_yazio(command: str, start: date, end: date) -> Sequence[Any]:
+    service = _yazio_service()
+    handlers: dict[str, Callable[[date, date], Sequence[Any]]] = {
         "intake": service.daily_intake,
         "meals": service.meal_entries,
     }
     return handlers[command](start, end)
+
+
+def run_goals(args: argparse.Namespace, service: YazioService) -> int:
+    """Handle ``goals``: print the day's kcal and macro goals as a one-row table or a JSON object.
+
+    @param args: Parsed CLI arguments for the ``goals`` command.
+    @param service: YAZIO service with a logged-in client.
+    @return: Process exit code.
+    """
+    goals = service.daily_goals(args.day or date.today())
+    print(_dump_json(asdict(goals)) if args.json else render_table([goals]))
+    return 0
 
 
 def run_log(args: argparse.Namespace, service: YazioService) -> int:
@@ -418,12 +444,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
-            client = YazioClient(load_yazio_settings())
-            client.login()
-            return run_log(args, YazioService(client))
+            return run_log(args, _yazio_service())
+        if args.command == "goals":
+            return run_goals(args, _yazio_service())
         if args.command in WORKOUT_COMMANDS:
-            rows = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
-        elif args.command in YAZIO_COMMANDS:
+            sessions = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
+            print(_to_json(sessions) if args.json else render_workouts(sessions))
+            return 0
+        if args.command in YAZIO_COMMANDS:
             rows = _run_yazio(args.command, start, end)
         else:
             rows = _run_garmin(args.command, start, end)
@@ -444,8 +472,6 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.json:
         print(_to_json(rows))
-    elif args.command in WORKOUT_COMMANDS:
-        print(render_workouts(rows))
     elif args.command == "meals":
         print(render_meals(rows))
     else:

@@ -10,8 +10,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9"]
+dev = ["pytest>=9", "mypy>=2.4"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+
+[tool.mypy]
+files = ["personal_trainer", "tests"]
+
+# garminconnect ships no type information; treat it as untyped instead of failing.
+[[tool.mypy.overrides]]
+module = ["garminconnect", "garminconnect.*"]
+ignore_missing_imports = true

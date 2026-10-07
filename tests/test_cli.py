@@ -4,6 +4,7 @@ import pytest
 
 from personal_trainer.cli import build_parser, render_table, resolve_range
 from personal_trainer.garmin.models import WeighIn
+from personal_trainer.yazio.models import DailyGoals
 
 
 def test_resolve_range_defaults_to_last_seven_days():
@@ -384,3 +385,65 @@ def test_run_catalog_search_asks_for_a_sync_when_the_catalogue_is_empty(capsys):
     assert _search([], FakeSearchService(synced=False)) == 1
 
     assert "catalog sync" in capsys.readouterr().err
+
+
+def test_parser_reads_goals_command():
+    args = build_parser().parse_args(["goals", "--date", "2026-10-09", "--json"])
+    assert (args.command, args.day, args.json) == ("goals", date(2026, 10, 9), True)
+
+
+def test_parser_goals_date_defaults_to_none():
+    args = build_parser().parse_args(["goals"])
+    assert (args.day, args.json) == (None, False)
+
+
+class FakeGoalsService:
+    def __init__(self):
+        self.days = []
+
+    def daily_goals(self, day):
+        self.days.append(day)
+        return DailyGoals(day, 1850, 170, 166, 55)
+
+
+def test_run_goals_prints_the_four_goals_of_the_day(capsys):
+    from personal_trainer.cli import run_goals
+
+    service = FakeGoalsService()
+    assert run_goals(build_parser().parse_args(["goals", "--date", "2026-10-09"]), service) == 0
+    assert service.days == [date(2026, 10, 9)]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ["day", "kcal", "protein_g", "carb_g", "fat_g"]
+    assert lines[2].split() == ["2026-10-09", "1850", "170", "166", "55"]
+
+
+def test_run_goals_prints_json_as_one_object(capsys):
+    import json
+
+    from personal_trainer.cli import run_goals
+
+    assert run_goals(build_parser().parse_args(["goals", "--date", "2026-10-09", "--json"]), FakeGoalsService()) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "day": "2026-10-09", "kcal": 1850, "protein_g": 170, "carb_g": 166, "fat_g": 55,
+    }
+
+
+def test_main_routes_goals_to_the_yazio_service(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+
+    service = FakeGoalsService()
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: service)
+    assert cli_module.main(["goals", "--date", "2026-10-09"]) == 0
+    assert service.days == [date(2026, 10, 9)]
+
+
+def test_main_maps_yazio_auth_error_on_goals_to_exit_code_3(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.yazio.client import YazioAuthError
+
+    def raise_auth_error():
+        raise YazioAuthError("bad password")
+
+    monkeypatch.setattr(cli_module, "_yazio_service", raise_auth_error)
+    assert cli_module.main(["goals"]) == 3
+    assert "Authentication failed" in capsys.readouterr().err
