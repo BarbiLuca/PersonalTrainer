@@ -111,7 +111,10 @@ Without the function, run the module from the repo root as below.
 .venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
 ```
 
-Date ranges default to the last seven days. `--json` prints machine-readable output.
+Date ranges default to the last seven days. `--json` prints machine-readable output; in
+`meals --json` each entry also carries `entry_id` (the diary entry id), `food_id` (the
+product or recipe id, `null` for quick entries) and `kind` (`product`, `recipe` or
+`quick`: what `food_id` points to, since a recipe can be shown in grams like a product).
 
 `diary write` checks every entry before writing any (meal slot, date not in the past,
 grams above 0, product id known to YAZIO, slot still empty unless `--allow-filled`) and

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, Literal
+
+# Kind of diary entry. ``product`` and ``recipe`` are also the keys under which the meal
+# plan file of ``pt diary write`` (#12, #13) takes a food id, so callers use ``kind`` as is.
+MealEntryKind = Literal["product", "recipe", "quick"]
 
 
 @dataclass(frozen=True)
@@ -76,10 +80,23 @@ class MealEntry:
     protein_g: int
     carb_g: int
     fat_g: int
+    entry_id: str
+    food_id: str | None
+    kind: MealEntryKind
 
     @classmethod
     def from_nutrients(
-        cls, day: date, meal: str, name: str, amount: float | None, unit: str | None, nutrients: dict[str, float], factor: float
+        cls,
+        day: date,
+        meal: str,
+        name: str,
+        amount: float | None,
+        unit: str | None,
+        nutrients: dict[str, float],
+        factor: float,
+        entry_id: str,
+        food_id: str | None,
+        kind: MealEntryKind,
     ) -> "MealEntry":
         """Build an entry from YAZIO nutrient keys multiplied by ``factor``.
 
@@ -90,6 +107,10 @@ class MealEntry:
         @param unit: Unit of ``amount`` (``g``, ``ml``, ``portion``), ``None`` for quick entries.
         @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys; missing keys count as zero.
         @param factor: Multiplier turning ``nutrients`` into the amount eaten (grams, portions, or 1).
+        @param entry_id: Id of the diary entry, the one ``YazioClient.delete_consumed_items`` takes.
+        @param food_id: Id of the product or recipe logged, ``None`` for quick entries.
+        @param kind: ``product``, ``recipe`` or ``quick``; tells what ``food_id`` points to,
+            since a recipe can be shown in grams like a product.
         @return: Entry with values rounded to integers.
         """
         scaled = lambda key: round((nutrients.get(key) or 0) * factor)  # noqa: E731
@@ -103,6 +124,9 @@ class MealEntry:
             protein_g=scaled("nutrient.protein"),
             carb_g=scaled("nutrient.carb"),
             fat_g=scaled("nutrient.fat"),
+            entry_id=entry_id,
+            food_id=food_id,
+            kind=kind,
         )
 
 

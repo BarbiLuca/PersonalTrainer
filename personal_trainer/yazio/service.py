@@ -87,7 +87,16 @@ class YazioService:
                 food = _cached(products, item["product_id"], self._client.get_product)
                 entries.append(
                     MealEntry.from_nutrients(
-                        day, item["daytime"], food["name"], item["amount"], food.get("base_unit"), food["nutrients"], item["amount"]
+                        day,
+                        item["daytime"],
+                        food["name"],
+                        item["amount"],
+                        food.get("base_unit"),
+                        food["nutrients"],
+                        item["amount"],
+                        entry_id=item["id"],
+                        food_id=item["product_id"],
+                        kind="product",
                     )
                 )
             for item in diary.get("recipe_portions", []):
@@ -95,9 +104,35 @@ class YazioService:
                 eaten = item["portion_count"]
                 grams = grams_per_portion(_raw_weight(recipe), recipe.get("portion_count") or 0)
                 amount, unit = (eaten, "portion") if grams is None else (round(eaten * grams, 1), "g")
-                entries.append(MealEntry.from_nutrients(day, item["daytime"], recipe["name"], amount, unit, recipe["nutrients"], eaten))
+                entries.append(
+                    MealEntry.from_nutrients(
+                        day,
+                        item["daytime"],
+                        recipe["name"],
+                        amount,
+                        unit,
+                        recipe["nutrients"],
+                        eaten,
+                        entry_id=item["id"],
+                        food_id=item["recipe_id"],
+                        kind="recipe",
+                    )
+                )
             for item in diary.get("simple_products", []):
-                entries.append(MealEntry.from_nutrients(day, item["daytime"], item["name"], None, None, item["nutrients"], 1))
+                entries.append(
+                    MealEntry.from_nutrients(
+                        day,
+                        item["daytime"],
+                        item["name"],
+                        None,
+                        None,
+                        item["nutrients"],
+                        1,
+                        entry_id=item["id"],
+                        food_id=None,
+                        kind="quick",
+                    )
+                )
             day += timedelta(days=1)
         # Stable sort keeps the diary order inside a meal; unknown slots go last.
         return sorted(entries, key=lambda e: (e.day, MEAL_ORDER.index(e.meal) if e.meal in MEAL_ORDER else len(MEAL_ORDER)))

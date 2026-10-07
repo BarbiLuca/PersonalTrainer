@@ -173,9 +173,9 @@ def test_render_meals_prints_one_subtotal_line_per_meal():
 
     day = date(2026, 9, 23)
     text = render_meals([
-        MealEntry(day, "lunch", "Albume d'uovo", 250, "g", 125, 25, 2, 0),
-        MealEntry(day, "lunch", "Gnocchi di patate fresche", 200, "g", 332, 8, 70, 1),
-        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4),
+        MealEntry(day, "lunch", "Albume d'uovo", 250, "g", 125, 25, 2, 0, "e-1", "p-albume", "product"),
+        MealEntry(day, "lunch", "Gnocchi di patate fresche", 200, "g", 332, 8, 70, 1, "e-2", "p-gnocchi", "product"),
+        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, "e-3", "p-pollo", "product"),
     ])
     assert text.splitlines() == [
         "2026-09-23 lunch  457 kcal  P 33  C 72  F 1",
@@ -190,6 +190,23 @@ def test_render_meals_handles_empty():
     from personal_trainer.cli import render_meals
 
     assert render_meals([]) == "(no data)"
+
+
+def test_main_meals_json_carries_entry_ids_food_ids_and_kind(monkeypatch, capsys):
+    import json
+
+    import personal_trainer.cli as cli_module
+    from personal_trainer.yazio.models import MealEntry
+
+    day = date(2026, 9, 23)
+    entries = [
+        MealEntry(day, "lunch", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, "e-1", "p-pollo", "product"),
+        MealEntry(day, "dinner", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0, "e-2", None, "quick"),
+    ]
+    monkeypatch.setattr(cli_module, "_run_yazio", lambda command, start, end: entries)
+    assert cli_module.main(["meals", "--from", "2026-09-23", "--to", "2026-09-23", "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [(e["entry_id"], e["food_id"], e["kind"]) for e in data] == [("e-1", "p-pollo", "product"), ("e-2", None, "quick")]
 
 
 def _subparsers(parser):
