@@ -380,7 +380,7 @@ def test_meal_entries_keeps_portions_when_an_ingredient_is_not_weighed():
 OATS = "0a6e5d1c-0000-4000-8000-000000000001"
 SKYR = "0a6e5d1c-0000-4000-8000-000000000002"
 PLAN_PRODUCTS = {OATS: {"name": "Fiocchi d'avena"}, SKYR: {"name": "Skyr"}}
-EMPTY_DIARY = {"products": [], "recipe_portions": [], "simple_products": []}
+EMPTY_DIARY: dict[str, list[dict[str, object]]] = {"products": [], "recipe_portions": [], "simple_products": []}
 TODAY = date(2026, 10, 7)
 
 
