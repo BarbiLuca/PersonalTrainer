@@ -94,6 +94,7 @@ class YazioService:
                         item["amount"],
                         entry_id=item["id"],
                         food_id=item["product_id"],
+                        kind="product",
                     )
                 )
             for item in diary.get("recipe_portions", []):
@@ -112,12 +113,22 @@ class YazioService:
                         eaten,
                         entry_id=item["id"],
                         food_id=item["recipe_id"],
+                        kind="recipe",
                     )
                 )
             for item in diary.get("simple_products", []):
                 entries.append(
                     MealEntry.from_nutrients(
-                        day, item["daytime"], item["name"], None, None, item["nutrients"], 1, entry_id=item["id"], food_id=None
+                        day,
+                        item["daytime"],
+                        item["name"],
+                        None,
+                        None,
+                        item["nutrients"],
+                        1,
+                        entry_id=item["id"],
+                        food_id=None,
+                        kind="quick",
                     )
                 )
             day += timedelta(days=1)

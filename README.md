@@ -108,8 +108,9 @@ Without the function, run the module from the repo root as below.
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
-`meals --json` each entry also carries `entry_id` (the diary entry id) and `food_id` (the
-product or recipe id, `null` for quick entries).
+`meals --json` each entry also carries `entry_id` (the diary entry id), `food_id` (the
+product or recipe id, `null` for quick entries) and `kind` (`product`, `recipe` or
+`quick`: what `food_id` points to, since a recipe can be shown in grams like a product).
 
 ## Structure
 
