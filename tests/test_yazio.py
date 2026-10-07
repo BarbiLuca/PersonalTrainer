@@ -402,11 +402,11 @@ class PlanClient:
         return PLAN_PRODUCTS[product_id]
 
     def add_product(self, moment, daytime, product_id, amount):
-        from personal_trainer.yazio.client import YazioError
+        from personal_trainer.yazio.client import YazioWriteError
 
         self.add_calls += 1
         if self.add_calls == self.fail_on:
-            raise YazioError("HTTP 500")
+            raise YazioWriteError("HTTP 500", f"entry-{self.add_calls}")
         self.added.append((moment, daytime, product_id, amount))
         return f"entry-{self.add_calls}"
 
@@ -529,7 +529,8 @@ def test_write_plan_deletes_the_written_entries_when_a_write_fails():
     with pytest.raises(PlanWriteError) as raised:
         YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
     assert len(client.added) == 6
-    assert client.deleted == [["entry-1", "entry-2", "entry-3", "entry-4", "entry-5", "entry-6"]]
+    # entry-7 is the failed one: YAZIO may have saved it before the error (e.g. a timeout).
+    assert client.deleted == [["entry-1", "entry-2", "entry-3", "entry-4", "entry-5", "entry-6", "entry-7"]]
     assert raised.value.leftover_ids == []
     assert "entry 7" in str(raised.value) and "HTTP 500" in str(raised.value)
 
@@ -540,17 +541,17 @@ def test_write_plan_reports_the_leftover_ids_when_the_rollback_fails_too():
     client = PlanClient(fail_on=3, fail_delete=True)
     with pytest.raises(PlanWriteError) as raised:
         YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
-    assert raised.value.leftover_ids == ["entry-1", "entry-2"]
+    assert raised.value.leftover_ids == ["entry-1", "entry-2", "entry-3"]
     assert "HTTP 503" in str(raised.value)
 
 
-def test_write_plan_failing_on_the_first_entry_has_nothing_to_delete():
+def test_write_plan_failing_on_the_first_entry_deletes_only_that_entry():
     from personal_trainer.yazio.service import PlanWriteError
 
     client = PlanClient(fail_on=1)
     with pytest.raises(PlanWriteError) as raised:
         YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
-    assert client.deleted == [] and raised.value.leftover_ids == []
+    assert client.deleted == [["entry-1"]] and raised.value.leftover_ids == []
 
 
 def test_delete_entries_removes_every_given_id_in_one_call():
@@ -606,3 +607,16 @@ def test_client_wraps_http_failures_in_yazio_error():
     assert not isinstance(raised.value, YazioNotFoundError)
     with pytest.raises(YazioError):
         client.delete_consumed_items(["entry-1"])
+
+
+def test_failed_post_reports_the_id_it_tried_to_write():
+    from datetime import datetime
+
+    from personal_trainer.yazio.client import YazioWriteError
+
+    client, http = posting_client()
+    sent = []
+    http.request = lambda method, url, json=None, timeout=None: (sent.append(json), HttpErrorResponse(504))[1]
+    with pytest.raises(YazioWriteError) as raised:
+        client.add_product(datetime(2026, 10, 8, 13, 0), "lunch", OATS, 80)
+    assert raised.value.entry_id == sent[0]["products"][0]["id"]

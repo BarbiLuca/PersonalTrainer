@@ -544,4 +544,4 @@ def test_run_diary_delete_removes_every_given_id(tmp_path, capsys):
     service = FakeDiaryService()
     assert _diary(["delete", "entry-1", "entry-2"], service, tmp_path) == 0
     assert service.deleted == [["entry-1", "entry-2"]]
-    assert "Deleted 2 entries." in capsys.readouterr().out
+    assert "Deleted 2 entries (YAZIO does not report ids that were not in the diary)." in capsys.readouterr().out

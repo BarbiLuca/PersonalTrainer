@@ -482,7 +482,8 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     """
     if args.diary_command == "delete":
         service.delete_entries(args.entry_ids)
-        print(f"Deleted {len(args.entry_ids)} entries.")
+        # YAZIO answers 204 to unknown ids too, so a typo in an id goes unnoticed.
+        print(f"Deleted {len(args.entry_ids)} entries (YAZIO does not report ids that were not in the diary).")
         return 0
     try:
         written = service.write_plan(args.plan, today, allow_filled=args.allow_filled)

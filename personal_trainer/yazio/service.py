@@ -7,7 +7,7 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
-from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError
+from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
 from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry, PlanEntry, WrittenEntry
 
 
@@ -156,8 +156,11 @@ class YazioService:
         for number, entry in enumerate(entries, start=1):
             try:
                 entry_id = self._client.add_product(_meal_time(day, entry.meal), entry.meal, entry.product_id, entry.grams)
-            except YazioError as exc:
-                raise self._roll_back(written, f"writing entry {number} ({entry.name}) failed: {exc}") from exc
+            except YazioWriteError as exc:
+                # The failed entry may have been saved anyway (a timeout after the save): delete it
+                # too, which is harmless if it was not.
+                ids = [w.entry_id for w in written] + [exc.entry_id]
+                raise self._roll_back(ids, f"writing entry {number} ({entry.name}) failed: {exc}") from exc
             written.append(WrittenEntry(entry.meal, entry.name, entry.grams, entry_id))
         return written
 
@@ -172,15 +175,17 @@ class YazioService:
             raise ValueError("delete_entries needs at least one entry id")
         self._client.delete_consumed_items(list(entry_ids))
 
-    def _roll_back(self, written: list[WrittenEntry], failure: str) -> PlanWriteError:
-        ids = [w.entry_id for w in written]
-        if not ids:
-            return PlanWriteError(f"{failure}; nothing was written", [])
+    def _roll_back(self, entry_ids: list[str], failure: str) -> PlanWriteError:
+        """Delete what a failed plan write left; ``entry_ids`` ends with the failed entry's id."""
         try:
-            self._client.delete_consumed_items(ids)
+            self._client.delete_consumed_items(entry_ids)
         except YazioError as exc:
-            return PlanWriteError(f"{failure}; deleting the {len(ids)} entries already written failed too: {exc}", ids)
-        return PlanWriteError(f"{failure}; the {len(ids)} entries already written were deleted", [])
+            return PlanWriteError(
+                f"{failure}; deleting the entries written so far failed too: {exc}. "
+                "The last id may not exist; deleting it is harmless",
+                entry_ids,
+            )
+        return PlanWriteError(f"{failure}; the entries written so far were deleted, the diary is as before", [])
 
     def _validate_plan(self, plan: Mapping[str, Any], today: date, allow_filled: bool) -> tuple[date, list[PlanEntry]]:
         problems: list[str] = []
