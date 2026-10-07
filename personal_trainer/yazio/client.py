@@ -243,14 +243,21 @@ class YazioClient:
     def _send(self, method: str, path: str, payload: Any) -> None:
         if not self._logged_in:
             raise YazioAuthError("YazioClient.login() must be called first")
-        response = self._http.request(method, f"{BASE_URL}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
-        response.raise_for_status()
+        # Wrapped so the service can react to a failed write without knowing about requests.
+        try:
+            response = self._http.request(method, f"{BASE_URL}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise YazioError(f"{method} {path} failed: {exc}") from exc
 
     def _get(self, path: str, params: dict[str, str]) -> Any:
         if not self._logged_in:
             raise YazioAuthError("YazioClient.login() must be called first")
-        response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
-        if response.status_code == 404:
-            raise YazioNotFoundError(f"YAZIO has nothing at {path}")
-        response.raise_for_status()
+        try:
+            response = self._http.get(f"{BASE_URL}{path}", params=params, timeout=REQUEST_TIMEOUT_S)
+            if response.status_code == 404:
+                raise YazioNotFoundError(f"YAZIO has nothing at {path}")
+            response.raise_for_status()
+        except requests.RequestException as exc:
+            raise YazioError(f"GET {path} failed: {exc}") from exc
         return response.json()

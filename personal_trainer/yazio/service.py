@@ -7,8 +7,6 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Mapping, Sequence
 
-import requests
-
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError
 from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry, PlanEntry, WrittenEntry
 
@@ -127,14 +125,14 @@ class YazioService:
         @throws ValueError: If ``meal`` is unknown or ``kcal`` is not positive.
         """
         if meal not in MEAL_TIMES:
-            raise ValueError(f"unknown meal {meal!r}; expected one of {', '.join(MEAL_TIMES)}")
+            raise ValueError(_unknown_meal(meal))
         if kcal <= 0:
             raise ValueError("kcal must be positive")
         nutrients: dict[str, float] = {"energy.energy": kcal}
         for key, value in (("nutrient.protein", protein_g), ("nutrient.carb", carb_g), ("nutrient.fat", fat_g)):
             if value is not None:
                 nutrients[key] = value
-        return self._client.add_simple_product(datetime.combine(day, MEAL_TIMES[meal]), meal, name, nutrients)
+        return self._client.add_simple_product(_meal_time(day, meal), meal, name, nutrients)
 
     def write_plan(self, plan: Mapping[str, Any], today: date, allow_filled: bool = False) -> list[WrittenEntry]:
         """Write a day's meal plan of products to the diary, all entries or none.
@@ -151,15 +149,16 @@ class YazioService:
         @throws InvalidPlanError: One or more checks failed; nothing was written.
         @throws PlanWriteError: A write failed; the entries already written were deleted,
             or are listed in ``leftover_ids`` when the deletion failed too.
+        @throws YazioError: Reading the diary or a product failed during validation; nothing was written.
         """
         day, entries = self._validate_plan(plan, today, allow_filled)
         written: list[WrittenEntry] = []
-        for number, e in enumerate(entries, start=1):
+        for number, entry in enumerate(entries, start=1):
             try:
-                entry_id = self._client.add_product(datetime.combine(day, MEAL_TIMES[e.meal]), e.meal, e.product_id, e.grams)
-            except (YazioError, requests.RequestException) as exc:
-                raise self._roll_back(written, f"writing entry {number} ({e.name}) failed: {exc}") from exc
-            written.append(WrittenEntry(e.meal, e.name, e.grams, entry_id))
+                entry_id = self._client.add_product(_meal_time(day, entry.meal), entry.meal, entry.product_id, entry.grams)
+            except YazioError as exc:
+                raise self._roll_back(written, f"writing entry {number} ({entry.name}) failed: {exc}") from exc
+            written.append(WrittenEntry(entry.meal, entry.name, entry.grams, entry_id))
         return written
 
     def delete_entries(self, entry_ids: Sequence[str]) -> None:
@@ -167,6 +166,7 @@ class YazioService:
 
         @param entry_ids: Ids as printed by ``write_plan`` or listed by the diary.
         @throws ValueError: If no id is given.
+        @throws YazioError: YAZIO rejected the deletion.
         """
         if not entry_ids:
             raise ValueError("delete_entries needs at least one entry id")
@@ -178,7 +178,7 @@ class YazioService:
             return PlanWriteError(f"{failure}; nothing was written", [])
         try:
             self._client.delete_consumed_items(ids)
-        except (YazioError, requests.RequestException) as exc:
+        except YazioError as exc:
             return PlanWriteError(f"{failure}; deleting the {len(ids)} entries already written failed too: {exc}", ids)
         return PlanWriteError(f"{failure}; the {len(ids)} entries already written were deleted", [])
 
@@ -215,7 +215,7 @@ class YazioService:
             return None
         meal = raw.get("meal")
         if not isinstance(meal, str) or meal not in MEAL_TIMES:
-            problems.append(f"unknown meal {meal!r}; expected one of {', '.join(MEAL_TIMES)}")
+            problems.append(_unknown_meal(meal))
             meal = None
         elif meal in filled:
             problems.append(f"{meal} of {day} already has entries; pass --allow-filled to add to it")
@@ -275,6 +275,15 @@ class InvalidPlanError(ValueError):
         """
         super().__init__("invalid plan:\n" + "\n".join(f"  {p}" for p in problems))
         self.problems = problems
+
+
+def _meal_time(day: date, meal: str) -> datetime:
+    """Nominal time of a meal slot on a day; the diary needs one for every entry."""
+    return datetime.combine(day, MEAL_TIMES[meal])
+
+
+def _unknown_meal(meal: object) -> str:
+    return f"unknown meal {meal!r}; expected one of {', '.join(MEAL_TIMES)}"
 
 
 def _plan_day(value: Any, today: date, problems: list[str]) -> date | None:

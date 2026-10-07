@@ -572,3 +572,37 @@ def test_write_plan_rejects_odd_json_values(meal, grams):
 
     with pytest.raises(InvalidPlanError):
         YazioService(PlanClient()).write_plan(plan({"meal": meal, "product": OATS, "grams": grams}), TODAY)
+
+
+class HttpErrorResponse:
+    def __init__(self, status):
+        self.status_code = status
+
+    def raise_for_status(self):
+        import requests
+
+        raise requests.HTTPError(f"HTTP {self.status_code}")
+
+
+def test_get_product_maps_404_to_not_found():
+    from personal_trainer.yazio.client import YazioNotFoundError
+
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    client.login()
+    http.get = lambda url, params=None, timeout=None: HttpErrorResponse(404)
+    with pytest.raises(YazioNotFoundError):
+        client.get_product(OATS)
+
+
+def test_client_wraps_http_failures_in_yazio_error():
+    from personal_trainer.yazio.client import YazioError, YazioNotFoundError
+
+    client, http = make_client(lambda url, body: FakeResponse({"access_token": "t"}))
+    client.login()
+    http.get = lambda url, params=None, timeout=None: HttpErrorResponse(500)
+    http.request = lambda method, url, json=None, timeout=None: HttpErrorResponse(503)
+    with pytest.raises(YazioError) as raised:
+        client.get_product(OATS)
+    assert not isinstance(raised.value, YazioNotFoundError)
+    with pytest.raises(YazioError):
+        client.delete_consumed_items(["entry-1"])

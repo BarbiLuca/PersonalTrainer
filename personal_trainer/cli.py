@@ -478,6 +478,7 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     @param today: Reference day; plans for earlier days are rejected.
     @return: Process exit code: 0 on success, 2 on an invalid plan (nothing written),
         5 if a write failed (the entries still in the diary, if any, are printed).
+    @throws YazioError: A read or a deletion failed; ``main`` maps it to exit code 5.
     """
     if args.diary_command == "delete":
         service.delete_entries(args.entry_ids)
