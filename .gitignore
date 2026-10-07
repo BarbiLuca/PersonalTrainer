@@ -19,3 +19,8 @@ docs/
 
 # OS
 .DS_Store
+
+# Local build and scratch files
+*.egg-info/
+progress.txt
+.tmp_*
