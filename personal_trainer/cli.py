@@ -107,6 +107,7 @@ EXAMPLES = {
     "workouts": "pt workouts --from 2026-09-22\n  pt workouts --source technogym --from 2026-08-01",
     "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
     "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
+    "goals": "pt goals --date 2026-10-09 --json",
     "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena sushi (stima)" --kcal 1100 --protein 55',
     "add": "pt measure add waist=97.5 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
@@ -144,6 +145,10 @@ def build_parser() -> argparse.ArgumentParser:
                 default="hevy",
                 help="Workout tracker to read from: hevy (default, from 2026-09-22) or technogym (older history).",
             )
+
+    goals = _add_command(sub, "goals", "Daily kcal, protein, carb and fat goals set in the YAZIO app for one day.")
+    goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
+    goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
 
     log = _add_command(sub, "log", "Add an estimated meal to the YAZIO diary as a quick entry.")
     log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
@@ -374,15 +379,31 @@ def _run_hevy(start: date, end: date) -> Sequence[object]:
     return HevyService(client).workout_sessions(start, end)
 
 
-def _run_yazio(command: str, start: date, end: date) -> Sequence[object]:
+def _yazio_service() -> YazioService:
     client = YazioClient(load_yazio_settings())
     client.login()
-    service = YazioService(client)
+    return YazioService(client)
+
+
+def _run_yazio(command: str, start: date, end: date) -> Sequence[object]:
+    service = _yazio_service()
     handlers: dict[str, Callable[[date, date], Sequence[object]]] = {
         "intake": service.daily_intake,
         "meals": service.meal_entries,
     }
     return handlers[command](start, end)
+
+
+def run_goals(args: argparse.Namespace, service: YazioService) -> int:
+    """Handle ``goals``: print the day's kcal and macro goals as a one-row table or a JSON object.
+
+    @param args: Parsed CLI arguments for the ``goals`` command.
+    @param service: YAZIO service with a logged-in client.
+    @return: Process exit code.
+    """
+    goals = service.daily_goals(args.day or date.today())
+    print(_dump_json(asdict(goals)) if args.json else render_table([goals]))
+    return 0
 
 
 def run_log(args: argparse.Namespace, service: YazioService) -> int:
@@ -418,9 +439,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
-            client = YazioClient(load_yazio_settings())
-            client.login()
-            return run_log(args, YazioService(client))
+            return run_log(args, _yazio_service())
+        if args.command == "goals":
+            return run_goals(args, _yazio_service())
         if args.command in WORKOUT_COMMANDS:
             rows = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
         elif args.command in YAZIO_COMMANDS:

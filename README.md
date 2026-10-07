@@ -34,7 +34,7 @@ Environment variables (`.env`):
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` |
 | `HEVY_API_KEY` | `workouts` (default source) |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `log` |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log` |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) |
@@ -91,6 +91,7 @@ Without the function, run the module from the repo root as below.
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
+.venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)

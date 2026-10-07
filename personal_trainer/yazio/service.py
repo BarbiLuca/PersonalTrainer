@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any, Callable
 
 from personal_trainer.yazio.client import YazioClient
-from personal_trainer.yazio.models import DailyIntake, MealEntry
+from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry
 
 
 MEAL_TIMES = {
@@ -52,6 +52,15 @@ class YazioService:
             raise ValueError(f"start ({start}) is after end ({end})")
         rows = self._client.get_nutrients_daily(start, end)
         return sorted((DailyIntake.from_api(r) for r in rows), key=lambda d: d.day)
+
+    def daily_goals(self, day: date) -> DailyGoals:
+        """Kcal and macro goals set in the app, as of one day.
+
+        @param day: Calendar day.
+        @return: Parsed goals; a goal not set in the app is ``None``.
+        @throws YazioAuthError: If the client is not logged in.
+        """
+        return DailyGoals.from_api(day, self._client.get_goals(day))
 
     def meal_entries(self, start: date, end: date) -> list[MealEntry]:
         """Every food logged in the range, day by day and meal by meal, with scaled nutrients.

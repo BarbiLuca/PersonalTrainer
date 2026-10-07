@@ -26,14 +26,40 @@ class DailyIntake:
         @return: Parsed intake, values rounded to integers.
         @throws KeyError: If ``date`` is missing.
         """
-        goal = row.get("energy_goal")
         return cls(
             day=date.fromisoformat(row["date"]),
             kcal=round(row.get("energy") or 0),
             protein_g=round(row.get("protein") or 0),
             carb_g=round(row.get("carb") or 0),
             fat_g=round(row.get("fat") or 0),
-            goal_kcal=None if goal is None else round(goal),
+            goal_kcal=_round_or_none(row.get("energy_goal")),
+        )
+
+
+@dataclass(frozen=True)
+class DailyGoals:
+    """Daily goals set in the app for one day, in kcal and grams; ``None`` when a goal is not set."""
+
+    day: date
+    kcal: int | None
+    protein_g: int | None
+    carb_g: int | None
+    fat_g: int | None
+
+    @classmethod
+    def from_api(cls, day: date, goals: dict[str, float]) -> "DailyGoals":
+        """Map a ``/user/goals`` response.
+
+        @param day: Day the goals were read for.
+        @param goals: Raw map with ``energy.energy`` and ``nutrient.*`` keys.
+        @return: Parsed goals, values rounded to integers.
+        """
+        return cls(
+            day=day,
+            kcal=_round_or_none(goals.get("energy.energy")),
+            protein_g=_round_or_none(goals.get("nutrient.protein")),
+            carb_g=_round_or_none(goals.get("nutrient.carb")),
+            fat_g=_round_or_none(goals.get("nutrient.fat")),
         )
 
 
@@ -78,3 +104,7 @@ class MealEntry:
             carb_g=scaled("nutrient.carb"),
             fat_g=scaled("nutrient.fat"),
         )
+
+
+def _round_or_none(value: float | None) -> int | None:
+    return None if value is None else round(value)

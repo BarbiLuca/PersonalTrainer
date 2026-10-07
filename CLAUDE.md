@@ -69,6 +69,7 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   ```
   .venv/bin/python -m personal_trainer.cli intake --from YYYY-MM-DD [--json]
   .venv/bin/python -m personal_trainer.cli meals --from YYYY-MM-DD [--json]   # food by food, per-meal totals
+  .venv/bin/python -m personal_trainer.cli goals --date YYYY-MM-DD [--json]   # kcal and macro goals set in the app
   ```
 
   `meals` groups by the YAZIO meal slot, not by time: entry timestamps are when the person
@@ -85,7 +86,8 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   list: entries written via the API count in the day totals at once, but show up in the
   meal lists only after logging out of YAZIO and back in (verified 2026-09-25; closing the
   app or switching day is not enough). Tell the person after every diary write.
-  `YazioClient.get_goals` / `update_goals` read and change the in-app daily goals (kcal,
+  `goals` shows the day's kcal, protein, carb and fat goals (`intake` shows only the kcal
+  goal). `YazioClient.get_goals` / `update_goals` read and change the in-app daily goals (kcal,
   macros, weight, steps). `YazioClient.get_exercises` reads the steps YAZIO receives
   from the phone.
 

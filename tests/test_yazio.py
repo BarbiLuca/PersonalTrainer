@@ -4,7 +4,7 @@ import pytest
 
 from personal_trainer.config import YazioSettings
 from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient
-from personal_trainer.yazio.models import DailyIntake
+from personal_trainer.yazio.models import DailyGoals, DailyIntake
 from personal_trainer.yazio.service import YazioService
 
 SETTINGS = YazioSettings(login="me@example.com", password="pw")
@@ -223,6 +223,30 @@ def test_update_goals_rejects_empty_or_unknown_keys():
         client.update_goals(date(2026, 9, 22), {})
     with pytest.raises(ValueError):
         client.update_goals(date(2026, 9, 22), {"calories": 1900})
+
+
+class GoalsClient:
+    def __init__(self, goals):
+        self.goals, self.days = goals, []
+
+    def get_goals(self, day):
+        self.days.append(day)
+        return self.goals
+
+
+def test_daily_goals_reads_the_day_and_the_four_yazio_keys():
+    client = GoalsClient({
+        "energy.energy": 1850.0, "nutrient.protein": 170.4, "nutrient.carb": 165.6, "nutrient.fat": 55.0,
+        "bodyvalue.weight": 85.0, "activity.step": 10000, "water": 2000,
+    })
+    goals = YazioService(client).daily_goals(date(2026, 10, 9))
+    assert client.days == [date(2026, 10, 9)]
+    assert goals == DailyGoals(date(2026, 10, 9), 1850, 170, 166, 55)
+
+
+def test_daily_goals_leaves_a_missing_goal_empty():
+    goals = YazioService(GoalsClient({"energy.energy": 1850.0})).daily_goals(date(2026, 10, 9))
+    assert goals == DailyGoals(date(2026, 10, 9), 1850, None, None, None)
 
 
 def logged_in_client():
