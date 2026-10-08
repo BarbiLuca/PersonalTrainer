@@ -507,7 +507,7 @@ class FakeDiaryService:
         from personal_trainer.yazio.models import WrittenEntry
 
         self.error, self.deleted = error, []
-        self.written = [WrittenEntry("lunch", "Riso basmati", 80, "entry-1")]
+        self.written = [WrittenEntry("lunch", "Riso basmati", 80, None, "entry-1"), WrittenEntry("snack", "Humus di ceci", None, 1.5, "entry-2")]
 
     def write_plan(self, plan, today, allow_filled=False):
         if self.error:
@@ -530,15 +530,19 @@ def _diary(argv, service, tmp_path):
 def test_run_diary_write_prints_one_line_per_created_entry(tmp_path, capsys):
     assert _diary(["write", "PLAN"], FakeDiaryService(), tmp_path) == 0
     out = capsys.readouterr().out
-    assert "lunch  Riso basmati  80     entry-1" in out
-    assert "Wrote 1 entries for 2026-10-08." in out
+    assert "lunch  Riso basmati   80     -         entry-1" in out
+    assert "snack  Humus di ceci  -      1.5       entry-2" in out
+    assert "Wrote 2 entries for 2026-10-08." in out
 
 
 def test_run_diary_write_json_reports_the_entry_ids(tmp_path, capsys):
     import json
 
     assert _diary(["write", "PLAN", "--json"], FakeDiaryService(), tmp_path) == 0
-    assert json.loads(capsys.readouterr().out) == [{"meal": "lunch", "name": "Riso basmati", "grams": 80, "entry_id": "entry-1"}]
+    assert json.loads(capsys.readouterr().out) == [
+        {"meal": "lunch", "name": "Riso basmati", "grams": 80, "portions": None, "entry_id": "entry-1"},
+        {"meal": "snack", "name": "Humus di ceci", "grams": None, "portions": 1.5, "entry_id": "entry-2"},
+    ]
 
 
 def test_run_diary_write_exits_2_listing_every_problem_of_an_invalid_plan(tmp_path, capsys):

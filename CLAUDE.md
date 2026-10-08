@@ -86,9 +86,9 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   response, not zero. Quick entries named "Pasto non registrato (stima)" are estimates,
   not weighed food. `log` adds such an entry.
 
-  A day's meal plan of products goes in the diary ahead of time with `diary write`, never
-  with an ad hoc script; `diary delete` removes entries by id (to fix one: delete, then
-  write it again with `--allow-filled`):
+  A day's meal plan of products and recipes goes in the diary ahead of time with
+  `diary write`, never with an ad hoc script; `diary delete` removes entries by id (to fix
+  one: delete, then write it again with `--allow-filled`):
 
   ```
   .venv/bin/python -m personal_trainer.cli diary write PLAN.json [--allow-filled] [--json]
@@ -96,17 +96,23 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   ```
 
   `PLAN.json` is `{"date": "YYYY-MM-DD", "entries": [{"meal": "lunch", "product":
-  "<YAZIO product id>", "grams": 80}, ...]}`; write it in the session scratchpad, never in
-  the repo. Product ids come from `get_consumed_items` (or `yazio_id` in the pantry).
-  Recipes are not supported yet (`YazioClient.add_recipe_portion` still exists). The
-  command checks every entry before writing any: a past date, an unknown slot or id,
-  grams not above 0, or a slot that already has entries (unless `--allow-filled`) means
-  nothing is written, exit code 2. If a write fails halfway it deletes what it wrote; if
-  that fails too, it prints the `diary delete` command for the leftover ids. It prints
-  each created entry with its `entry_id`. The iPhone app caches each day's food
-  list: entries written via the API count in the day totals at once, but show up in the
-  meal lists only after logging out of YAZIO and back in (verified 2026-09-25; closing the
-  app or switching day is not enough). Tell the person after every diary write.
+  "<YAZIO product id>", "grams": 80}, {"meal": "snack", "recipe": "<YAZIO recipe id>",
+  "grams": 120}, ...]}`; write it in the session scratchpad, never in the repo. Ids come
+  from `meals --json` (`food_id`, with `kind` saying product or recipe) or `yazio_id` in
+  the pantry. Each entry has `product` or `recipe`, and `grams` or `portions`. Products
+  take `grams`. A recipe that `meals` shows in grams (cooked-weight method) takes cooked
+  `grams`, the same grams `meals` shows; the command turns them into portions. A recipe
+  that `meals` shows in `portion` (real portions, e.g. "Humus di ceci") takes `portions`;
+  in `grams` it is rejected. The command checks every entry before writing any: a past
+  date, an unknown slot or id, grams or portions not above 0, both or neither of
+  `product`/`recipe` or `grams`/`portions`, or a slot that already has entries (unless
+  `--allow-filled`) means nothing is written, exit code 2. If a write fails halfway it
+  deletes what it wrote; if that fails too, it prints the `diary delete` command for the
+  leftover ids. It prints each created entry with its `entry_id`. The iPhone app caches
+  each day's food list: entries written via the API count in the day totals at once, but
+  show up in the meal lists only after logging out of YAZIO and back in (verified
+  2026-09-25; closing the app or switching day is not enough). Tell the person after every
+  diary write.
   `goals` shows the day's kcal, protein, carb and fat goals (`intake` shows only the kcal
   goal). `YazioClient.get_goals` / `update_goals` read and change the in-app daily goals (kcal,
   macros, weight, steps). `YazioClient.get_exercises` reads the steps YAZIO receives

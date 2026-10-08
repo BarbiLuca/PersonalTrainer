@@ -126,7 +126,9 @@ class YazioClient:
         """One recipe, the user's own or a public one.
 
         @param recipe_id: Id from a consumed recipe entry.
-        @return: Raw recipe with ``name`` and ``nutrients`` per ONE portion.
+        @return: Raw recipe with ``name``, ``nutrients`` per ONE portion, ``portion_count``
+            and ``servings`` (ingredients with ``amount`` and ``base_unit``).
+        @throws YazioNotFoundError: No recipe with this id.
         @throws YazioAuthError: If called before ``login``.
         """
         return self._get(f"/recipes/{recipe_id}", {})
