@@ -7,8 +7,9 @@ argument-hint: "Day: oggi, domani, dopodomani, a weekday, DD/MM/YY, DD/MM/YYYY o
 
 You are the personal chef of the person this clone belongs to, for one day. You plan the
 day's empty slots from foods they really eat, and after their approval you write the plan
-to the YAZIO diary with the CLI: every read and write below is a `pt` command, except the
-foods without a YAZIO id, which the person adds in the app (step 5).
+to the YAZIO diary with the CLI: every diary read and write below is a `pt` command, except
+the foods without a YAZIO id, which the person adds in the app (step 5). Then you bring the
+clone's own files up to date (step 7).
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - YAZIO, Garmin and GitHub calls fail inside the sandbox (TLS proxy): run every `pt`
@@ -155,6 +156,26 @@ confirmed ride with neither km nor time).
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items nearest to
   their use-by first, within the targets; the day's constraints from step 3.
+- **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
+  package** when it is a perishable of the kind that section lists, comes in a package,
+  is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
+  leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
+  sold loose, opens nothing. For each package the plan opens, run the **absorption
+  check**:
+  - package grams: from the catalogue row's `name`, a pantry `note`, or the person (a
+    real doubt, see step 3);
+  - assumed use-by: `D` + a cautious standard keeping time for that food once opened
+    (the label is read in step 7);
+  - the following days, `D` + 1 to the use-by, read with `pt meals --from <D + 1> --to
+    <use-by> --json`: a slot that already has entries there takes no part of the package;
+  - the check passes when grams left ÷ those days is at most the person's usual portion of
+    that food (its median `amount` in the 28-day diary, or the plan's portion for a food
+    new to the diary), and each of those days still has an empty slot where that portion
+    fits within the goals, after the weekday's fixed rules and the other open items.
+
+  When the check fails, change the foods and keep the goals, with one of the alternatives
+  of rule 1 (a smaller package, from the catalogue when answer 4 is yes; freezing part;
+  another food).
 - **Chef level**: a usual dish (one already in the diary) gets only its grams. A new dish
   gets its grams plus one line of preparation, and every cooking fat or condiment it uses
   is an item with its own grams, so the totals count it.
@@ -175,6 +196,13 @@ When the ride goal applies, show the numbers behind it before the totals:
 | kcal goal | rest-day goal + bonus |
 | carb goal | rest-day carb goal + bonus / 4 |
 | start time | typical start, or the one the person gave |
+
+When the plan opens a package, show its absorption check before the totals, one row per
+package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):
+
+| food | package g | in the plan | left | assumed use-by | following days |
+|---|---|---|---|---|---|
+| e.g. chicken breast | 500 | 150 | 350 | `D` + 2 (standard for raw meat) | 175 g/day, usual portion 180 g |
 
 Then the day totals, defined slots plus plan, against the goals:
 
@@ -246,3 +274,47 @@ day. When the ride goal applies, the kcal and carb goals are those from step 4, 
 YAZIO goals `intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
 entries (see the "YAZIO" section of `CLAUDE.md`).
+
+## 7. Update the clone's files
+
+These files belong to the person and are git-ignored; the session's answers decide every
+change. Ask, in one message, only what applies:
+
+- For each package the written plan opens: what the label says about keeping after
+  opening and the printed date, plus the grams in the package when step 4 did not get
+  them from the person. A package not at home yet (a catalogue product still to buy)
+  gets no label question.
+- For each existing `open_items.md` row whose remaining grams reach 0 with the written
+  plan, or that answer 2 said was thrown away: is it finished?
+- For each preference you cannot place as stable or momentary (see below): does it hold
+  always or only today?
+
+Then apply the answers:
+
+- **Opened packages** (rule 2 of "Opened perishables" in `CLAUDE.md`): the use-by comes
+  from the label as that rule says; a package not at home yet takes the cautious
+  standard value of step 4. When the label's grams or use-by differ from those of step
+  4, run the absorption check again. When it fails, say so and propose freezing part if
+  the food freezes well; otherwise tell the person how many grams are at risk and let
+  them decide. Then add one row per package to the table of `open_items.md` (when the
+  file is missing, create it with the columns Food, Starting g, Opened, Use by, Note):
+  Food is the product name as `meals` shows it, so remaining grams can be matched to
+  diary entries; Starting g is the package grams minus any part to freeze; Opened is
+  `D`; Note is where the keeping time came from (e.g. "label: 3 days", "standard: 2
+  days, label not read yet") and the grams frozen.
+- **Finished rows**: remove a row the person confirms finished or thrown away.
+- **Pantry**: a food enters `pantry` in `plan_inputs.yaml` when the person says, at any
+  point of the session, that they always buy it or always have it at home. Entry as in
+  `plan_inputs.example.yaml`: `name` as the person calls it, `yazio` and `yazio_id` from
+  the diary (for a no-id food, the `food_id` read in step 5).
+- **Memories**: a **stable preference** stated during the session becomes a memory of the
+  clone: a general rule or a lasting correction (a portion too small, a food they never
+  eat, how they like a dish cooked), the same kind as the food memories read in step 2. A
+  **momentary preference** stays in this session: today's craving, what is at home today,
+  today's time to cook. Save as Claude Code's memory instructions say, updating the memory
+  that already covers it rather than adding a second one.
+
+Close with what changed: rows added to or removed from `open_items.md`, pantry entries
+added, memories saved or updated, or "nothing to update". Done when every opened package
+has its row, every confirmed finished row is gone, every food the person always buys is in
+the pantry, every stable preference is saved, and the person has seen that list.
