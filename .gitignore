@@ -15,7 +15,9 @@ open_items.md
 CONTEXT.md
 docs/
 .ai/
-.claude/
+# Local Claude Code settings are personal; project skills are shared and committed.
+.claude/*
+!.claude/skills/
 
 # OS
 .DS_Store

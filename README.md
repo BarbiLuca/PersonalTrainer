@@ -22,7 +22,9 @@ There are two layers.
 
 A typical session: you ask Claude Code "how is my deficit going?", it runs `weight`,
 `activities` and `intake` for the last 14 days, does the energy math in a table, and
-answers. It can also write a planned day of meals into your YAZIO diary.
+answers. It can also write a planned day of meals into your YAZIO diary: type
+`/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
+of that day and writes them after your ok.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
@@ -243,6 +245,7 @@ personal_trainer/
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
+.claude/skills/     Claude Code project skills (e.g. /plan-menu), shared by every clone
 tests/              pytest suite, no network calls
 ```
 
