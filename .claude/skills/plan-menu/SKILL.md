@@ -137,8 +137,7 @@ confirmed ride with neither km nor time).
   local copy, no network, so it runs inside the sandbox. Use only rows with `kcal`,
   `protein_g`, `carbs_g` and `fat_g` all set. A catalogue product that is already a
   usual food or a pantry item takes that food's id. Exit code 1 (catalogue never
-  synced): say so and plan without the catalogue. When answer 4 is no, the catalogue
-  stays closed.
+  synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
   ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
   minute when the person gave only a time. On a ride day where it does not apply (ride
@@ -219,20 +218,20 @@ this command.
 - Any other failure: show the output to the person, including any `diary delete` command
   it prints for leftover entries.
 
-Then ask the person to add each no-id food in the YAZIO app as a product, one line per
-food: day `D`, slot, product (the catalogue `name`, or the food as the person named it),
-grams. Catalogue products not yet bought go in now like the others, so the day is
-complete in YAZIO; a swap in the store is corrected later, outside this skill. Wait for
-"fatto".
+Once `diary write` has succeeded (or was skipped), ask the person to add each no-id food
+in the YAZIO app as a product, one line per food: day `D`, slot, product (the catalogue
+`name`, or the food as the person named it), grams. Catalogue products not yet bought go
+in now like the others, so the day is complete in YAZIO; a swap in the store is corrected
+later, outside this skill. Wait for the person to say they are done.
 
-On "fatto", read the day: `pt meals --from D --to D --json`. The **added entries** are
-the entries of the planned slots whose `entry_id` is neither in the step 1 read nor in
-the `diary write` output. Match each no-id food to its added entry by slot and name:
+Then read the day: `pt meals --from D --to D --json`. The **added entries** are the
+entries of the planned slots whose `entry_id` is not in the `diary write` output. Match
+each no-id food to its added entry by slot, and by name when a slot has more than one:
 
-- `kind` `product` or `recipe`: note its `food_id`, the food's YAZIO id from now on. When
-  `amount` differs from the planned quantity, correct it: `pt diary delete <entry_id>`,
-  then a one-entry `PLAN.json` with that `food_id` and the planned quantity, run with
-  `--allow-filled` (the slot already holds the rest of the plan).
+- `kind` `product` or `recipe`: note its `food_id`. When `amount` differs from the
+  planned quantity, fix the entry as the "YAZIO" section of `CLAUDE.md` says (delete,
+  then write again with `--allow-filled`, since the slot holds the rest of the plan),
+  with a one-entry `PLAN.json` of that `food_id` and the planned quantity.
 - `kind` `quick`, no added entry for the food, or two added entries you cannot tell
   apart: ask the person. A quick entry gets replaced by the product.
 
