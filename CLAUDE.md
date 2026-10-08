@@ -108,7 +108,11 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   `product`/`recipe` or `grams`/`portions`, or a slot that already has entries (unless
   `--allow-filled`) means nothing is written, exit code 2. If a write fails halfway it
   deletes what it wrote; if that fails too, it prints the `diary delete` command for the
-  leftover ids. It prints each created entry with its `entry_id`. The iPhone app caches
+  leftover ids. It prints each created entry with its `entry_id`. `diary delete` checks
+  every id is a UUID before calling YAZIO; a bad one means nothing is deleted, exit code 2.
+  Pass each id as its own argument: zsh does not split an unquoted `$ids` on spaces
+  (bash does), so use `${=ids}` or an array, or every id arrives as one bad argument.
+  The iPhone app caches
   each day's food list: entries written via the API count in the day totals at once, but
   show up in the meal lists only after logging out of YAZIO and back in (verified
   2026-09-25; closing the app or switching day is not enough). Tell the person after every

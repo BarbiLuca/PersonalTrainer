@@ -218,10 +218,14 @@ class YazioService:
 
         @param entry_ids: Ids as printed by ``write_plan`` or listed by the diary.
         @throws ValueError: If no id is given.
+        @throws InvalidEntryIdsError: One or more ids are not YAZIO ids; nothing was deleted.
         @throws YazioError: YAZIO rejected the deletion.
         """
         if not entry_ids:
             raise ValueError("delete_entries needs at least one entry id")
+        problems = [_invalid_entry_id(entry_id) for entry_id in entry_ids if not _is_yazio_id(entry_id)]
+        if problems:
+            raise InvalidEntryIdsError(problems)
         self._client.delete_consumed_items(list(entry_ids))
 
     def _roll_back(self, entry_ids: list[str], failure: str) -> PlanWriteError:
@@ -296,9 +300,7 @@ class YazioService:
         if not isinstance(food_id, str) or not food_id:
             problems.append(f"needs a {kind} id")
             return None
-        try:
-            uuid.UUID(food_id)
-        except ValueError:
+        if not _is_yazio_id(food_id):
             # YAZIO answers a malformed id with HTTP 405, not 404: catch it before the call.
             problems.append(f"{food_id!r} is not a YAZIO id")
             return None
@@ -335,6 +337,33 @@ class InvalidPlanError(ValueError):
         """
         super().__init__("invalid plan:\n" + "\n".join(f"  {p}" for p in problems))
         self.problems = problems
+
+
+class InvalidEntryIdsError(ValueError):
+    """Diary entry ids failed validation; ``problems`` lists every bad id."""
+
+    def __init__(self, problems: list[str]) -> None:
+        """
+        @param problems: One line per id that is not a YAZIO id.
+        """
+        super().__init__("invalid entry ids:\n" + "\n".join(f"  {p}" for p in problems))
+        self.problems = problems
+
+
+def _is_yazio_id(value: str) -> bool:
+    """YAZIO ids (products, recipes, diary entries) are UUIDs."""
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _invalid_entry_id(entry_id: str) -> str:
+    # A shell variable expanded without word splitting (zsh's default) hands over
+    # several ids as one argument; YAZIO answers that with a bare HTTP 400.
+    hint = " (contains whitespace: several ids in one argument?)" if any(c.isspace() for c in entry_id) else ""
+    return f"{entry_id!r} is not a YAZIO id{hint}"
 
 
 def _meal_time(day: date, meal: str) -> datetime:

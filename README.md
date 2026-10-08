@@ -185,6 +185,10 @@ grams or portions above 0, product or recipe id known to YAZIO, slot still empty
 deletes the entries already written; if that fails too, it prints the `diary delete`
 command to run by hand.
 
+`diary delete` checks that every id is a YAZIO id (a UUID) before calling YAZIO; a bad
+one means nothing is deleted, exit code 2. Each id must be its own argument: in zsh an
+unquoted `$ids` holding several ids is not split on spaces (use `${=ids}` or an array).
+
 Some functions have no CLI command and are used by Claude Code from Python: reading and
 changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`), and editing Hevy
 routines (`HevyClient.update_routine`).
