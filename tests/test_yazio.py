@@ -626,10 +626,34 @@ def test_write_plan_failing_on_the_first_entry_deletes_only_that_entry():
     assert client.deleted == [["entry-1"]] and raised.value.leftover_ids == []
 
 
+ENTRY_A = "8992e768-4bb7-4edb-9947-169c0594d0b8"
+ENTRY_B = "990e574f-3a8a-4d84-9b57-88260522653e"
+
+
 def test_delete_entries_removes_every_given_id_in_one_call():
     client = PlanClient()
-    YazioService(client).delete_entries(["entry-1", "entry-2"])
-    assert client.deleted == [["entry-1", "entry-2"]]
+    YazioService(client).delete_entries([ENTRY_A, ENTRY_B])
+    assert client.deleted == [[ENTRY_A, ENTRY_B]]
+
+
+def test_delete_entries_rejects_ids_that_are_not_uuids_without_calling_yazio():
+    from personal_trainer.yazio.service import InvalidEntryIdsError
+
+    client = PlanClient()
+    with pytest.raises(InvalidEntryIdsError) as raised:
+        YazioService(client).delete_entries([ENTRY_A, "entry-1", "abc"])
+    assert client.deleted == []
+    assert raised.value.problems == ["'entry-1' is not a YAZIO id", "'abc' is not a YAZIO id"]
+
+
+def test_delete_entries_hints_at_several_ids_passed_as_one_argument():
+    from personal_trainer.yazio.service import InvalidEntryIdsError
+
+    client = PlanClient()
+    with pytest.raises(InvalidEntryIdsError) as raised:
+        YazioService(client).delete_entries([f"{ENTRY_A} {ENTRY_B}"])
+    assert client.deleted == []
+    assert "several ids in one argument?" in raised.value.problems[0]
 
 
 def test_delete_entries_rejects_an_empty_list():

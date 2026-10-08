@@ -48,7 +48,7 @@ from personal_trainer.technogym.models import WorkoutSession, WorkSet
 from personal_trainer.technogym.service import TechnogymService
 from personal_trainer.yazio.client import YazioAuthError, YazioClient, YazioError
 from personal_trainer.yazio.models import MealEntry
-from personal_trainer.yazio.service import MEAL_TIMES, InvalidPlanError, PlanWriteError, YazioService
+from personal_trainer.yazio.service import MEAL_TIMES, InvalidEntryIdsError, InvalidPlanError, PlanWriteError, YazioService
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
@@ -478,12 +478,17 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     @param args: Parsed CLI arguments for the ``diary`` command.
     @param service: YAZIO service with a logged-in client.
     @param today: Reference day; plans for earlier days are rejected.
-    @return: Process exit code: 0 on success, 2 on an invalid plan (nothing written),
-        5 if a write failed (the entries still in the diary, if any, are printed).
+    @return: Process exit code: 0 on success, 2 on an invalid plan (nothing written) or an
+        invalid entry id (nothing deleted), 5 if a write failed (the entries still in the
+        diary, if any, are printed).
     @throws YazioError: A read or a deletion failed; ``main`` maps it to exit code 5.
     """
     if args.diary_command == "delete":
-        service.delete_entries(args.entry_ids)
+        try:
+            service.delete_entries(args.entry_ids)
+        except InvalidEntryIdsError as exc:
+            print(f"Nothing deleted, {exc}", file=sys.stderr)
+            return 2
         # YAZIO answers 204 to unknown ids too, so a typo in an id goes unnoticed.
         print(f"Deleted {len(args.entry_ids)} entries (YAZIO does not report ids that were not in the diary).")
         return 0

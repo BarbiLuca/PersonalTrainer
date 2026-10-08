@@ -515,6 +515,8 @@ class FakeDiaryService:
         return self.written
 
     def delete_entries(self, entry_ids):
+        if self.error:
+            raise self.error
         self.deleted.append(list(entry_ids))
 
 
@@ -566,3 +568,13 @@ def test_run_diary_delete_removes_every_given_id(tmp_path, capsys):
     assert _diary(["delete", "entry-1", "entry-2"], service, tmp_path) == 0
     assert service.deleted == [["entry-1", "entry-2"]]
     assert "Deleted 2 entries (YAZIO does not report ids that were not in the diary)." in capsys.readouterr().out
+
+
+def test_run_diary_delete_exits_2_listing_every_invalid_id(tmp_path, capsys):
+    from personal_trainer.yazio.service import InvalidEntryIdsError
+
+    service = FakeDiaryService(InvalidEntryIdsError(["'entry-1' is not a YAZIO id", "'abc' is not a YAZIO id"]))
+    assert _diary(["delete", "entry-1", "abc"], service, tmp_path) == 2
+    err = capsys.readouterr().err
+    assert service.deleted == []
+    assert "Nothing deleted" in err and "'entry-1' is not a YAZIO id" in err and "'abc' is not a YAZIO id" in err
