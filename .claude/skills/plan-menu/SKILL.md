@@ -18,6 +18,9 @@ to the YAZIO diary with the CLI: every read and write below is a `pt` command.
   goals.
 - Every food rule (fixed snacks, weekly dinners, minimum portions, whole items) comes from
   the person's memories and `plan_inputs.yaml`, read in step 2. This skill holds none.
+- A **ride day** is a day whose weekday list in the `training_schedule` of
+  `plan_inputs.yaml` holds a cycling session (e.g. `road_bike`). Any other day is a
+  **rest day** for the kcal goal, gym days included.
 
 ## 1. Pick the day
 
@@ -65,7 +68,16 @@ Read all of these before asking anything:
 - Usual foods, the 28 days up to today: `pt meals --from <today - 27 days> --to <today>
   --json`. Leave out every `kind: "quick"` entry: quick entries are estimates and carry
   no product id.
-- Goals: `pt goals --date D --json` (kcal, protein, carbs, fat).
+- Goals: `pt goals --date D --json` (kcal, protein, carbs, fat). These are the rest-day
+  goals.
+- On a ride day only, the ride-day kcal rule of the goals document (e.g. "rest-day goal +
+  half the ride's active kcal") and the person's recent rides: `pt activities --from
+  <today - 27 days> --json`. Keep the cycling activities of the planned kind (outdoor
+  `activity_type` such as `road_biking`, `cycling`, `gravel_cycling`; indoor ones such as
+  `indoor_cycling`, `virtual_ride` only for an indoor session) that have `active_kcal`,
+  `distance_km` and `duration_min`. Use `active_kcal`, never `total_kcal`: the total
+  repeats the resting energy the rest-day goal already covers. No such ride in 28 days:
+  widen to 90 days.
 
 Per-unit values of a usual food: each nutrient divided by `amount`, in the entry's `unit`
 (`g`, `ml`, or `portion` for recipes with real portions). Per-entry values are rounded to
@@ -75,11 +87,16 @@ values per 100 g wins over the diary.
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its id, unit and per-unit values; every open
 item with remaining grams and use-by; every fixed rule that applies to `D` (its weekday,
-its empty slots).
+its empty slots), and which of those hinge on a fact no file or command shows. On a ride
+day also: the ride-day rule, the number of rides kept, and two rates from their sums
+(not the mean of per-ride ratios, so short rides weigh less): active kcal per km = Σ
+`active_kcal` / Σ `distance_km`, active kcal per minute = Σ `active_kcal` / Σ
+`duration_min`. No ride in 90 days, or no ride-day rule in the goals document: no rate,
+and step 4 keeps the rest-day goal.
 
 ## 3. Ask, once
 
-One message, numbered, these four items and no others:
+One message, numbered, these four items:
 
 1. What do you feel like eating?
 2. What needs finishing: the rows of `open_items.md` already written out (food, remaining
@@ -87,19 +104,32 @@ One message, numbered, these four items and no others:
 3. New foods at home.
 4. Constraints of the day: time to cook, unusual meal times.
 
-Meals out are the person's to mention when they happen. After the answers, go straight
-to step 4. Ask a second question only when an answer leaves a real doubt that changes the
-plan (e.g. a named food that matches two diary products).
+Then, numbered on from 5 with no gap, only the conditional items that apply:
+
+- **Ride day**: is the ride confirmed, and how many km or how long is it planned? Name
+  the scheduled session (e.g. "martedì è segnato `road_bike`").
+- **Unreadable fact**: one item per fixed rule from step 2 that applies to `D` and hinges
+  on a fact no file or command shows, typically what is at home today, or a rule that
+  says to ask (e.g. a pizza night whose topping is "when there is some": "is there
+  some?"). A rule whose fact you can read gets no item.
+
+No other items. Meals out are the person's to mention when they happen. After the
+answers, go straight to step 4. Ask a second question only when an answer leaves a real
+doubt that changes the plan (e.g. a named food that matches two diary products).
 
 ## 4. Build and present the plan
 
 - **Foods**: usual foods, pantry, and the foods the person named in step 3. Only foods
   with a YAZIO id enter the plan: `food_id` from the diary, `yazio_id` from the pantry. A
   named food without an id stays out of the plan: say which one and why.
+- **Kcal goal**: the rest-day goal from `pt goals`, except on a ride day whose ride the
+  person confirmed in step 3 and that has a rate from step 2. There the goal follows the
+  goals document's ride-day rule, with the ride's active kcal estimated as planned km ×
+  kcal per km, or planned minutes × kcal per minute when the person gave a time. Ride not
+  confirmed, or no rate: the rest-day goal, and say why. Protein, carb and fat goals stay
+  those of `pt goals`. The ride-day goal is the day's kcal goal from here to step 6.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
-  On a day with a ride in `training_schedule`, say that the plan uses the YAZIO goals as
-  they are, without the ride's extra kcal.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items nearest to
   their use-by first, within the targets; the day's constraints from step 3.
 - **Chef level**: a usual dish (one already in the diary) gets only its grams. A new dish
@@ -107,8 +137,21 @@ plan (e.g. a named food that matches two diary products).
   is an item with its own grams, so the totals count it.
 
 Present one table per planned slot (food, grams; recipes in cooked grams or in portions,
-as `meals` shows them), each new dish's preparation line under its table. Then the day
-totals, defined slots plus plan, against the goals:
+as `meals` shows them), each new dish's preparation line under its table.
+
+On a ride day with a confirmed ride and a rate, show the numbers behind the kcal goal
+before the totals:
+
+| | value |
+|---|---|
+| rides used (window) | e.g. 9 (last 28 days) |
+| rate | active kcal per km, or per minute |
+| planned ride | km, or minutes |
+| estimated active kcal | rate × planned ride |
+| bonus | per the ride-day rule, e.g. half the estimated active kcal |
+| kcal goal | rest-day goal + bonus |
+
+Then the day totals, defined slots plus plan, against the goals:
 
 | | kcal | protein g | carbs g | fat g |
 |---|---|---|---|---|
@@ -140,5 +183,7 @@ only.
 
 Read the day back: `pt intake --from D --to D --json`. Show the real totals against the
 goals with the step 4 table (rows: day total, goal, difference), flagging an incomplete
-day. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
+day. On a ride day the kcal goal is the one from step 4, not the YAZIO goal `intake`
+prints. Correcting the plan after the ride with its real active kcal is not part of this
+skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
 entries (see the "YAZIO" section of `CLAUDE.md`).
