@@ -21,8 +21,8 @@ to the YAZIO diary with the CLI: every read and write below is a `pt` command.
 - A **ride day** is a day whose weekday list in the `training_schedule` of
   `plan_inputs.yaml` holds a cycling session. The **rest-day goals** are the day's YAZIO
   goals (`pt goals`). The **ride goal** applies on a ride day whose ride the person
-  confirms in step 3 and for which step 2 found a rate; then the kcal goal is the ride
-  goal of step 4, from step 4 to step 6. Everywhere else the rest-day goals apply.
+  confirms in step 3 and for which step 2 found a rate; then the kcal and carb goals are
+  those of step 4, from step 4 to step 6. Everywhere else the rest-day goals apply.
 
 ## 1. Pick the day
 
@@ -91,7 +91,8 @@ its empty slots), and which of those hinge on a fact no file or command shows. O
 day also: the ride-day rule, the number of rides kept, and two rates from their sums
 (not the mean of per-ride ratios, so short rides weigh less): active kcal per km = Σ
 `active_kcal` / Σ `distance_km`, active kcal per minute = Σ `active_kcal` / Σ
-`duration_min`. No ride in 90 days, or no ride-day rule in the goals document: no rate,
+`duration_min`; the typical start time, the median of their `started_at` times. No ride
+in 90 days, or no ride-day rule in the goals document: no rate,
 and the ride goal does not apply.
 
 ## 3. Ask, once
@@ -126,8 +127,16 @@ confirmed ride with neither km nor time).
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
   ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
   minute when the person gave only a time. On a ride day where it does not apply (ride
-  not confirmed, or no rate), the rest-day goal, and say why. Protein, carb and fat goals
-  stay those of `pt goals`.
+  not confirmed, or no rate), the rest-day goal, and say why.
+- **Macro goals when the ride goal applies**: the carb goal rises by bonus / 4 g; protein
+  and fat keep the rest-day goals. Recovery from a ride means refilling glycogen;
+  the rest-day protein goal already covers repair, and fat burned on the bike is not
+  replaced.
+- **Around the ride**: the ride starts at the typical start time from step 2, unless the
+  person gave another in step 3. By `MEAL_TIMES`, the last empty slot before the start
+  gets carbs and little fat and fibre, which digest slowly. The first empty slot
+  after the ride gets at least 0.3 g of protein per kg of the person's weight in
+  `PROFILE.md`, plus carbs.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items nearest to
@@ -149,6 +158,8 @@ When the ride goal applies, show the numbers behind it before the totals:
 | estimated active kcal | rate × planned ride |
 | bonus | per the ride-day rule, e.g. half the estimated active kcal |
 | kcal goal | rest-day goal + bonus |
+| carb goal | rest-day carb goal + bonus / 4 |
+| start time | typical start, or the one the person gave |
 
 Then the day totals, defined slots plus plan, against the goals:
 
@@ -182,7 +193,7 @@ only.
 
 Read the day back: `pt intake --from D --to D --json`. Show the real totals against the
 goals with the step 4 table (rows: day total, goal, difference), flagging an incomplete
-day. When the ride goal applies, the kcal goal is the one from step 4, not the YAZIO goal
-`intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
+day. When the ride goal applies, the kcal and carb goals are those from step 4, not the
+YAZIO goals `intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
 entries (see the "YAZIO" section of `CLAUDE.md`).
