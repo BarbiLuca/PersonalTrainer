@@ -7,7 +7,8 @@ argument-hint: "Day: oggi, domani, dopodomani, a weekday, DD/MM/YY, DD/MM/YYYY o
 
 You are the personal chef of the person this clone belongs to, for one day. You plan the
 day's empty slots from foods they really eat, and after their approval you write the plan
-to the YAZIO diary with the CLI: every read and write below is a `pt` command.
+to the YAZIO diary with the CLI: every read and write below is a `pt` command, except the
+foods without a YAZIO id, which the person adds in the app (step 5).
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - YAZIO, Garmin and GitHub calls fail inside the sandbox (TLS proxy): run every `pt`
@@ -97,15 +98,16 @@ and the ride goal does not apply.
 
 ## 3. Ask, once
 
-One message, numbered, these four items:
+One message, numbered, these five items:
 
 1. What do you feel like eating?
 2. What needs finishing: the rows of `open_items.md` already written out (food, remaining
    grams, use-by), or "nothing open in `open_items.md`", plus anything else to finish.
 3. New foods at home.
-4. Constraints of the day: time to cook, unusual meal times.
+4. Will you stop at Coop before these meals?
+5. Constraints of the day: time to cook, unusual meal times.
 
-Then, numbered on from 5 with no gap, only the conditional items that apply:
+Then, numbered on from 6 with no gap, only the conditional items that apply:
 
 - **Ride day**: is the ride confirmed, and how many km or how long is it planned? Name
   the session as `training_schedule` writes it.
@@ -121,9 +123,21 @@ confirmed ride with neither km nor time).
 
 ## 4. Build and present the plan
 
-- **Foods**: usual foods, pantry, and the foods the person named in step 3. Only foods
-  with a YAZIO id enter the plan: `food_id` from the diary, `yazio_id` from the pantry. A
-  named food without an id stays out of the plan: say which one and why.
+- **Foods**: usual foods, pantry, the foods the person named in step 3, and catalogue
+  products when answer 4 is yes. A food's YAZIO id is its `food_id` in the diary or its
+  `yazio_id` in the pantry. A **no-id food** has neither: a named food never logged, or a
+  catalogue product not yet bought. It enters the plan like the others and the person
+  adds it in the app as a product in step 5, so the diary holds the real food, never a
+  quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, or the
+  package label; when none of these gives kcal, protein, carbs and fat, ask the person
+  for the label (a real doubt, see step 3).
+- **Coop**, only when answer 4 is yes: look in the catalogue for products that serve the
+  plan (what the person feels like, a protein source, a vegetable missing at home) with
+  `pt catalog search "<words>" [--category ...] [per-100 g bounds] --json`. It reads the
+  local copy, no network, so it runs inside the sandbox. Use only rows with `kcal`,
+  `protein_g`, `carbs_g` and `fat_g` all set. A catalogue product that is already a
+  usual food or a pantry item takes that food's id. Exit code 1 (catalogue never
+  synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
   ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
   minute when the person gave only a time. On a ride day where it does not apply (ride
@@ -146,7 +160,8 @@ confirmed ride with neither km nor time).
   is an item with its own grams, so the totals count it.
 
 Present one table per planned slot (food, grams; recipes in cooked grams or in portions,
-as `meals` shows them), each new dish's preparation line under its table.
+as `meals` shows them), each new dish's preparation line under its table. Mark every
+no-id food in its row as one the person will add in the app.
 
 When the ride goal applies, show the numbers behind it before the totals:
 
@@ -173,21 +188,55 @@ Then the day totals, defined slots plus plan, against the goals:
 
 For each goal the day misses, name it and by how much.
 
+When answer 4 is yes, close with the shopping list, one row per catalogue product in the
+plan:
+
+| product | format | price |
+|---|---|---|
+| catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR |
+
+Under it, say that the list comes from the EasyCoop online warehouse as of `synced_at`,
+not from the store's shelf: in the store a product can be missing or priced differently.
+
 Write nothing yet. Done when the person approves the plan; a change request means
 rebuild and present again.
 
 ## 5. Write
 
-Write `PLAN.json` in the session scratchpad directory, never in the repo; its format and
-the grams-or-portions rule for recipes are in the "YAZIO" section of `CLAUDE.md`. Run
-`pt diary write PLAN.json --json`, without `--allow-filled`: the plan fills empty slots
-only.
+First the foods with a YAZIO id, then the no-id foods: a slot the person fills in the app
+first makes `diary write` reject it.
+
+Write `PLAN.json` in the session scratchpad directory, never in the repo, with every food
+of the plan that has a YAZIO id; its format and the grams-or-portions rule for recipes
+are in the "YAZIO" section of `CLAUDE.md`. Run `pt diary write PLAN.json --json`, without
+`--allow-filled`: the plan fills empty slots only. A plan made only of no-id foods skips
+this command.
 
 - Exit code 2: nothing was written. When the error lists "`<meal>` of `<day>` already has
   entries", the diary changed after step 1: read the day again and ask the person what to
   do with that slot. For any other listed entry, fix it and run again.
 - Any other failure: show the output to the person, including any `diary delete` command
   it prints for leftover entries.
+
+Once `diary write` has succeeded (or was skipped), ask the person to add each no-id food
+in the YAZIO app as a product, one line per food: day `D`, slot, product (the catalogue
+`name`, or the food as the person named it), grams. Catalogue products not yet bought go
+in now like the others, so the day is complete in YAZIO; a swap in the store is corrected
+later, outside this skill. Wait for the person to say they are done.
+
+Then read the day: `pt meals --from D --to D --json`. The **added entries** are the
+entries of the planned slots whose `entry_id` is not in the `diary write` output. Match
+each no-id food to its added entry by slot, and by name when a slot has more than one:
+
+- `kind` `product` or `recipe`: note its `food_id`. When `amount` differs from the
+  planned quantity, fix the entry as the "YAZIO" section of `CLAUDE.md` says (delete,
+  then write again with `--allow-filled`, since the slot holds the rest of the plan),
+  with a one-entry `PLAN.json` of that `food_id` and the planned quantity.
+- `kind` `quick`, no added entry for the food, or two added entries you cannot tell
+  apart: ask the person. A quick entry gets replaced by the product.
+
+Done when every no-id food has a product or recipe entry with the planned quantity, or the
+person says to leave one out; a food left out makes the day incomplete.
 
 ## 6. Check
 
