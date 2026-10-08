@@ -141,8 +141,9 @@ pt() {
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
-# Write a day's plan of products, all entries or none; print each entry id
-# plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80}]}
+# Write a day's plan of products and recipes, all entries or none; print each entry id
+# plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},
+#             {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}
 .venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
 .venv/bin/python -m personal_trainer.cli diary delete ENTRY_ID [ENTRY_ID ...]
 
@@ -164,16 +165,25 @@ Date ranges default to the last seven days. `--json` prints machine-readable out
 product or recipe id, `null` for quick entries) and `kind` (`product`, `recipe` or
 `quick`: what `food_id` points to, since a recipe can be shown in grams like a product).
 
-`diary write` checks every entry before writing any (meal slot, date not in the past,
-grams above 0, product id known to YAZIO, slot still empty unless `--allow-filled`) and
-exits with code 2 listing every problem. If a write fails halfway it deletes the entries
-already written; if that fails too, it prints the `diary delete` command to run by hand.
-Recipes are not supported yet.
+Each `diary write` entry has `product` or `recipe` (a YAZIO id) and `grams` or
+`portions`:
 
-Some functions have no CLI command and are used by Claude Code from Python: writing
-foods and recipe portions into the YAZIO diary (`YazioClient.add_product`,
-`add_recipe_portion`), reading and changing the YAZIO daily goals (`get_goals`,
-`update_goals`), and editing Hevy routines (`HevyClient.update_routine`).
+- a product takes `grams`;
+- a recipe logged with the cooked-weight method (see "Limits") takes cooked `grams`, the
+  same grams `meals` shows: the command turns them into portions (120 g of a recipe at
+  10 g per portion become 12 portions);
+- a recipe with real portions (e.g. "4 servings") takes `portions`; given in `grams` it
+  is rejected. Any recipe can also be given in `portions`.
+
+The command checks every entry before writing any (meal slot, date not in the past,
+grams or portions above 0, product or recipe id known to YAZIO, slot still empty unless
+`--allow-filled`) and exits with code 2 listing every problem. If a write fails halfway it
+deletes the entries already written; if that fails too, it prints the `diary delete`
+command to run by hand.
+
+Some functions have no CLI command and are used by Claude Code from Python: reading and
+changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`), and editing Hevy
+routines (`HevyClient.update_routine`).
 
 ### Several people
 
@@ -200,12 +210,13 @@ clone, commit, and `git pull` in the others.
 - **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
   once, but appear in the app's meal lists only after logging out of YAZIO and back in.
   Closing the app or switching day is not enough.
-- **`meals` assumes a way of logging your own recipes.** The "cooked-weight method":
-  ingredients weighed raw, the cooked dish weighed, and the recipe's portion count set to
-  the cooked grams, so 1 portion = 1 g eaten; dishes over 999 g cooked (YAZIO's portion
-  cap) get a tenth, so 1 portion = 10 g. `meals` infers which one applies from the
-  cooked/raw ratio. Recipes logged with normal portions (e.g. "4 slices") are shown in
-  portions, not grams, which is correct but less useful.
+- **`meals` and `diary write` assume a way of logging your own recipes.** The
+  "cooked-weight method": ingredients weighed raw, the cooked dish weighed, and the
+  recipe's portion count set to the cooked grams, so 1 portion = 1 g eaten; dishes over
+  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. Both commands infer
+  which one applies from the cooked/raw ratio. Recipes logged with normal portions (e.g.
+  "4 slices") are shown in portions, not grams, which is correct but less useful, and
+  `diary write` takes them only in portions.
 - **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a
   fast, and left out of averages. Missing days are absent, not zero.
 - **EasyCoop is regional.** The default store `c_901` is the "Emilia 1 Dark Store"

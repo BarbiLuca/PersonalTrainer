@@ -9,6 +9,8 @@ from typing import Any, Literal
 # Kind of diary entry. ``product`` and ``recipe`` are also the keys under which the meal
 # plan file of ``pt diary write`` (#12, #13) takes a food id, so callers use ``kind`` as is.
 MealEntryKind = Literal["product", "recipe", "quick"]
+# Food a meal plan entry points to; quick entries cannot be planned.
+PlanFoodKind = Literal["product", "recipe"]
 
 
 @dataclass(frozen=True)
@@ -135,20 +137,36 @@ def _round_or_none(value: float | None) -> int | None:
 
 
 @dataclass(frozen=True)
-class PlanEntry:
-    """One product of a meal plan, validated and ready to be written to the diary."""
+class WrittenEntry:
+    """One diary entry created from a meal plan; ``entry_id`` is what deletes it.
+
+    ``grams`` is ``None`` for a recipe given in portions, ``portions`` is ``None`` for a product.
+    """
 
     meal: str
-    product_id: str
     name: str
-    grams: float
+    grams: float | None
+    portions: float | None
+    entry_id: str
 
 
 @dataclass(frozen=True)
-class WrittenEntry:
-    """One diary entry created from a meal plan; ``entry_id`` is what deletes it."""
+class PlanEntry:
+    """One product or recipe of a meal plan, validated and ready to be written to the diary."""
 
     meal: str
+    kind: PlanFoodKind
+    food_id: str
     name: str
-    grams: float
-    entry_id: str
+    # What YAZIO takes: grams for a product, portions for a recipe.
+    amount: float
+    # As the plan gave them; ``None`` for a recipe given in portions.
+    grams: float | None
+
+    def written(self, entry_id: str) -> WrittenEntry:
+        """The diary entry this plan entry became.
+
+        @param entry_id: Id of the created diary entry.
+        @return: Entry with grams and, for a recipe, the portions written.
+        """
+        return WrittenEntry(self.meal, self.name, self.grams, self.amount if self.kind == "recipe" else None, entry_id)

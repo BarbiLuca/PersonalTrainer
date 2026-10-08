@@ -116,7 +116,8 @@ EXAMPLES = {
     "log": 'pt log --date 2026-09-22 --meal dinner --name "Cena fuori (stima)" --kcal 900 --protein 50',
     "write": "pt diary write plan.json\n"
     '  with plan.json: {"date": "2026-10-08", "entries": [\n'
-    '    {"meal": "lunch", "product": "<YAZIO product id>", "grams": 80}]}',
+    '    {"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},\n'
+    '    {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}',
     "delete": "pt diary delete 5f0c2a9e-1b7d-4c3e-9a51-0d2e7f6b8c41",
     "add": "pt measure add waist=90 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
@@ -175,16 +176,17 @@ def build_parser() -> argparse.ArgumentParser:
     write = _add_command(
         diary_sub,
         "write",
-        "Write a day's plan of food-database products, all entries or none. Every entry is checked "
-        "first (meal slot, date not in the past, grams above 0, product id known to YAZIO, slot still "
-        "empty); if a write fails halfway, the entries already written are deleted.",
+        "Write a day's plan of food-database products and recipes, all entries or none. Every entry is "
+        "checked first (meal slot, date not in the past, grams or portions above 0, product or recipe id "
+        "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted.",
     )
     write.add_argument(
         "plan",
         type=read_plan_file,
         metavar="PLAN",
         help=f"JSON file with 'date' (YYYY-MM-DD) and 'entries': each with 'meal' ({', '.join(MEAL_TIMES)}), "
-        "'product' (YAZIO product id, as in the diary) and 'grams'.",
+        "'product' or 'recipe' (YAZIO id, as in the diary), and 'grams' or 'portions'. Products take grams; "
+        "recipes logged with the cooked-weight method take cooked grams; recipes with real portions take portions.",
     )
     write.add_argument("--allow-filled", action="store_true", help="Also add to meal slots that already have entries that day.")
     write.add_argument("--json", action="store_true", help="Print JSON instead of a table.")

@@ -381,12 +381,23 @@ def test_meal_entries_keeps_portions_when_an_ingredient_is_not_weighed():
 OATS = "0a6e5d1c-0000-4000-8000-000000000001"
 SKYR = "0a6e5d1c-0000-4000-8000-000000000002"
 PLAN_PRODUCTS = {OATS: {"name": "Fiocchi d'avena"}, SKYR: {"name": "Skyr"}}
+# Recipes under the cooked-weight method: the portion count is the cooked weight in grams
+# (porridge, 380 g cooked from 200 g raw) or a tenth of it (cake, 1210 g cooked from
+# 1350 g raw); the hummus keeps real portions (4 servings from 400 g).
+PORRIDGE = "58d4693d-2fb6-4f89-b9e2-24a682e0935f"
+POTATO_CAKE = "37f83ad9-8246-4881-8aa5-d9c65a448a8d"
+HUMMUS = "6ce8e174-e3f4-4321-91cf-5ba4410ba3bc"
+PLAN_RECIPES = {
+    PORRIDGE: {"name": "Porridge", "portion_count": 380, "servings": [{"amount": 80.0, "base_unit": "g"}, {"amount": 120.0, "base_unit": "ml"}]},
+    POTATO_CAKE: {"name": "Torta di patate e banane", "portion_count": 121, "servings": [{"amount": 900.0, "base_unit": "g"}, {"amount": 450.0, "base_unit": "g"}]},
+    HUMMUS: {"name": "Humus di ceci", "portion_count": 4, "servings": [{"amount": 400.0, "base_unit": "g"}]},
+}
 EMPTY_DIARY: dict[str, list[dict[str, object]]] = {"products": [], "recipe_portions": [], "simple_products": []}
 TODAY = date(2026, 10, 7)
 
 
 class PlanClient:
-    """Fake client that records diary writes; the ``fail_on``-th ``add_product`` call raises."""
+    """Fake client that records diary writes; the ``fail_on``-th write (product or recipe) raises."""
 
     def __init__(self, diary=None, fail_on=None, fail_delete=False):
         self.diary, self.fail_on, self.fail_delete = diary or EMPTY_DIARY, fail_on, fail_delete
@@ -402,13 +413,26 @@ class PlanClient:
             raise YazioNotFoundError(f"/products/{product_id} not found")
         return PLAN_PRODUCTS[product_id]
 
+    def get_recipe(self, recipe_id):
+        from personal_trainer.yazio.client import YazioNotFoundError
+
+        if recipe_id not in PLAN_RECIPES:
+            raise YazioNotFoundError(f"/recipes/{recipe_id} not found")
+        return PLAN_RECIPES[recipe_id]
+
     def add_product(self, moment, daytime, product_id, amount):
+        return self._add((moment, daytime, product_id, amount))
+
+    def add_recipe_portion(self, moment, daytime, recipe_id, portion_count):
+        return self._add((moment, daytime, recipe_id, portion_count, "portions"))
+
+    def _add(self, call):
         from personal_trainer.yazio.client import YazioWriteError
 
         self.add_calls += 1
         if self.add_calls == self.fail_on:
             raise YazioWriteError("HTTP 500", f"entry-{self.add_calls}")
-        self.added.append((moment, daytime, product_id, amount))
+        self.added.append(call)
         return f"entry-{self.add_calls}"
 
     def delete_consumed_items(self, entry_ids):
@@ -437,9 +461,34 @@ def test_write_plan_logs_one_product_per_entry_at_the_slot_time():
         (datetime(2026, 10, 8, 16, 30), "snack", SKYR, 150),
     ]
     assert written == [
-        WrittenEntry("breakfast", "Fiocchi d'avena", 60, "entry-1"),
-        WrittenEntry("snack", "Skyr", 150, "entry-2"),
+        WrittenEntry("breakfast", "Fiocchi d'avena", 60, None, "entry-1"),
+        WrittenEntry("snack", "Skyr", 150, None, "entry-2"),
     ]
+
+
+def test_write_plan_turns_cooked_grams_into_portions_of_a_one_gram_recipe():
+    from datetime import datetime
+
+    from personal_trainer.yazio.models import WrittenEntry
+
+    client = PlanClient()
+    written = YazioService(client).write_plan(plan({"meal": "breakfast", "recipe": PORRIDGE, "grams": 250}), TODAY)
+    assert client.added == [(datetime(2026, 10, 8, 8, 0), "breakfast", PORRIDGE, 250, "portions")]
+    assert written == [WrittenEntry("breakfast", "Porridge", 250, 250, "entry-1")]
+
+
+def test_write_plan_turns_cooked_grams_into_tenths_of_a_ten_gram_recipe():
+    client = PlanClient()
+    written = YazioService(client).write_plan(plan({"meal": "snack", "recipe": POTATO_CAKE, "grams": 120}), TODAY)
+    assert [call[2:] for call in client.added] == [(POTATO_CAKE, 12, "portions")]
+    assert [(w.name, w.grams, w.portions) for w in written] == [("Torta di patate e banane", 120, 12)]
+
+
+def test_write_plan_writes_a_recipe_given_in_portions_as_is():
+    client = PlanClient()
+    written = YazioService(client).write_plan(plan({"meal": "lunch", "recipe": HUMMUS, "portions": 1.5}), TODAY)
+    assert [call[2:] for call in client.added] == [(HUMMUS, 1.5, "portions")]
+    assert [(w.name, w.grams, w.portions) for w in written] == [("Humus di ceci", None, 1.5)]
 
 
 @pytest.mark.parametrize(
@@ -450,11 +499,17 @@ def test_write_plan_logs_one_product_per_entry_at_the_slot_time():
         (plan({"meal": "lunch", "product": OATS, "grams": 60}, day="08/10/2026"), "not an ISO date"),
         (plan({"meal": "lunch", "product": OATS, "grams": 0}), "grams must be a number above 0"),
         (plan({"meal": "lunch", "product": OATS, "grams": "60"}), "grams must be a number above 0"),
-        (plan({"meal": "lunch", "product": OATS}), "grams must be a number above 0"),
-        (plan({"meal": "lunch", "grams": 60}), "needs a product id"),
+        (plan({"meal": "lunch", "product": OATS}), "needs grams or portions"),
+        (plan({"meal": "lunch", "grams": 60}), "needs product or recipe"),
         (plan({"meal": "lunch", "product": "pasta", "grams": 60}), "'pasta' is not a YAZIO id"),
         (plan({"meal": "lunch", "product": "0a6e5d1c-0000-4000-8000-0000000000ff", "grams": 60}), "not found in YAZIO"),
-        (plan({"meal": "lunch", "recipe": OATS, "grams": 60}), "recipes are not supported yet"),
+        (plan({"meal": "lunch", "recipe": HUMMUS, "grams": 100}), "recipe 'Humus di ceci' is not logged in cooked grams"),
+        (plan({"meal": "lunch", "recipe": "0a6e5d1c-0000-4000-8000-0000000000ff", "grams": 100}), "recipe 0a6e5d1c-0000-4000-8000-0000000000ff not found in YAZIO"),
+        (plan({"meal": "lunch", "recipe": "torta", "grams": 100}), "'torta' is not a YAZIO id"),
+        (plan({"meal": "lunch", "product": OATS, "recipe": PORRIDGE, "grams": 60}), "give product or recipe, not both"),
+        (plan({"meal": "lunch", "recipe": PORRIDGE, "grams": 250, "portions": 250}), "give grams or portions, not both"),
+        (plan({"meal": "lunch", "recipe": HUMMUS, "portions": 0}), "portions must be a number above 0"),
+        (plan({"meal": "lunch", "product": OATS, "portions": 2}), "a product takes grams, not portions"),
         (plan(), "no entries"),
         ({"entries": [{"meal": "lunch", "product": OATS, "grams": 60}]}, "not an ISO date"),
     ],
@@ -544,6 +599,22 @@ def test_write_plan_reports_the_leftover_ids_when_the_rollback_fails_too():
         YazioService(client).write_plan(SEVEN_ENTRIES, TODAY)
     assert raised.value.leftover_ids == ["entry-1", "entry-2", "entry-3"]
     assert "HTTP 503" in str(raised.value)
+
+
+def test_write_plan_deletes_products_and_recipes_written_before_a_failed_write():
+    from personal_trainer.yazio.service import PlanWriteError
+
+    client = PlanClient(fail_on=4)
+    mixed = plan(
+        {"meal": "breakfast", "recipe": PORRIDGE, "grams": 250},
+        {"meal": "lunch", "product": OATS, "grams": 80},
+        {"meal": "lunch", "recipe": HUMMUS, "portions": 1},
+        {"meal": "snack", "recipe": POTATO_CAKE, "grams": 120},
+    )
+    with pytest.raises(PlanWriteError) as raised:
+        YazioService(client).write_plan(mixed, TODAY)
+    assert client.deleted == [["entry-1", "entry-2", "entry-3", "entry-4"]]
+    assert raised.value.leftover_ids == [] and "entry 4 (Torta di patate e banane)" in str(raised.value)
 
 
 def test_write_plan_failing_on_the_first_entry_deletes_only_that_entry():

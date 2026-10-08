@@ -5,10 +5,14 @@ from __future__ import annotations
 import math
 import uuid
 from datetime import date, datetime, time, timedelta
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Literal, Mapping, Sequence, TypeVar
 
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
-from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry, PlanEntry, WrittenEntry
+from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry, PlanEntry, PlanFoodKind, WrittenEntry
+
+PlanKey = TypeVar("PlanKey", bound=str)
+# How a plan entry gives its quantity.
+PlanUnit = Literal["grams", "portions"]
 
 
 MEAL_TIMES = {
@@ -103,7 +107,7 @@ class YazioService:
             for item in diary.get("recipe_portions", []):
                 recipe = _cached(recipes, item["recipe_id"], self._client.get_recipe)
                 eaten = item["portion_count"]
-                grams = grams_per_portion(_raw_weight(recipe), recipe.get("portion_count") or 0)
+                grams = recipe_grams_per_portion(recipe)
                 amount, unit = (eaten, "portion") if grams is None else (round(eaten * grams, 1), "g")
                 entries.append(
                     MealEntry.from_nutrients(
@@ -171,13 +175,16 @@ class YazioService:
         return self._client.add_simple_product(_meal_time(day, meal), meal, name, nutrients)
 
     def write_plan(self, plan: Mapping[str, Any], today: date, allow_filled: bool = False) -> list[WrittenEntry]:
-        """Write a day's meal plan of products to the diary, all entries or none.
+        """Write a day's meal plan of products and recipes to the diary, all entries or none.
 
         Every entry is checked before the first write, so a typo in one id cannot
         leave the day half written.
 
         @param plan: Parsed plan file: ``date`` (ISO) and ``entries``, each with ``meal``
-            (a ``MEAL_TIMES`` key), ``product`` (YAZIO id) and ``grams``.
+            (a ``MEAL_TIMES`` key), one of ``product`` or ``recipe`` (YAZIO id) and one of
+            ``grams`` or ``portions``. Products take grams. Recipes logged with the
+            cooked-weight method take cooked grams, turned into portions the way ``meal_entries``
+            turns portions into grams; recipes with real portions take portions.
         @param today: Reference day; plans for earlier days are rejected.
         @param allow_filled: Also add to slots that already have entries on that day;
             without it they are rejected, so running the same plan twice does not log it twice.
@@ -185,20 +192,26 @@ class YazioService:
         @throws InvalidPlanError: One or more checks failed; nothing was written.
         @throws PlanWriteError: A write failed; the entries already written were deleted,
             or are listed in ``leftover_ids`` when the deletion failed too.
-        @throws YazioError: Reading the diary or a product failed during validation; nothing was written.
+        @throws YazioError: Reading the diary, a product or a recipe failed during validation; nothing was written.
         """
         day, entries = self._validate_plan(plan, today, allow_filled)
         written: list[WrittenEntry] = []
         for number, entry in enumerate(entries, start=1):
             try:
-                entry_id = self._client.add_product(_meal_time(day, entry.meal), entry.meal, entry.product_id, entry.grams)
+                entry_id = self._add(day, entry)
             except YazioWriteError as exc:
                 # The failed entry may have been saved anyway (a timeout after the save): delete it
                 # too, which is harmless if it was not.
                 ids = [w.entry_id for w in written] + [exc.entry_id]
                 raise self._roll_back(ids, f"writing entry {number} ({entry.name}) failed: {exc}") from exc
-            written.append(WrittenEntry(entry.meal, entry.name, entry.grams, entry_id))
+            written.append(entry.written(entry_id))
         return written
+
+    def _add(self, day: date, entry: PlanEntry) -> str:
+        moment = _meal_time(day, entry.meal)
+        if entry.kind == "recipe":
+            return self._client.add_recipe_portion(moment, entry.meal, entry.food_id, entry.amount)
+        return self._client.add_product(moment, entry.meal, entry.food_id, entry.amount)
 
     def delete_entries(self, entry_ids: Sequence[str]) -> None:
         """Remove diary entries by id, e.g. to fix a written plan (delete, then write again).
@@ -231,11 +244,11 @@ class YazioService:
         if not isinstance(raw_entries, list) or not raw_entries:
             problems.append("the plan has no entries")
             raw_entries = []
-        names: dict[str, str | None] = {}
+        foods: dict[tuple[str, str], dict[str, Any] | None] = {}
         entries: list[PlanEntry] = []
         for number, raw in enumerate(raw_entries, start=1):
             entry_problems: list[str] = []
-            entry = self._validate_entry(raw, day, filled, names, entry_problems)
+            entry = self._validate_entry(raw, day, filled, foods, entry_problems)
             problems.extend(f"entry {number}: {p}" for p in entry_problems)
             if entry is not None:
                 entries.append(entry)
@@ -248,11 +261,16 @@ class YazioService:
         return frozenset(item["daytime"] for kind in ("products", "recipe_portions", "simple_products") for item in diary.get(kind, []))
 
     def _validate_entry(
-        self, raw: Any, day: date | None, filled: frozenset[str], names: dict[str, str | None], problems: list[str]
+        self,
+        raw: Any,
+        day: date | None,
+        filled: frozenset[str],
+        foods: dict[tuple[str, str], dict[str, Any] | None],
+        problems: list[str],
     ) -> PlanEntry | None:
-        """Check one plan entry; product names are looked up once per id and kept in ``names``."""
+        """Check one plan entry; products and recipes are looked up once per id and kept in ``foods``."""
         if not isinstance(raw, dict):
-            problems.append("must be an object with meal, product and grams")
+            problems.append("must be an object with meal, product or recipe, and grams or portions")
             return None
         meal = raw.get("meal")
         if not isinstance(meal, str) or meal not in MEAL_TIMES:
@@ -260,39 +278,40 @@ class YazioService:
             meal = None
         elif meal in filled:
             problems.append(f"{meal} of {day} already has entries; pass --allow-filled to add to it")
-        grams = raw.get("grams")
-        # bool is an int subclass, and json.loads accepts NaN and Infinity: reject them too.
-        if isinstance(grams, bool) or not isinstance(grams, (int, float)) or not math.isfinite(grams) or grams <= 0:
-            problems.append(f"grams must be a number above 0, got {grams!r}")
-            grams = None
-        product_id = raw.get("product")
-        name = None
-        if "recipe" in raw:
-            problems.append("recipes are not supported yet; use a product")
-        else:
-            name = self._product_name(product_id, names, problems)
-        if problems or meal is None or grams is None or name is None or not isinstance(product_id, str):
+        unit: PlanUnit | None = _one_of(raw, "grams", "portions", problems)
+        quantity = _positive_number(raw.get(unit), unit, problems) if unit is not None else None
+        kind: PlanFoodKind | None = _one_of(raw, "product", "recipe", problems)
+        food_id = raw.get(kind) if kind is not None else None
+        food = self._food(kind, food_id, foods, problems) if kind is not None else None
+        if problems or meal is None or unit is None or quantity is None or kind is None or food is None or not isinstance(food_id, str):
             return None
-        return PlanEntry(meal, product_id, name, grams)
+        amount = _amount(kind, food, unit, quantity, problems)
+        if amount is None:
+            return None
+        return PlanEntry(meal, kind, food_id, food["name"], amount, quantity if unit == "grams" else None)
 
-    def _product_name(self, product_id: Any, names: dict[str, str | None], problems: list[str]) -> str | None:
-        if not isinstance(product_id, str) or not product_id:
-            problems.append("needs a product id")
+    def _food(
+        self, kind: PlanFoodKind, food_id: Any, foods: dict[tuple[str, str], dict[str, Any] | None], problems: list[str]
+    ) -> dict[str, Any] | None:
+        if not isinstance(food_id, str) or not food_id:
+            problems.append(f"needs a {kind} id")
             return None
         try:
-            uuid.UUID(product_id)
+            uuid.UUID(food_id)
         except ValueError:
             # YAZIO answers a malformed id with HTTP 405, not 404: catch it before the call.
-            problems.append(f"{product_id!r} is not a YAZIO id")
+            problems.append(f"{food_id!r} is not a YAZIO id")
             return None
-        if product_id not in names:
+        key = (kind, food_id)
+        if key not in foods:
+            fetch = self._client.get_product if kind == "product" else self._client.get_recipe
             try:
-                names[product_id] = self._client.get_product(product_id)["name"]
+                foods[key] = fetch(food_id)
             except YazioNotFoundError:
-                names[product_id] = None
-        if names[product_id] is None:
-            problems.append(f"product {product_id} not found in YAZIO")
-        return names[product_id]
+                foods[key] = None
+        if foods[key] is None:
+            problems.append(f"{kind} {food_id} not found in YAZIO")
+        return foods[key]
 
 
 class PlanWriteError(YazioError):
@@ -327,6 +346,49 @@ def _unknown_meal(meal: object) -> str:
     return f"unknown meal {meal!r}; expected one of {', '.join(MEAL_TIMES)}"
 
 
+def _one_of(raw: Mapping[str, Any], first: PlanKey, second: PlanKey, problems: list[str]) -> PlanKey | None:
+    """The one of two alternative plan keys the entry has; both or neither is a problem."""
+    present = [key for key in (first, second) if key in raw]
+    if len(present) == 2:
+        problems.append(f"give {first} or {second}, not both")
+        return None
+    if not present:
+        problems.append(f"needs {first} or {second}")
+        return None
+    return present[0]
+
+
+def _positive_number(value: Any, key: str, problems: list[str]) -> float | None:
+    # bool is an int subclass, and json.loads accepts NaN and Infinity: reject them too.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+        problems.append(f"{key} must be a number above 0, got {value!r}")
+        return None
+    return value
+
+
+def _amount(kind: PlanFoodKind, food: dict[str, Any], unit: PlanUnit, quantity: float, problems: list[str]) -> float | None:
+    """What YAZIO takes for an entry: grams for a product, portions for a recipe.
+
+    Cooked grams of a recipe become portions through ``recipe_grams_per_portion``, the
+    conversion ``meal_entries`` runs the other way.
+    """
+    if kind == "product":
+        if unit == "portions":
+            problems.append("a product takes grams, not portions")
+            return None
+        return quantity
+    if unit == "portions":
+        return quantity
+    per_portion = recipe_grams_per_portion(food)
+    if per_portion is None:
+        problems.append(
+            f"recipe {food['name']!r} is not logged in cooked grams (real portions, or an ingredient "
+            "not weighed in g or ml): give portions instead of grams"
+        )
+        return None
+    return quantity / per_portion
+
+
 def _plan_day(value: Any, today: date, problems: list[str]) -> date | None:
     try:
         day = date.fromisoformat(value)
@@ -343,6 +405,18 @@ def _cached(cache: dict[str, dict[str, Any]], key: str, fetch: Callable[[str], d
     if key not in cache:
         cache[key] = fetch(key)
     return cache[key]
+
+
+def recipe_grams_per_portion(recipe: dict[str, Any]) -> int | None:
+    """Cooked grams one portion of a YAZIO recipe stands for; ``None`` when it keeps portions.
+
+    The one conversion ``meal_entries`` (portions to grams) and ``write_plan`` (grams to
+    portions) share, so a planned 120 g shows up as 120 g.
+
+    @param recipe: Raw recipe as returned by ``YazioClient.get_recipe``.
+    @return: 1 or 10, or ``None`` for real portions or ingredients not weighed.
+    """
+    return grams_per_portion(_raw_weight(recipe), recipe.get("portion_count") or 0)
 
 
 def grams_per_portion(raw_g: float, portion_count: float) -> int | None:
