@@ -175,16 +175,18 @@ row per opened package with food, starting grams, opening date and use-by date.
 Packages they count ("4 lattine", "2 confezioni da 400 g") that run out go in `stock`,
 in the same `plan_inputs.yaml`; the fields are described in `plan_inputs.example.yaml`.
 
-1. When the person names a food at home with a count, add it to `stock` with today as
-   `counted`; ask for the package grams and, for perishables, the printed date when the
-   diary or YAZIO product does not give them.
+1. When the person names a food at home with a count, add it to `stock`. `counted` is
+   the first day whose diary the count leaves out: tomorrow when today's diary already
+   holds that food (the count was taken after eating it), today otherwise. Ask for the
+   package grams and, for perishables, the printed date when the diary or YAZIO product
+   does not give them.
 2. Before planning any meal, compute each item's remaining grams: `packages` ×
-   `package_g` minus what the YAZIO diary (`meals`) shows of its `yazio_id` since
-   `counted`. Plan only items with grams left; items with a `use_by` are constraints of
+   `package_g` minus what the YAZIO diary (`meals`) shows of its `yazio_id` from
+   `counted` on, that day included. Plan only items with grams left; items with a `use_by` are constraints of
    the plan, nearest date first.
 3. A stock perishable whose package a plan opens also gets an `open_items.md` row. Both
    lists subtract the same diary grams, so nothing is counted twice.
-4. When the person buys more, recount: `packages` = what is at home now, `counted` =
-   today. Remove an item at 0 g, or when the person says it is finished or thrown away.
+4. When the person buys more, recount: `packages` = what is at home now, `counted` as in
+   rule 1. Remove an item at 0 g, or when the person says it is finished or thrown away.
 
 Answers in Italian. Code, comments and docs in English.

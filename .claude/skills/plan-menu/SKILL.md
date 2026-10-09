@@ -71,7 +71,7 @@ Read all of these before asking anything:
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
 - `plan_inputs.yaml`: `pantry`, `stock`, `diet_rules`, `training_schedule`. The remaining
   grams of each `stock` item come from the diary as the "Limited stock" section of
-  `CLAUDE.md` prescribes: `pt meals` from that item's `counted` date.
+  `CLAUDE.md` prescribes: `pt meals` from that item's `counted` date, included.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
   opened in full.
@@ -326,7 +326,8 @@ Then apply the answers:
   `plan_inputs.example.yaml`: `name` as the person calls it, `yazio` and `yazio_id` from
   the diary (for a no-id food, the `food_id` read in step 5).
 - **Stock** ("Limited stock" in `CLAUDE.md`): a food the person counts in packages at
-  home enters `stock`, entry as in `plan_inputs.example.yaml`, `counted` = today. An item
+  home enters `stock`, entry as in `plan_inputs.example.yaml`, `counted` as rule 1 there
+  says (the written plan's own entries for that food count as already in the diary). An item
   whose remaining grams reach 0 with the written plan, or that the person says is
   finished, leaves `stock`.
 - **Memories**: a **stable preference** stated during the session becomes a memory of the

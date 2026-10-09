@@ -38,8 +38,9 @@ pantry: []
 # name, yazio, yazio_id, note: as in pantry.
 # packages: packages at home on the `counted` date (an opened one as a fraction).
 # package_g: grams per package, drained for cans.
-# counted: date of the count (YYYY-MM-DD). Remaining grams = packages x package_g minus
-#   the grams the YAZIO diary shows of yazio_id since that date.
+# counted: first day whose diary the count leaves out (YYYY-MM-DD): the day after the
+#   count when that day's diary already holds the food. Remaining grams = packages x
+#   package_g minus the grams the YAZIO diary shows of yazio_id from that day on.
 # use_by: optional, earliest printed date (YYYY-MM-DD), for perishables.
 # e.g.
 #   - name: Tonno Rio Mare Super Naturale
@@ -47,7 +48,7 @@ pantry: []
 #     yazio_id: 628bba3e-7dfe-4004-87b0-5450729325ac
 #     packages: 4
 #     package_g: 56
-#     counted: 2026-10-09
+#     counted: 2026-10-10
 stock: []
 
 # Supplements currently taken: name, dose and when, on one line.
