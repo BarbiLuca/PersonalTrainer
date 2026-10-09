@@ -40,16 +40,22 @@ gets weekdays wrong.
 | `YYYY-MM-DD` | as written |
 | empty | today; tomorrow when all four of today's slots have at least one entry |
 
-- Argument not in the table, or an impossible date (`31/02/26`): stop, say what you could
-  not read, and ask which day.
+- Argument not in the table but an evident typo of one word form of it (`domandi`,
+  `vendredì`, `dopodomni`): read it as that form only when it has a single reading, and
+  state the reading in the confirmation below. A typo with more than one reading (`dom`:
+  `domani` or `domenica`) is not evident.
+- Any other argument not in the table, or an impossible date (`31/02/26`): stop, say what
+  you could not read, and ask which day. Dates are never corrected: a mistyped digit
+  still reads as another valid date.
 - `D` before today: stop with an explicit error. This skill plans meals still to eat; it
   does not log meals already eaten.
 
 Read the day: `pt meals --from D --to D --json`, grouped by `meal`. A day absent from the
 response has four empty slots.
 
-Then confirm, in one message: `D` with its weekday, the defined slots with their kcal,
-the empty slots the plan will fill. When `D` is today, compare the current time
+Then confirm, in one message: `D` with its weekday (after a typo, opening with the reading:
+"Ho letto 'domandi' come 'domani': venerdì 9 ottobre 2026"), the defined slots with their
+kcal, the empty slots the plan will fill. When `D` is today, compare the current time
 (`date +%H:%M`) with the slot times in `MEAL_TIMES` (`personal_trainer/yazio/service.py`)
 and ask, for each empty slot whose time has passed, whether it was already eaten. An
 eaten slot leaves the plan, and the day total is **incomplete** until the person logs it:
