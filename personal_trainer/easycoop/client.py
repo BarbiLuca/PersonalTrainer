@@ -34,6 +34,7 @@ query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
       name
       stock_status
       special_price
+      special_from_date
       special_to_date
       price_range { minimum_price { regular_price { value } final_price { value } } }
       custom_attributesV2 {
@@ -43,6 +44,24 @@ query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
           ... on AttributeSelectedOptions { selected_options { label } }
         }
       }
+    }
+  }
+}
+"""
+
+# Prices and promo dates only, for the price-only sync. Asking for no
+# custom_attributesV2 keeps pages light and avoids the shop's attribute errors.
+# Prices and promo dates are the same fields CATEGORY_PRODUCTS_QUERY reads.
+CATEGORY_PRICES_QUERY = """
+query CategoryPrices($uid: String!, $pageSize: Int!, $currentPage: Int!) {
+  products(filter: {category_uid: {eq: $uid}}, pageSize: $pageSize, currentPage: $currentPage) {
+    total_count
+    items {
+      sku
+      special_price
+      special_from_date
+      special_to_date
+      price_range { minimum_price { regular_price { value } final_price { value } } }
     }
   }
 }
@@ -95,17 +114,30 @@ class EasyCoopClient:
             ``custom_attributesV2``, or a body without ``products``.
         @throws requests.RequestException: Network failure.
         """
-        if not 1 <= page_size <= EasyCoopSettings.MAX_PAGE_SIZE:
-            raise ValueError(f"page_size must be between 1 and {EasyCoopSettings.MAX_PAGE_SIZE}, got {page_size}")
-        variables = {"uid": category_uid, "pageSize": page_size, "currentPage": page}
         context = f"category {category_uid} page {page}"
-        data, errors = self._query(CATEGORY_PRODUCTS_QUERY, variables, context)
+        data, errors = self._query(CATEGORY_PRODUCTS_QUERY, _page_variables(category_uid, page, page_size), context)
         if errors and not _is_page_with_failed_attributes(errors, data):
             raise EasyCoopApiError(f"EasyCoop GraphQL error on {context}: {_describe_errors(errors)}")
-        products = data.get("products")
-        if not isinstance(products, dict):
-            raise EasyCoopApiError(f"EasyCoop returned no products for {context}")
-        return products
+        return _products(data, context)
+
+    def get_category_prices(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]:
+        """One page of the products of a category with only their sku, prices and promo dates.
+
+        No attributes are requested, so any GraphQL error is unexpected and raised.
+
+        @param category_uid: Category ``uid`` (base64 of the numeric id, e.g. ``MTkyMDI=``).
+        @param page: 1-based page number.
+        @param page_size: Items per page, 1-500.
+        @return: Raw ``products`` object: ``{"total_count", "items": [...]}``.
+        @throws ValueError: If ``page_size`` is outside 1-500 (above 500 the API silently returns nothing).
+        @throws EasyCoopApiError: On an HTTP error, any GraphQL error, or a body without ``products``.
+        @throws requests.RequestException: Network failure.
+        """
+        context = f"prices of category {category_uid} page {page}"
+        data, errors = self._query(CATEGORY_PRICES_QUERY, _page_variables(category_uid, page, page_size), context)
+        if errors:
+            raise EasyCoopApiError(f"EasyCoop GraphQL error on {context}: {_describe_errors(errors)}")
+        return _products(data, context)
 
     def _query(
         self, query: str, variables: dict[str, Any], context: str
@@ -132,6 +164,20 @@ class EasyCoopClient:
         except ValueError as exc:
             raise EasyCoopApiError(f"EasyCoop returned a non-JSON body on {context}: {response.text[:200]}") from exc
         return body.get("data") or {}, body.get("errors") or []
+
+
+def _page_variables(category_uid: str, page: int, page_size: int) -> dict[str, Any]:
+    """GraphQL variables of one category page; fails fast on a page size the API would silently empty."""
+    if not 1 <= page_size <= EasyCoopSettings.MAX_PAGE_SIZE:
+        raise ValueError(f"page_size must be between 1 and {EasyCoopSettings.MAX_PAGE_SIZE}, got {page_size}")
+    return {"uid": category_uid, "pageSize": page_size, "currentPage": page}
+
+
+def _products(data: dict[str, Any], context: str) -> dict[str, Any]:
+    products = data.get("products")
+    if not isinstance(products, dict):
+        raise EasyCoopApiError(f"EasyCoop returned no products for {context}")
+    return products
 
 
 def _is_page_with_failed_attributes(errors: list[dict[str, Any]], data: dict[str, Any]) -> bool:

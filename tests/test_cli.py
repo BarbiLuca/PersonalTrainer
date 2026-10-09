@@ -243,6 +243,11 @@ def test_parser_reads_catalog_sync():
     assert (args.command, args.catalog_command) == ("catalog", "sync")
 
 
+def test_parser_reads_catalog_sync_prices_only_and_defaults_to_the_full_sync():
+    assert build_parser().parse_args(["catalog", "sync", "--prices-only"]).prices_only is True
+    assert build_parser().parse_args(["catalog", "sync"]).prices_only is False
+
+
 def test_parser_reads_catalog_reparse():
     args = build_parser().parse_args(["catalog", "reparse"])
     assert (args.command, args.catalog_command) == ("catalog", "reparse")
@@ -267,6 +272,19 @@ class FakeCatalogueService:
             synced_at=datetime(2026, 9, 26, 10, 30, tzinfo=timezone.utc),
             nutrition=NutritionCoverage(with_label=5800, parse_failures=120),
             attributes_missing=85,
+        )
+
+    def sync_prices(self, on_category=None):
+        from datetime import datetime, timezone
+
+        from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES
+        from personal_trainer.easycoop.service import PriceSyncReport
+
+        if self.error:
+            raise self.error
+        on_category(CATALOGUE_CATEGORIES[6], 3423)
+        return PriceSyncReport(
+            updated=7900, not_listed=50, not_stored=12, synced_at=datetime(2026, 10, 9, 10, 15, tzinfo=timezone.utc)
         )
 
     def reparse_nutrition(self):
@@ -305,6 +323,37 @@ def test_run_catalog_sync_reports_an_incomplete_sync_and_keeps_the_old_copy(caps
     assert "previous copy is unchanged" in err
 
 
+def test_run_catalog_sync_prices_only_prints_progress_and_report(capsys):
+    from personal_trainer.cli import run_catalog
+
+    assert run_catalog(build_parser().parse_args(["catalog", "sync", "--prices-only"]), FakeCatalogueService()) == 0
+    captured = capsys.readouterr()
+    assert "Dispensa: 3423 products" in captured.err
+    assert "Prices refreshed: 7900 products updated" in captured.out
+    assert "50 no longer listed by the shop (old prices kept)" in captured.out
+    assert "12 new on the shop (added by the next full sync)" in captured.out
+    assert "at 2026-10-09 10:15." in captured.out
+
+
+def test_run_catalog_sync_prices_only_reports_an_incomplete_sync_and_keeps_the_old_prices(capsys):
+    from personal_trainer.cli import run_catalog
+    from personal_trainer.easycoop.service import CatalogueIncompleteError
+
+    service = FakeCatalogueService(CatalogueIncompleteError("Dispensa: read 3422 of 3423 products declared by the API"))
+    assert run_catalog(build_parser().parse_args(["catalog", "sync", "--prices-only"]), service) == 5
+    err = capsys.readouterr().err
+    assert "Price sync aborted, the previous prices are unchanged. Dispensa: read 3422 of 3423" in err
+
+
+def test_run_catalog_sync_prices_only_asks_for_a_full_sync_first(capsys):
+    from personal_trainer.cli import run_catalog
+    from personal_trainer.easycoop.service import CatalogueNotSyncedError
+
+    service = FakeCatalogueService(CatalogueNotSyncedError("The local catalogue is empty: run 'catalog sync' first."))
+    assert run_catalog(build_parser().parse_args(["catalog", "sync", "--prices-only"]), service) == 1
+    assert "run 'catalog sync' first" in capsys.readouterr().err
+
+
 def test_parser_reads_catalog_search_filters_and_sort():
     args = build_parser().parse_args([
         "catalog", "search", "yogurt greco", "--category", "Latte, Latticini, Uova",
@@ -335,8 +384,14 @@ class FakeSearchService:
             protein_per_euro=11.6, stock_status="IN_STOCK",
         )
         synced_at = datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc) if self.synced else None
+        prices_synced_at = datetime(2026, 10, 9, 10, 15, tzinfo=timezone.utc) if self.synced else None
         excluded = 12 if query.minimums or query.maximums else None
-        return SearchResult(rows=[row] if self.synced else [], excluded_without_nutrition=excluded, synced_at=synced_at)
+        return SearchResult(
+            rows=[row] if self.synced else [],
+            excluded_without_nutrition=excluded,
+            synced_at=synced_at,
+            prices_synced_at=prices_synced_at,
+        )
 
 
 def _search(argv, service):
@@ -362,7 +417,7 @@ def test_run_catalog_search_prints_the_sync_date_the_table_and_the_excluded_coun
     assert _search(["--min-protein", "10"], FakeSearchService()) == 0
 
     out = capsys.readouterr().out
-    assert "Catalogue of the last full sync, 2026-09-25 21:00." in out
+    assert "Catalogue of the last full sync, 2026-09-25 21:00; prices as of 2026-10-09 10:15." in out
     assert "Zymil Yogurt Alla Greca Zero Grassi 150 G" in out
     assert "2026-10-07" in out
     assert "1 products found; 12 excluded because a filtered nutrient value is missing." in out
@@ -383,6 +438,7 @@ def test_run_catalog_search_prints_json_with_the_sync_date_and_the_excluded_coun
 
     data = json.loads(capsys.readouterr().out)
     assert data["synced_at"] == "2026-09-25T21:00:00+00:00"
+    assert data["prices_synced_at"] == "2026-10-09T10:15:00+00:00"
     assert data["excluded_without_nutrition"] == 12
     assert data["products"][0]["sku"] == "7207113"
     assert data["products"][0]["promo_to"] == "2026-10-07"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
@@ -88,33 +88,29 @@ class CatalogueProduct:
         product's attributes (see ``EasyCoopClient.get_category_products``); an
         empty ``items`` list means the product simply has none.
 
-        @param item: Raw product with ``price_range`` and ``custom_attributesV2``.
+        @param item: Raw product with ``price_range``, the top-level promo fields and ``custom_attributesV2``.
         @return: Parsed product.
         @throws KeyError: If the item has no ``sku`` or an attribute has no ``code``.
         @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
         """
         raw_attributes = item.get("custom_attributesV2")
         attributes = _attributes(raw_attributes)
-        prices = (item.get("price_range") or {}).get("minimum_price") or {}
-        regular = _price(prices.get("regular_price"))
-        special = item.get("special_price")
-        unit_size = _positive_float(attributes.get("misura_prezzo_chiaro"))
         nutrition_raw = attributes.get("valori_nutrizionali")
-        return cls(
+        # Prices and promo dates are left empty here and set by with_prices, so
+        # the full and the price-only sync read them the same way.
+        without_prices = cls(
             sku=str(item["sku"]),
             name=str(item.get("name") or ""),
             stock_status=str(item.get("stock_status") or ""),
-            regular_price=regular,
-            final_price=_price(prices.get("final_price")),
-            special_price=special,
-            special_from=_day(attributes.get("special_from_date")),
-            # The top-level date is the store-local last day (23:59:59); the
-            # attribute of the same name holds the next midnight instead.
-            special_to=_day(item.get("special_to_date")),
+            regular_price=None,
+            final_price=None,
+            special_price=None,
+            special_from=None,
+            special_to=None,
             unit=attributes.get("tipo_misura"),
-            unit_size=unit_size,
-            price_per_unit=_per_unit(regular, unit_size),
-            special_price_per_unit=_per_unit(special, unit_size),
+            unit_size=_positive_float(attributes.get("misura_prezzo_chiaro")),
+            price_per_unit=None,
+            special_price_per_unit=None,
             variable_weight=_flag(attributes.get("peso_variabile")),
             ean=attributes.get("ean"),
             manufacturer=attributes.get("manufacturer"),
@@ -127,6 +123,62 @@ class CatalogueProduct:
             nutrition_raw=nutrition_raw,
             nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
             attributes_missing=raw_attributes is None,
+        )
+        return without_prices.with_prices(ProductPrices.from_api(item))
+
+    def with_prices(self, prices: "ProductPrices") -> "CatalogueProduct":
+        """This product with the prices and promo dates of a price-only sync.
+
+        The per-unit prices are recomputed from the stored package size, which
+        the price-only sync does not download; everything else is kept.
+
+        @param prices: Fresh prices of this product.
+        @return: The updated product.
+        """
+        return replace(
+            self,
+            regular_price=prices.regular_price,
+            final_price=prices.final_price,
+            special_price=prices.special_price,
+            special_from=prices.special_from,
+            special_to=prices.special_to,
+            price_per_unit=_per_unit(prices.regular_price, self.unit_size),
+            special_price_per_unit=_per_unit(prices.special_price, self.unit_size),
+        )
+
+
+@dataclass(frozen=True)
+class ProductPrices:
+    """Prices and promo dates of one product, as read by the price-only sync (EUR)."""
+
+    sku: str
+    regular_price: float | None
+    final_price: float | None
+    special_price: float | None
+    special_from: date | None
+    special_to: date | None
+
+    @classmethod
+    def from_api(cls, item: dict[str, Any]) -> "ProductPrices":
+        """Map one item of ``EasyCoopClient.get_category_prices``.
+
+        @param item: Raw product with ``sku``, ``price_range`` and the top-level promo fields.
+        @return: Parsed prices.
+        @throws KeyError: If the item has no ``sku``.
+        @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
+        """
+        prices = (item.get("price_range") or {}).get("minimum_price") or {}
+        return cls(
+            sku=str(item["sku"]),
+            regular_price=_price(prices.get("regular_price")),
+            final_price=_price(prices.get("final_price")),
+            special_price=item.get("special_price"),
+            # Both top-level dates are store-local: midnight of the first day, 23:59:59 of the last.
+            # The special_to_date attribute holds the next midnight instead, so the attributes
+            # are not used for promo dates; the top-level fields are also set for products
+            # whose attributes the shop fails on.
+            special_from=_day(item.get("special_from_date")),
+            special_to=_day(item.get("special_to_date")),
         )
 
 

@@ -1,4 +1,4 @@
-"""Full sync of the EasyCoop catalogue into the local SQLite copy, offline re-parsing of its nutrition labels, and search."""
+"""Full and price-only syncs of the EasyCoop catalogue into the local SQLite copy, offline re-parsing of its nutrition labels, and search."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from datetime import date, datetime
 from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
 
 from personal_trainer.easycoop.client import EasyCoopError
-from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category, CatalogueProduct
+from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category, CatalogueProduct, ProductPrices
 from personal_trainer.easycoop.nutrition import NUTRITION_FIELDS, NutritionFacts, parse_nutrition
 from personal_trainer.easycoop.repository import CatalogueRepository
 
@@ -18,6 +18,8 @@ from personal_trainer.easycoop.repository import CatalogueRepository
 API_RESULT_CAP = 10_000
 
 OnCategory = Callable[[Category, int], None]
+# One page of a category: (category uid, 1-based page, page size) -> raw ``products`` object.
+FetchPage = Callable[[str, int, int], dict[str, Any]]
 
 SORT_BY_PRICE = "price"
 SORT_BY_PROTEIN = "protein"
@@ -31,11 +33,26 @@ class CatalogueIncompleteError(EasyCoopError):
     """A category returned fewer products than it declared, or an empty page before its last one."""
 
 
+class CatalogueNotSyncedError(RuntimeError):
+    """The local catalogue has never been fully synced, so there are no products to refresh."""
+
+
 class CategoryProductsSource(Protocol):
     """The part of ``EasyCoopClient`` the service needs; lets tests script the pages."""
 
     def get_category_products(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]:
         """One page of a category's products; see ``EasyCoopClient.get_category_products``.
+
+        @param category_uid: Category ``uid``.
+        @param page: 1-based page number.
+        @param page_size: Items per page.
+        @return: Raw ``products`` object with ``total_count`` and ``items``.
+        @throws EasyCoopApiError: If the API answers with an error.
+        """
+        ...
+
+    def get_category_prices(self, category_uid: str, page: int, page_size: int) -> dict[str, Any]:
+        """One page of a category's prices and promo dates; see ``EasyCoopClient.get_category_prices``.
 
         @param category_uid: Category ``uid``.
         @param page: 1-based page number.
@@ -84,6 +101,23 @@ class SyncReport:
     synced_at: datetime
     nutrition: NutritionCoverage
     attributes_missing: int
+
+
+@dataclass(frozen=True)
+class PriceSyncReport:
+    """Outcome of a price-only sync.
+
+    ``updated`` counts the stored products whose prices were rewritten.
+    ``not_listed`` counts stored products the shop no longer lists in the
+    in-scope categories: their prices are left as they were. ``not_stored``
+    counts products the shop lists that the local copy lacks: they arrive with
+    the next full sync.
+    """
+
+    updated: int
+    not_listed: int
+    not_stored: int
+    synced_at: datetime
 
 
 @dataclass(frozen=True)
@@ -152,12 +186,14 @@ class SearchResult:
     category and stock filters but were dropped because a nutrient with a
     bound is unknown while none of the known ones broke its bound; ``None``
     when the query has no nutrient bound. ``synced_at`` is the last full sync,
-    ``None`` if the catalogue was never synced.
+    ``None`` if the catalogue was never synced. ``prices_synced_at`` dates the
+    prices: the newer of the last full and the last price-only sync.
     """
 
     rows: list[SearchRow]
     excluded_without_nutrition: int | None
     synced_at: datetime | None
+    prices_synced_at: datetime | None
 
 
 class CatalogueService:
@@ -168,19 +204,22 @@ class CatalogueService:
         client: CategoryProductsSource,
         repository: CatalogueRepository,
         page_size: int,
+        prices_page_size: int,
         categories: Sequence[Category] = CATALOGUE_CATEGORIES,
         clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
     ) -> None:
         """
         @param client: EasyCoop client (or a scripted stand-in).
         @param repository: Where the catalogue is stored.
-        @param page_size: Products per request, 1-500 (validated by the settings and the client).
+        @param page_size: Products per request of the full sync, 1-500 (validated by the settings and the client).
+        @param prices_page_size: Products per request of the price-only sync, 1-500.
         @param categories: Categories to crawl; defaults to the in-scope catalogue.
         @param clock: Returns the sync timestamp; injected so tests are deterministic.
         """
         self._client = client
         self._repository = repository
         self._page_size = page_size
+        self._prices_page_size = prices_page_size
         self._categories = categories
         self._clock = clock
 
@@ -206,7 +245,7 @@ class CatalogueService:
         products: dict[str, CatalogueProduct] = {}
         listings = 0
         for category in self._categories:
-            items = self._crawl_category(category)
+            items = self._crawl_category(category, self._client.get_category_products, self._page_size)
             for item in items:
                 sku = str(item["sku"])
                 product = products.get(sku) or CatalogueProduct.from_api(item)
@@ -223,6 +262,44 @@ class CatalogueService:
             synced_at=synced_at,
             nutrition=NutritionCoverage.of(p.nutrition for p in products.values()),
             attributes_missing=sum(p.attributes_missing for p in products.values()),
+        )
+
+    def sync_prices(self, on_category: OnCategory | None = None) -> PriceSyncReport:
+        """Refresh prices and promo dates of the stored products, without their attributes or nutrition.
+
+        Every category goes through the same completeness check as the full
+        sync, and the database is written only after all of them passed, in one
+        transaction: a failure leaves every price as it was.
+
+        @param on_category: Called after each complete category with its product count (progress output).
+        @return: Counts and timestamp of the refresh.
+        @throws CatalogueNotSyncedError: If no full sync ever ran; no request is made then.
+        @throws CatalogueIncompleteError: If a category is incomplete (see ``_crawl_category``).
+        @throws EasyCoopApiError: If the API answers with any error.
+        @throws requests.RequestException: Network failure.
+        @throws sqlite3.Error: If the database cannot be read or written.
+        @throws KeyError: If a product in the response has no ``sku`` (malformed API data).
+        """
+        if self._repository.last_full_sync() is None:
+            raise CatalogueNotSyncedError("The local catalogue is empty: run 'catalog sync' first.")
+        stored = {product.sku: product for product in self._repository.list_products()}
+
+        prices: dict[str, ProductPrices] = {}
+        for category in self._categories:
+            items = self._crawl_category(category, self._client.get_category_prices, self._prices_page_size)
+            for item in items:
+                prices.setdefault(str(item["sku"]), ProductPrices.from_api(item))
+            if on_category is not None:
+                on_category(category, len(items))
+
+        updated = [stored[sku].with_prices(fresh) for sku, fresh in prices.items() if sku in stored]
+        synced_at = self._clock()
+        self._repository.update_prices(updated, synced_at)
+        return PriceSyncReport(
+            updated=len(updated),
+            not_listed=len(stored.keys() - prices.keys()),
+            not_stored=len(prices.keys() - stored.keys()),
+            synced_at=synced_at,
         )
 
     def reparse_nutrition(self) -> NutritionCoverage:
@@ -266,25 +343,32 @@ class CatalogueService:
             elif verdict:
                 rows.append(_search_row(product, today))
         rows.sort(key=_SORT_KEYS[query.sort])
+        full_sync = self._repository.last_full_sync()
+        prices_sync = self._repository.last_prices_sync()
         return SearchResult(
             rows=rows,
             excluded_without_nutrition=without_nutrition if has_bounds else None,
-            synced_at=self._repository.last_full_sync(),
+            synced_at=full_sync,
+            # A full sync downloads prices too, so the newer of the two dates them.
+            prices_synced_at=max((d for d in (full_sync, prices_sync) if d is not None), default=None),
         )
 
-    def _crawl_category(self, category: Category) -> list[dict[str, Any]]:
+    def _crawl_category(self, category: Category, fetch: FetchPage, page_size: int) -> list[dict[str, Any]]:
         """Read all pages of one category and check them against its declared ``total_count``.
 
         The check counts distinct skus, not rows: without a stable sort, pages
         can shift and return one product twice and another never, which a row
         count would not notice.
 
+        @param category: The category to read.
+        @param fetch: Client method returning one page (full products or prices only).
+        @param page_size: Products per request.
         @return: The category's items, one per sku (first occurrence kept), so a
             product repeated across pages is not listed in the category twice.
         @throws CatalogueIncompleteError: On zero or over-cap totals, an empty page
             before the last expected one, or fewer distinct products than declared.
         """
-        first = self._client.get_category_products(category.uid, page=1, page_size=self._page_size)
+        first = fetch(category.uid, 1, page_size)
         total = int(first.get("total_count") or 0)
         if total <= 0:
             raise CatalogueIncompleteError(f"{category.name}: the API declares no products (category moved or renamed?)")
@@ -293,10 +377,10 @@ class CatalogueService:
                 f"{category.name}: {total} products exceed the API cap of {API_RESULT_CAP} results per query"
             )
 
-        expected_pages = math.ceil(total / self._page_size)
+        expected_pages = math.ceil(total / page_size)
         items: list[dict[str, Any]] = []
         for page in range(1, expected_pages + 1):
-            body = first if page == 1 else self._client.get_category_products(category.uid, page, self._page_size)
+            body = first if page == 1 else fetch(category.uid, page, page_size)
             page_items = body.get("items") or []
             if not page_items:
                 raise CatalogueIncompleteError(f"{category.name}: page {page} of {expected_pages} is empty")

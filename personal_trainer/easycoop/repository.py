@@ -66,8 +66,8 @@ _SCHEMA = (
     """,
     """
     CREATE TABLE IF NOT EXISTS catalogue_syncs (
-        kind      TEXT PRIMARY KEY,  -- 'full'
-        synced_at TEXT NOT NULL      -- ISO timestamp with UTC offset of the last successful sync
+        kind      TEXT PRIMARY KEY,  -- 'full' (whole catalogue) or 'prices' (`catalog sync --prices-only`)
+        synced_at TEXT NOT NULL      -- ISO timestamp with UTC offset of the last successful sync of that kind
     )
     """,
 )
@@ -79,9 +79,15 @@ _PRODUCT_COLUMNS = (
 )
 # Every stored column: the product fields, then the parsed nutrition per 100 g.
 _COLUMNS = (*_PRODUCT_COLUMNS, *NUTRITION_FIELDS)
+# What the price-only sync rewrites; everything else stays as the last full sync left it.
+_PRICE_COLUMNS = (
+    "regular_price", "final_price", "special_price", "special_from", "special_to", "price_per_unit",
+    "special_price_per_unit",
+)
 _DATE_COLUMNS = {"special_from", "special_to"}
 _FLAG_COLUMNS = {"variable_weight", "organic", "vegan", "gluten_free", "attributes_missing"}
 FULL_SYNC = "full"
+PRICES_SYNC = "prices"
 OUT_OF_STOCK = "OUT_OF_STOCK"
 
 
@@ -123,10 +129,25 @@ class CatalogueRepository:
                     "INSERT INTO catalogue_product_categories (sku, category_uid, category_name) VALUES (?, ?, ?)",
                     [(product.sku, c.uid, c.name) for c in product.categories],
                 )
-            conn.execute(
-                "INSERT OR REPLACE INTO catalogue_syncs (kind, synced_at) VALUES (?, ?)",
-                (FULL_SYNC, synced_at.isoformat(timespec="seconds")),
+            _record_sync(conn, FULL_SYNC, synced_at)
+
+    def update_prices(self, products: Sequence[CatalogueProduct], synced_at: datetime) -> None:
+        """Overwrite the price and promo columns of the given products and record the price-only sync time.
+
+        One transaction: if any write fails nothing is changed. Every other column,
+        the categories and the full-sync time are left as they are.
+
+        @param products: Products carrying the new prices; skus not stored are ignored.
+        @param synced_at: When the price-only sync finished.
+        @throws sqlite3.Error: If the database cannot be written; nothing is changed then.
+        """
+        assignments = ", ".join(f"{c} = ?" for c in _PRICE_COLUMNS)
+        with closing(self._connect()) as conn, conn:
+            conn.executemany(
+                f"UPDATE catalogue_products SET {assignments} WHERE sku = ?",
+                [[*(_to_column(c, getattr(p, c)) for c in _PRICE_COLUMNS), p.sku] for p in products],
             )
+            _record_sync(conn, PRICES_SYNC, synced_at)
 
     def list_products(self) -> list[CatalogueProduct]:
         """Every stored product with its categories, ordered by sku.
@@ -215,9 +236,27 @@ class CatalogueRepository:
         @return: The timestamp, or ``None`` if the catalogue was never synced.
         @throws sqlite3.Error: If the database cannot be read.
         """
+        return self._last_sync(FULL_SYNC)
+
+    def last_prices_sync(self) -> datetime | None:
+        """When the last successful price-only sync finished; a full sync does not change it.
+
+        @return: The timestamp, or ``None`` if prices were never refreshed on their own.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        return self._last_sync(PRICES_SYNC)
+
+    def _last_sync(self, kind: str) -> datetime | None:
         with closing(self._connect()) as conn:
-            row = conn.execute("SELECT synced_at FROM catalogue_syncs WHERE kind = ?", (FULL_SYNC,)).fetchone()
+            row = conn.execute("SELECT synced_at FROM catalogue_syncs WHERE kind = ?", (kind,)).fetchone()
         return None if row is None else datetime.fromisoformat(row[0])
+
+
+def _record_sync(conn: sqlite3.Connection, kind: str, synced_at: datetime) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO catalogue_syncs (kind, synced_at) VALUES (?, ?)",
+        (kind, synced_at.isoformat(timespec="seconds")),
+    )
 
 
 def _escape_like(word: str) -> str:

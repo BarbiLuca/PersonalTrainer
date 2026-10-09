@@ -19,6 +19,7 @@ def api_item(sku="7488927", attributes=None, **overrides):
         "name": "Semi Di Canapa Decorticati Biologici 150 G",
         "stock_status": "IN_STOCK",
         "special_price": 2.61,
+        "special_from_date": "2026-09-24 00:00:00",
         "special_to_date": "2026-10-07 23:59:59",
         "price_range": {"minimum_price": {"regular_price": {"value": 3.48}, "final_price": {"value": 2.61}}},
         "custom_attributesV2": {
@@ -77,6 +78,7 @@ def test_from_api_without_promo_or_package_size_leaves_those_fields_empty():
         sku="7560341",
         attributes=[option("tipo_misura", "PZ"), value("misura_prezzo_chiaro", "0.000")],
         special_price=None,
+        special_from_date=None,
         special_to_date=None,
         price_range={"minimum_price": {"regular_price": {"value": 4.99}, "final_price": {"value": 4.99}}},
         stock_status="OUT_OF_STOCK",
@@ -109,8 +111,8 @@ def test_from_api_keeps_name_and_prices_of_a_product_whose_attributes_failed():
     product = CatalogueProduct.from_api(api_item(custom_attributesV2=None))
 
     assert product.attributes_missing is True
-    assert (product.name, product.regular_price, product.special_to) == (
-        "Semi Di Canapa Decorticati Biologici 150 G", 3.48, date(2026, 10, 7)
+    assert (product.name, product.regular_price, product.special_from, product.special_to) == (
+        "Semi Di Canapa Decorticati Biologici 150 G", 3.48, date(2026, 9, 24), date(2026, 10, 7)
     )
     assert (product.nutrition_raw, product.nutrition, product.unit) == (None, None, None)
 

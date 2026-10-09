@@ -60,7 +60,7 @@ def test_easycoop_from_env_uses_defaults():
 
     settings = EasyCoopSettings.from_env({})
     assert settings == EasyCoopSettings(
-        base_url="https://www.easycoop.com", store="c_901", page_size=100, request_delay_s=1.0
+        base_url="https://www.easycoop.com", store="c_901", page_size=100, prices_page_size=500, request_delay_s=1.0
     )
 
 
@@ -72,12 +72,13 @@ def test_easycoop_from_env_reads_overrides_and_strips_trailing_slash():
             "EASYCOOP_BASE_URL": "https://example.test/ ",
             "EASYCOOP_STORE": "c_902",
             "EASYCOOP_PAGE_SIZE": "500",
+            "EASYCOOP_PRICES_PAGE_SIZE": "250",
             "EASYCOOP_REQUEST_DELAY_S": "0.5",
         }
     )
-    assert (settings.base_url, settings.store, settings.page_size, settings.request_delay_s) == (
-        "https://example.test", "c_902", 500, 0.5
-    )
+    assert (
+        settings.base_url, settings.store, settings.page_size, settings.prices_page_size, settings.request_delay_s
+    ) == ("https://example.test", "c_902", 500, 250, 0.5)
 
 
 @pytest.mark.parametrize("page_size", ["0", "501", "-1", "abc", "1.5"])
@@ -86,6 +87,14 @@ def test_easycoop_from_env_rejects_page_size_outside_1_to_500(page_size):
 
     with pytest.raises(ConfigError, match="EASYCOOP_PAGE_SIZE"):
         EasyCoopSettings.from_env({"EASYCOOP_PAGE_SIZE": page_size})
+
+
+@pytest.mark.parametrize("page_size", ["0", "501", "abc"])
+def test_easycoop_from_env_rejects_prices_page_size_outside_1_to_500(page_size):
+    from personal_trainer.config import EasyCoopSettings
+
+    with pytest.raises(ConfigError, match="EASYCOOP_PRICES_PAGE_SIZE"):
+        EasyCoopSettings.from_env({"EASYCOOP_PRICES_PAGE_SIZE": page_size})
 
 
 @pytest.mark.parametrize("delay", ["-1", "abc"])

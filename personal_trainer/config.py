@@ -145,11 +145,16 @@ class EasyCoopSettings:
     base_url: str
     store: str
     page_size: int
+    prices_page_size: int
     request_delay_s: float
 
     DEFAULT_BASE_URL = "https://www.easycoop.com"
     DEFAULT_STORE = "c_901"
     DEFAULT_PAGE_SIZE = 100
+    # The price-only crawl asks for no attributes, so pages are light (about 3 s
+    # for 500 products, measured 2026-10-09) and the shop's attribute errors
+    # cannot occur: the largest page keeps it to about 25 requests.
+    DEFAULT_PRICES_PAGE_SIZE = 500
     # Above 500 the API silently answers total_count 0 with no items, which
     # would look like an empty catalogue instead of an error.
     MAX_PAGE_SIZE = 500
@@ -161,19 +166,13 @@ class EasyCoopSettings:
 
         @param env: Mapping of environment variables (usually ``os.environ``).
         @return: Validated settings.
-        @throws ConfigError: If ``EASYCOOP_PAGE_SIZE`` is not an integer in 1-500
-            or ``EASYCOOP_REQUEST_DELAY_S`` is not a non-negative number.
+        @throws ConfigError: If ``EASYCOOP_PAGE_SIZE`` or ``EASYCOOP_PRICES_PAGE_SIZE`` is not
+            an integer in 1-500, or ``EASYCOOP_REQUEST_DELAY_S`` is not a non-negative number.
         """
         base_url = (env.get("EASYCOOP_BASE_URL") or "").strip().rstrip("/") or cls.DEFAULT_BASE_URL
         store = (env.get("EASYCOOP_STORE") or "").strip() or cls.DEFAULT_STORE
-
-        raw_page_size = (env.get("EASYCOOP_PAGE_SIZE") or "").strip() or str(cls.DEFAULT_PAGE_SIZE)
-        try:
-            page_size = int(raw_page_size)
-        except ValueError as exc:
-            raise ConfigError(f"EASYCOOP_PAGE_SIZE must be an integer, got {raw_page_size!r}") from exc
-        if not 1 <= page_size <= cls.MAX_PAGE_SIZE:
-            raise ConfigError(f"EASYCOOP_PAGE_SIZE must be between 1 and {cls.MAX_PAGE_SIZE}, got {page_size}")
+        page_size = cls._page_size(env, "EASYCOOP_PAGE_SIZE", cls.DEFAULT_PAGE_SIZE)
+        prices_page_size = cls._page_size(env, "EASYCOOP_PRICES_PAGE_SIZE", cls.DEFAULT_PRICES_PAGE_SIZE)
 
         raw_delay = (env.get("EASYCOOP_REQUEST_DELAY_S") or "").strip() or str(cls.DEFAULT_REQUEST_DELAY_S)
         try:
@@ -183,7 +182,24 @@ class EasyCoopSettings:
         if delay < 0:
             raise ConfigError(f"EASYCOOP_REQUEST_DELAY_S must not be negative, got {delay}")
 
-        return cls(base_url=base_url, store=store, page_size=page_size, request_delay_s=delay)
+        return cls(
+            base_url=base_url, store=store, page_size=page_size, prices_page_size=prices_page_size, request_delay_s=delay
+        )
+
+    @classmethod
+    def _page_size(cls, env: Mapping[str, str], name: str, default: int) -> int:
+        """Read one page-size variable, falling back to ``default``.
+
+        @throws ConfigError: If the value is not an integer in 1-500.
+        """
+        raw = (env.get(name) or "").strip() or str(default)
+        try:
+            page_size = int(raw)
+        except ValueError as exc:
+            raise ConfigError(f"{name} must be an integer, got {raw!r}") from exc
+        if not 1 <= page_size <= cls.MAX_PAGE_SIZE:
+            raise ConfigError(f"{name} must be between 1 and {cls.MAX_PAGE_SIZE}, got {page_size}")
+        return page_size
 
 
 def load_garmin_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> GarminSettings:

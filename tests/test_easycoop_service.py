@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -8,7 +8,14 @@ from personal_trainer.easycoop.client import EasyCoopApiError, EasyCoopClient
 from personal_trainer.easycoop.models import Category, CatalogueProduct
 from personal_trainer.easycoop.nutrition import NutritionFacts
 from personal_trainer.easycoop.repository import CatalogueRepository
-from personal_trainer.easycoop.service import CatalogueIncompleteError, CatalogueService, NutritionCoverage
+from personal_trainer.easycoop.service import (
+    CatalogueIncompleteError,
+    CatalogueNotSyncedError,
+    CatalogueService,
+    NutritionCoverage,
+    PriceSyncReport,
+    SearchQuery,
+)
 from tests.test_easycoop_client import SETTINGS, FakeHttp, FakeResponse
 
 DAIRY = Category("MTkyMDI=", "Latte, Latticini, Uova")
@@ -42,24 +49,38 @@ def page(total, *skus):
 
 
 class FakeClient:
-    """Answers ``get_category_products`` from a ``(uid, page) -> products | exception`` script."""
+    """Answers both page queries from ``(uid, page) -> products | exception`` scripts.
 
-    def __init__(self, script):
+    ``calls`` records ``(uid, page, page_size)`` for product pages and
+    ``("prices", uid, page, page_size)`` for price pages.
+    """
+
+    def __init__(self, script, prices=None):
         self.script = script
+        self.prices = prices or {}
         self.calls = []
 
     def get_category_products(self, category_uid, page, page_size):
         self.calls.append((category_uid, page, page_size))
-        answer = self.script[(category_uid, page)]
+        return self._answer(self.script[(category_uid, page)])
+
+    def get_category_prices(self, category_uid, page, page_size):
+        self.calls.append(("prices", category_uid, page, page_size))
+        return self._answer(self.prices[(category_uid, page)])
+
+    @staticmethod
+    def _answer(answer):
         if isinstance(answer, Exception):
             raise answer
         return answer
 
 
-def make_service(tmp_path: Path, script, categories=(DAIRY, SPORT), page_size=2):
+def make_service(tmp_path: Path, script, categories=(DAIRY, SPORT), page_size=2, prices=None):
     repo = CatalogueRepository(tmp_path / "personal_trainer.db")
-    client = FakeClient(script)
-    service = CatalogueService(client, repo, page_size=page_size, categories=categories, clock=lambda: NOW)
+    client = FakeClient(script, prices)
+    service = CatalogueService(
+        client, repo, page_size=page_size, prices_page_size=3, categories=categories, clock=lambda: NOW
+    )
     return service, client, repo
 
 
@@ -198,7 +219,7 @@ def test_reparse_nutrition_rewrites_the_columns_from_the_stored_json_without_the
     water = CatalogueProduct.from_api(item("B", nutrition=WATER_LABEL))
     repo.replace_all([stale, water, CatalogueProduct.from_api(item("C"))], NOW)
     offline = FakeClient({})  # any request raises KeyError
-    service = CatalogueService(offline, repo, page_size=2, categories=(DAIRY,), clock=lambda: NOW)
+    service = CatalogueService(offline, repo, page_size=2, prices_page_size=3, categories=(DAIRY,), clock=lambda: NOW)
 
     coverage = service.reparse_nutrition()
 
@@ -238,9 +259,150 @@ def test_sync_through_the_real_client_keeps_a_page_whose_error_names_one_failing
     }
     client = EasyCoopClient(SETTINGS, http_factory=lambda: FakeHttp(FakeResponse(body)), sleep=lambda s: None)
     repo = CatalogueRepository(tmp_path / "personal_trainer.db")
-    service = CatalogueService(client, repo, page_size=3, categories=(DAIRY,), clock=lambda: NOW)
+    service = CatalogueService(client, repo, page_size=3, prices_page_size=3, categories=(DAIRY,), clock=lambda: NOW)
 
     report = service.sync()
 
     assert (report.products, report.attributes_missing) == (3, 2)
     assert {p.sku: p.attributes_missing for p in repo.list_products()} == {"A": False, "B": True, "C": True}
+
+
+FULL_SYNCED_AT = NOW - timedelta(days=13)
+
+
+def stored_product(sku, **overrides):
+    """A product as the last full sync stored it: 2.00 EUR for 0.2 kg, promo 1.60 until 2026-10-07, with a label."""
+    base = replace(
+        CatalogueProduct.from_api(item(sku, nutrition=SALAME_LABEL)),
+        regular_price=2.0, final_price=1.6, special_price=1.6,
+        special_from=date(2026, 9, 24), special_to=date(2026, 10, 7),
+        unit="KG", unit_size=0.2, price_per_unit=10.0, special_price_per_unit=8.0, categories=(DAIRY,),
+    )
+    return replace(base, **overrides)
+
+
+def price_item(sku, regular, final, special=None, special_from=None, special_to=None):
+    """One item of a price page, in the API's shapes: promo dates as local date-times."""
+    return {
+        "sku": sku,
+        "special_price": special,
+        "special_from_date": None if special_from is None else f"{special_from} 00:00:00",
+        "special_to_date": None if special_to is None else f"{special_to} 23:59:59",
+        "price_range": {"minimum_price": {"regular_price": {"value": regular}, "final_price": {"value": final}}},
+    }
+
+
+def price_page(total, *items):
+    return {"total_count": total, "items": list(items)}
+
+
+def prices_service(tmp_path: Path, prices, stored, categories=(DAIRY,)):
+    service, client, repo = make_service(tmp_path, {}, categories=categories, prices=prices)
+    repo.replace_all(stored, FULL_SYNCED_AT)
+    return service, client, repo
+
+
+def test_sync_prices_moving_a_promo_end_into_the_past_hides_the_promo_from_search(tmp_path):
+    # NOW is 2026-09-26: the stored promo runs until 2026-10-07, the shop now says it ended on 2026-09-25.
+    prices = {(DAIRY.uid, 1): price_page(1, price_item("A", 2.0, 2.0, special=1.6, special_from="2026-09-10", special_to="2026-09-25"))}
+    service, _, _ = prices_service(tmp_path, prices, [stored_product("A")])
+    assert service.search(SearchQuery()).rows[0].promo_price == 1.6
+
+    service.sync_prices()
+
+    [row] = service.search(SearchQuery()).rows
+    assert (row.price, row.promo_price, row.promo_to) == (2.0, None, None)
+
+
+def test_sync_prices_refreshes_prices_and_promo_dates_and_keeps_everything_else(tmp_path):
+    prices = {(DAIRY.uid, 1): price_page(1, price_item("A", 2.5, 1.5, special=1.5, special_from="2026-09-26", special_to="2026-10-09"))}
+    service, _, repo = prices_service(tmp_path, prices, [stored_product("A")])
+
+    report = service.sync_prices()
+
+    [stored] = repo.list_products()
+    assert stored == stored_product(
+        "A", regular_price=2.5, final_price=1.5, special_price=1.5,
+        special_from=date(2026, 9, 26), special_to=date(2026, 10, 9),
+        # Per kg from the stored package size (0.2 kg), which the price-only sync does not download.
+        price_per_unit=12.5, special_price_per_unit=7.5,
+    )
+    assert stored.nutrition == NutritionFacts(kcal=352, protein_g=25, fat_g=28)
+    assert (repo.last_full_sync(), repo.last_prices_sync()) == (FULL_SYNCED_AT, NOW)
+    assert report == PriceSyncReport(updated=1, not_listed=0, not_stored=0, synced_at=NOW)
+
+
+def test_sync_prices_clears_a_promo_the_shop_no_longer_lists(tmp_path):
+    prices = {(DAIRY.uid, 1): price_page(1, price_item("A", 2.0, 2.0))}
+    service, _, repo = prices_service(tmp_path, prices, [stored_product("A")])
+
+    service.sync_prices()
+
+    [stored] = repo.list_products()
+    assert (stored.special_price, stored.special_from, stored.special_to, stored.special_price_per_unit) == (None, None, None, None)
+    assert (stored.final_price, stored.price_per_unit) == (2.0, 10.0)
+
+
+def test_sync_prices_keeps_per_unit_prices_unknown_without_a_stored_package_size(tmp_path):
+    prices = {(DAIRY.uid, 1): price_page(1, price_item("A", 3.0, 2.0, special=2.0, special_to="2026-10-01"))}
+    stored = stored_product("A", unit=None, unit_size=None, price_per_unit=None, special_price_per_unit=None)
+    service, _, repo = prices_service(tmp_path, prices, [stored])
+
+    service.sync_prices()
+
+    [after] = repo.list_products()
+    assert (after.regular_price, after.price_per_unit, after.special_price_per_unit) == (3.0, None, None)
+
+
+def test_sync_prices_skips_new_shop_products_and_leaves_unlisted_ones_unchanged(tmp_path):
+    # "NEW" is not in the local copy (it arrives with the next full sync); "GONE" is no longer listed.
+    prices = {
+        (DAIRY.uid, 1): price_page(3, price_item("A", 2.2, 2.2), price_item("NEW", 5.0, 5.0), price_item("B", 2.4, 2.4)),
+        (SPORT.uid, 1): price_page(1, price_item("B", 2.4, 2.4)),
+    }
+    service, client, repo = prices_service(
+        tmp_path, prices, [stored_product("A"), stored_product("B"), stored_product("GONE")], categories=(DAIRY, SPORT)
+    )
+
+    report = service.sync_prices()
+
+    stored = {p.sku: p for p in repo.list_products()}
+    assert set(stored) == {"A", "B", "GONE"}
+    assert (stored["A"].regular_price, stored["B"].regular_price) == (2.2, 2.4)
+    assert stored["GONE"] == stored_product("GONE")
+    assert (report.updated, report.not_listed, report.not_stored) == (2, 1, 1)
+    assert client.calls == [("prices", DAIRY.uid, 1, 3), ("prices", SPORT.uid, 1, 3)]
+
+
+def test_sync_prices_changes_nothing_when_a_category_comes_back_incomplete(tmp_path):
+    prices = {
+        (DAIRY.uid, 1): price_page(1, price_item("A", 9.9, 9.9)),
+        (SPORT.uid, 1): price_page(2, price_item("B", 9.9, 9.9)),
+    }
+    before = [stored_product("A"), stored_product("B")]
+    service, _, repo = prices_service(tmp_path, prices, before, categories=(DAIRY, SPORT))
+
+    with pytest.raises(CatalogueIncompleteError, match="Sport & Proteico: read 1 of 2 products"):
+        service.sync_prices()
+
+    assert repo.list_products() == before
+    assert repo.last_prices_sync() is None
+
+
+def test_sync_prices_refuses_a_catalogue_never_synced_without_calling_the_shop(tmp_path):
+    service, client, _ = make_service(tmp_path, {}, categories=(DAIRY,), prices={})
+
+    with pytest.raises(CatalogueNotSyncedError, match="catalog sync"):
+        service.sync_prices()
+
+    assert client.calls == []
+
+
+def test_sync_prices_reports_progress_per_category(tmp_path):
+    prices = {(DAIRY.uid, 1): price_page(1, price_item("A", 2.0, 2.0)), (SPORT.uid, 1): price_page(1, price_item("B", 2.0, 2.0))}
+    service, _, _ = prices_service(tmp_path, prices, [stored_product("A")], categories=(DAIRY, SPORT))
+    seen = []
+
+    service.sync_prices(on_category=lambda category, count: seen.append((category.name, count)))
+
+    assert seen == [(DAIRY.name, 1), (SPORT.name, 1)]

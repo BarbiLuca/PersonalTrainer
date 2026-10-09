@@ -139,13 +139,17 @@ confirmed ride with neither km nor time).
   quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, or the
   package label; when none of these gives kcal, protein, carbs and fat, ask the person
   for the label (a real doubt, see step 3).
-- **Coop**, only when answer 4 is yes: look in the catalogue for products that serve the
+- **Coop**, only when answer 4 is yes: first refresh prices and promos with
+  `pt catalog sync --prices-only` (about 90 s; it reaches EasyCoop, so allow
+  `www.easycoop.com` or run it with the sandbox disabled). Exit code 5 (aborted, prices
+  unchanged): go on with the stored prices and say how old they are (`prices_synced_at`
+  below). Then look in the catalogue for products that serve the
   plan (what the person feels like, a protein source, a vegetable missing at home) with
   `pt catalog search "<words>" [--category ...] [per-100 g bounds] --json`. It reads the
   local copy, no network, so it runs inside the sandbox. Use only rows with `kcal`,
   `protein_g`, `carbs_g` and `fat_g` all set. A catalogue product that is already a
-  usual food or a pantry item takes that food's id. Exit code 1 (catalogue never
-  synced): say so and plan without the catalogue.
+  usual food or a pantry item takes that food's id. Exit code 1 from either command
+  (catalogue never synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
   ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
   minute when the person gave only a time. On a ride day where it does not apply (ride
@@ -230,8 +234,8 @@ plan:
 |---|---|---|
 | catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR |
 
-Under it, say that the list comes from the EasyCoop online warehouse as of `synced_at`,
-not from the store's shelf: in the store a product can be missing or priced differently.
+Under it, say that the list comes from the EasyCoop online warehouse, prices as of
+`prices_synced_at`, not from the store's shelf: in the store a product can be missing or priced differently.
 
 Write nothing yet. Done when the person approves the plan; a change request means
 rebuild and present again.

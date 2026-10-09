@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 from dataclasses import asdict, fields, is_dataclass
-from datetime import date, timedelta, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from itertools import groupby
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence
 
@@ -32,8 +32,10 @@ from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category
 from personal_trainer.easycoop.service import (
     SORT_BY_PRICE,
     SORT_KEYS,
+    CatalogueNotSyncedError,
     CatalogueService,
     NutritionCoverage,
+    OnCategory,
     SearchQuery,
     SearchResult,
 )
@@ -121,7 +123,7 @@ EXAMPLES = {
     "delete": "pt diary delete 5f0c2a9e-1b7d-4c3e-9a51-0d2e7f6b8c41",
     "add": "pt measure add waist=90 hips=100 --date 2026-09-28",
     "list": "pt measure list --from 2026-09-01",
-    "sync": "pt catalog sync",
+    "sync": "pt catalog sync\n  pt catalog sync --prices-only",
     "reparse": "pt catalog reparse",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
@@ -213,11 +215,18 @@ def build_parser() -> argparse.ArgumentParser:
     catalog_sub = catalog.add_subparsers(
         dest="catalog_command", required=True, metavar="<subcommand>", help="Run 'pt catalog <subcommand> --help' for its options."
     )
-    _add_command(
+    sync = _add_command(
         catalog_sub,
         "sync",
         "Download the whole in-scope catalogue and replace the local copy (about 10 minutes). "
         "If any category comes back incomplete, nothing is replaced.",
+    )
+    sync.add_argument(
+        "--prices-only",
+        action="store_true",
+        help="Refresh only prices, promo prices and promo dates of the stored products (about 90 s); "
+        "attributes and nutrition stay as the last full sync left them. Run it before a cost-optimised "
+        "shopping plan. Needs a full sync first.",
     )
     _add_command(
         catalog_sub,
@@ -526,7 +535,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2
         repository = CatalogueRepository(load_database_path())
-        return run_catalog(args, CatalogueService(EasyCoopClient(settings), repository, settings.page_size))
+        service = CatalogueService(EasyCoopClient(settings), repository, settings.page_size, settings.prices_page_size)
+        return run_catalog(args, service)
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
@@ -591,11 +601,12 @@ def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
 
 
 def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
-    """Handle ``catalog sync`` (crawl, per-category progress, final report), ``catalog reparse`` and ``catalog search`` (offline).
+    """Handle ``catalog sync`` (crawl, per-category progress, final report; ``--prices-only`` refreshes just the
+    prices), ``catalog reparse`` and ``catalog search`` (offline).
 
     @param args: Parsed CLI arguments for the ``catalog`` command.
     @param service: Catalogue service wired to the EasyCoop client and the local database.
-    @return: Process exit code: 0 on success, 1 if search finds no synced catalogue,
+    @return: Process exit code: 0 on success, 1 if search or the price-only sync finds no synced catalogue,
         2 on an unknown search category, 5 if the sync was aborted.
     """
     if args.catalog_command == "search":
@@ -608,6 +619,8 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
     def progress(category: Category, count: int) -> None:
         print(f"{category.name}: {count} products", file=sys.stderr)
 
+    if args.prices_only:
+        return _run_catalog_sync_prices(service, progress)
     try:
         report = service.sync(on_category=progress)
     except (EasyCoopError, requests.RequestException) as exc:
@@ -618,6 +631,24 @@ def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
         f"Catalogue synced: {report.products} products read ({report.listings} listings), "
         f"{report.nutrition.with_label} with a nutrition label, {_describe_failures(report.nutrition)}, "
         f"{report.attributes_missing} without attributes (the shop's server fails on them), "
+        f"at {report.synced_at:%Y-%m-%d %H:%M}."
+    )
+    return 0
+
+
+def _run_catalog_sync_prices(service: CatalogueService, progress: OnCategory) -> int:
+    try:
+        report = service.sync_prices(on_category=progress)
+    except CatalogueNotSyncedError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    except (EasyCoopError, requests.RequestException) as exc:
+        print(f"Price sync aborted, the previous prices are unchanged. {exc}", file=sys.stderr)
+        return 5
+    print(
+        f"Prices refreshed: {report.updated} products updated, "
+        f"{report.not_listed} no longer listed by the shop (old prices kept), "
+        f"{report.not_stored} new on the shop (added by the next full sync), "
         f"at {report.synced_at:%Y-%m-%d %H:%M}."
     )
     return 0
@@ -653,16 +684,23 @@ def render_search(result: SearchResult) -> str:
     @param result: Outcome of ``CatalogueService.search`` on a synced catalogue.
     @return: Text for the terminal.
     """
-    synced = "-" if result.synced_at is None else f"{result.synced_at:%Y-%m-%d %H:%M}"
+    synced = _format_sync_time(result.synced_at)
+    prices = _format_sync_time(result.prices_synced_at)
     summary = f"{len(result.rows)} products found"
     if result.excluded_without_nutrition is not None:
         summary += f"; {result.excluded_without_nutrition} excluded because a filtered nutrient value is missing"
-    return "\n".join([f"Catalogue of the last full sync, {synced}.", render_table(result.rows), f"{summary}."])
+    header = f"Catalogue of the last full sync, {synced}; prices as of {prices}."
+    return "\n".join([header, render_table(result.rows), f"{summary}."])
+
+
+def _format_sync_time(moment: datetime | None) -> str:
+    return "-" if moment is None else f"{moment:%Y-%m-%d %H:%M}"
 
 
 def _search_json(result: SearchResult) -> str:
     return _dump_json({
         "synced_at": None if result.synced_at is None else result.synced_at.isoformat(),
+        "prices_synced_at": None if result.prices_synced_at is None else result.prices_synced_at.isoformat(),
         "excluded_without_nutrition": result.excluded_without_nutrition,
         "products": [asdict(row) for row in result.rows],
     })
