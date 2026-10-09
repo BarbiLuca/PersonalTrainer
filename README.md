@@ -26,7 +26,7 @@ answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records the packages the plan
 opens in `open_items.md`, the foods you say you always buy in the pantry of
-`plan_inputs.yaml`, and the lasting preferences you mention as memories.
+`plan_inputs.yaml`, the packages you count at home in its stock, and the lasting preferences you mention as memories.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
@@ -95,7 +95,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements and the catalogue copy |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, supplements. Template and comments in `plan_inputs.example.yaml` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, counted packages that run out, supplements. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 

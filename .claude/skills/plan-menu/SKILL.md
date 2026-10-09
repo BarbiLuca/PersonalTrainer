@@ -69,7 +69,9 @@ Done when the person has confirmed the day and answered for every past-time empt
 Read all of these before asking anything:
 
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `pantry`, `diet_rules`, `training_schedule`.
+- `plan_inputs.yaml`: `pantry`, `stock`, `diet_rules`, `training_schedule`. The remaining
+  grams of each `stock` item come from the diary as the "Limited stock" section of
+  `CLAUDE.md` prescribes: `pt meals` from that item's `counted` date.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
   opened in full.
@@ -90,12 +92,13 @@ Read all of these before asking anything:
 
 Per-unit values of a usual food: each nutrient divided by `amount`, in the entry's `unit`
 (`g`, `ml`, or `portion` for recipes with real portions). Per-entry values are rounded to
-the unit, so take them from the entry with the largest `amount`; a pantry `note` giving
-values per 100 g wins over the diary.
+the unit, so take them from the entry with the largest `amount`; a pantry or stock `note`
+giving values per 100 g wins over the diary.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its id, unit and per-unit values; every open
-item with remaining grams and use-by; every fixed rule that applies to `D` (its weekday,
+item with remaining grams and use-by; every stock item with remaining grams and its
+`use_by` when set; every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a ride
 day also: the ride-day rule, the number of rides kept, and two rates from their sums
 (not the mean of per-ride ratios, so short rides weigh less): active kcal per km = Σ
@@ -110,8 +113,9 @@ One message, numbered, these five items:
 
 1. What do you feel like eating?
 2. What needs finishing: the rows of `open_items.md` already written out (food, remaining
-   grams, use-by), or "nothing open in `open_items.md`", plus anything else to finish.
-3. New foods at home.
+   grams, use-by), or "nothing open in `open_items.md`", and the stock items with a
+   `use_by` (food, remaining grams, use-by), plus anything else to finish.
+3. New foods at home, with how many packages when they are not always rebought.
 4. Will you stop at Coop before these meals?
 5. Constraints of the day: time to cook, unusual meal times.
 
@@ -131,9 +135,9 @@ confirmed ride with neither km nor time).
 
 ## 4. Build and present the plan
 
-- **Foods**: usual foods, pantry, the foods the person named in step 3, and catalogue
-  products when answer 4 is yes. A food's YAZIO id is its `food_id` in the diary or its
-  `yazio_id` in the pantry. A **no-id food** has neither: a named food never logged, or a
+- **Foods**: usual foods, pantry, stock items with grams left (at most those grams), the
+  foods the person named in step 3, and catalogue products when answer 4 is yes. A food's
+  YAZIO id is its `food_id` in the diary or its `yazio_id` in the pantry or stock. A **no-id food** has neither: a named food never logged, or a
   catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
   quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, or the
@@ -165,8 +169,8 @@ confirmed ride with neither km nor time).
   `PROFILE.md`, plus carbs.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
-- **Constraints**: every fixed rule from step 2 that applies to `D`; open items nearest to
-  their use-by first, within the targets; the day's constraints from step 3.
+- **Constraints**: every fixed rule from step 2 that applies to `D`; open items and stock
+  items with a `use_by`, nearest date first, within the targets; the day's constraints from step 3.
 - **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
@@ -297,6 +301,9 @@ change. Ask, in one message, only what applies:
   gets no label question.
 - For each existing `open_items.md` row whose remaining grams reach 0 with the written
   plan, or that answer 2 said was thrown away: is it finished?
+- For each food the person counted in packages this session (answer 3 or later) and
+  added to `stock`: the package grams and, for a perishable, the printed date, when the
+  diary or the YAZIO product does not give them.
 - For each preference you cannot place as stable or momentary (see below): does it hold
   always or only today?
 
@@ -318,6 +325,10 @@ Then apply the answers:
   point of the session, that they always buy it or always have it at home. Entry as in
   `plan_inputs.example.yaml`: `name` as the person calls it, `yazio` and `yazio_id` from
   the diary (for a no-id food, the `food_id` read in step 5).
+- **Stock** ("Limited stock" in `CLAUDE.md`): a food the person counts in packages at
+  home enters `stock`, entry as in `plan_inputs.example.yaml`, `counted` = today. An item
+  whose remaining grams reach 0 with the written plan, or that the person says is
+  finished, leaves `stock`.
 - **Memories**: a **stable preference** stated during the session becomes a memory of the
   clone: a general rule or a lasting correction (a portion too small, a food they never
   eat, how they like a dish cooked), the same kind as the food memories read in step 2. A
@@ -326,6 +337,8 @@ Then apply the answers:
   that already covers it rather than adding a second one.
 
 Close with what changed: rows added to or removed from `open_items.md`, pantry entries
-added, memories saved or updated, or "nothing to update". Done when every opened package
-has its row, every confirmed finished row is gone, every food the person always buys is in
-the pantry, every stable preference is saved, and the person has seen that list.
+added, stock items added or removed, memories saved or updated, or "nothing to update".
+Done when every opened package has its row, every confirmed finished row is gone, every
+food the person always buys is in the pantry, every counted food is in `stock` and every
+finished one out of it, every stable preference is saved, and the person has seen that
+list.
