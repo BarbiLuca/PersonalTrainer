@@ -224,7 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     sync.add_argument(
         "--prices-only",
         action="store_true",
-        help="Refresh only prices, promo prices and promo dates of the stored products (about 2 minutes); "
+        help="Refresh only prices, promo prices and promo dates of the stored products (about 90 s); "
         "attributes and nutrition stay as the last full sync left them. Run it before a cost-optimised "
         "shopping plan. Needs a full sync first.",
     )

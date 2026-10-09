@@ -53,6 +53,8 @@ def test_get_category_products_sends_store_header_and_graphql_variables():
     url, params = http.calls[0]
     assert url == "https://shop.test/graphql"
     assert "products(" in params["query"] and "custom_attributesV2" in params["query"]
+    # Promo dates come from the top-level fields, as in the price-only query.
+    assert "special_from_date" in params["query"] and "special_to_date" in params["query"]
     assert jsonlib.loads(params["variables"]) == {"uid": "MTkyMDI=", "pageSize": 100, "currentPage": 2}
 
 

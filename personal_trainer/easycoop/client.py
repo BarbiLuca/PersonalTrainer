@@ -34,6 +34,7 @@ query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
       name
       stock_status
       special_price
+      special_from_date
       special_to_date
       price_range { minimum_price { regular_price { value } final_price { value } } }
       custom_attributesV2 {
@@ -50,9 +51,7 @@ query CategoryProducts($uid: String!, $pageSize: Int!, $currentPage: Int!) {
 
 # Prices and promo dates only, for the price-only sync. Asking for no
 # custom_attributesV2 keeps pages light and avoids the shop's attribute errors.
-# The top-level special_from_date matches the attribute of the same name (both
-# midnight of the first day, checked 2026-10-09) and is set even for products
-# whose attributes fail.
+# Prices and promo dates are the same fields CATEGORY_PRODUCTS_QUERY reads.
 CATEGORY_PRICES_QUERY = """
 query CategoryPrices($uid: String!, $pageSize: Int!, $currentPage: Int!) {
   products(filter: {category_uid: {eq: $uid}}, pageSize: $pageSize, currentPage: $currentPage) {
