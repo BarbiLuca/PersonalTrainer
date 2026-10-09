@@ -40,13 +40,14 @@ gets weekdays wrong.
 | `YYYY-MM-DD` | as written |
 | empty | today; tomorrow when all four of today's slots have at least one entry |
 
-- Argument not in the table but an evident typo of one word form of it (`domandi`,
-  `vendredì`, `dopodomni`): read it as that form only when it has a single reading, and
-  state the reading in the confirmation below. A typo with more than one reading (`dom`:
-  `domani` or `domenica`) is not evident.
-- Any other argument not in the table, or an impossible date (`31/02/26`): stop, say what
-  you could not read, and ask which day. Dates are never corrected: a mistyped digit
-  still reads as another valid date.
+- Argument not in the table but an evident typo of one of its words (`oggi`, `domani`,
+  `dopodomani`, a weekday name), such as `domandi`, `vendredì`, `dopodomni`: read it as
+  that word, and state the reading in the confirmation below. Evident means one reading
+  only.
+- Any other argument (more than one reading, such as `dom` for `domani` or `domenica`; no
+  word it can come from; a date in none of the table's formats), or an impossible date
+  (`31/02/26`): stop, say what you could not read, and ask which day. A date is read only
+  as written: a mistyped digit still reads as another valid date.
 - `D` before today: stop with an explicit error. This skill plans meals still to eat; it
   does not log meals already eaten.
 
