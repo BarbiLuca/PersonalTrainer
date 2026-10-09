@@ -45,7 +45,7 @@ def make_service(tmp_path: Path, products, synced=True):
     if synced:
         repo.replace_all(products, SYNCED_AT)
     offline = FakeClient({})  # any request raises KeyError
-    return CatalogueService(offline, repo, page_size=2, categories=(DAIRY,), clock=lambda: NOW), offline
+    return CatalogueService(offline, repo, page_size=2, prices_page_size=3, categories=(DAIRY,), clock=lambda: NOW), offline
 
 
 def skus(result):
@@ -193,12 +193,26 @@ def test_search_reports_the_time_of_the_last_full_sync(tmp_path):
     assert service.search(SearchQuery()).synced_at == SYNCED_AT
 
 
+def test_search_dates_the_prices_by_the_newer_of_the_full_and_the_price_only_sync(tmp_path):
+    service, _ = make_service(tmp_path, [ZYMIL])
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    assert service.search(SearchQuery()).prices_synced_at == SYNCED_AT
+
+    repo.update_prices([ZYMIL], SYNCED_AT + timedelta(hours=10))
+    result = service.search(SearchQuery())
+    assert (result.synced_at, result.prices_synced_at) == (SYNCED_AT, SYNCED_AT + timedelta(hours=10))
+
+    # A later full sync downloads prices too, so it dates them.
+    repo.replace_all([ZYMIL], SYNCED_AT + timedelta(days=1))
+    assert service.search(SearchQuery()).prices_synced_at == SYNCED_AT + timedelta(days=1)
+
+
 def test_search_on_a_catalogue_never_synced_returns_no_sync_time(tmp_path):
     service, _ = make_service(tmp_path, [], synced=False)
 
     result = service.search(SearchQuery())
 
-    assert (result.rows, result.synced_at) == ([], None)
+    assert (result.rows, result.synced_at, result.prices_synced_at) == ([], None, None)
 
 
 def test_search_query_rejects_unknown_sorts_and_nutrients():

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
@@ -127,6 +127,58 @@ class CatalogueProduct:
             nutrition_raw=nutrition_raw,
             nutrition=None if nutrition_raw is None else parse_nutrition(nutrition_raw),
             attributes_missing=raw_attributes is None,
+        )
+
+    def with_prices(self, prices: "ProductPrices") -> "CatalogueProduct":
+        """This product with the prices and promo dates of a price-only sync.
+
+        The per-unit prices are recomputed from the stored package size, which
+        the price-only sync does not download; everything else is kept.
+
+        @param prices: Fresh prices of this product.
+        @return: The updated product.
+        """
+        return replace(
+            self,
+            regular_price=prices.regular_price,
+            final_price=prices.final_price,
+            special_price=prices.special_price,
+            special_from=prices.special_from,
+            special_to=prices.special_to,
+            price_per_unit=_per_unit(prices.regular_price, self.unit_size),
+            special_price_per_unit=_per_unit(prices.special_price, self.unit_size),
+        )
+
+
+@dataclass(frozen=True)
+class ProductPrices:
+    """Prices and promo dates of one product, as read by the price-only sync (EUR)."""
+
+    sku: str
+    regular_price: float | None
+    final_price: float | None
+    special_price: float | None
+    special_from: date | None
+    special_to: date | None
+
+    @classmethod
+    def from_api(cls, item: dict[str, Any]) -> "ProductPrices":
+        """Map one item of ``EasyCoopClient.get_category_prices``.
+
+        @param item: Raw product with ``sku``, ``price_range`` and the top-level promo fields.
+        @return: Parsed prices.
+        @throws KeyError: If the item has no ``sku``.
+        @throws ValueError: If a promo date is not ``YYYY-MM-DD...``.
+        """
+        prices = (item.get("price_range") or {}).get("minimum_price") or {}
+        return cls(
+            sku=str(item["sku"]),
+            regular_price=_price(prices.get("regular_price")),
+            final_price=_price(prices.get("final_price")),
+            special_price=item.get("special_price"),
+            # Both top-level dates are store-local: midnight of the first day, 23:59:59 of the last.
+            special_from=_day(item.get("special_from_date")),
+            special_to=_day(item.get("special_to_date")),
         )
 
 

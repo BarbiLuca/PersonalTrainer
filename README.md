@@ -73,6 +73,7 @@ command from. Values are stored in plain text: keep the file private.
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
+| `EASYCOOP_PRICES_PAGE_SIZE` | Optional, page size of `catalog sync --prices-only`, default 500; 1-500 | — |
 | `EASYCOOP_REQUEST_DELAY_S` | Optional, pause between catalogue requests, default 1.0 | — |
 
 Notes on the first login:
@@ -157,6 +158,8 @@ pt() {
 
 # EasyCoop food catalogue: download it and replace the local copy (about 10 minutes)
 .venv/bin/python -m personal_trainer.cli catalog sync
+# Refresh only prices and promos of the stored products (about 90 s), before a cost-optimised shopping plan
+.venv/bin/python -m personal_trainer.cli catalog sync --prices-only
 # Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
 .venv/bin/python -m personal_trainer.cli catalog reparse
 # Search the local copy, no network: text, category, per-100 g bounds, sort
@@ -279,6 +282,17 @@ with name, prices, stock and categories, `attributes_missing = 1` and every
 attribute column NULL, and they count as read for the completeness check. The
 sync report gives how many there are. Any other GraphQL error aborts the sync.
 
+`catalog sync --prices-only` refreshes the regular price, the final price, the
+promo price and the promo start and end dates of the stored products, with the
+same completeness check and all-or-nothing write. It asks for no attributes, so
+it takes about 90 s (measured 2026-10-09: 25 requests of 500 products) and the
+attribute errors above cannot occur. Prices per unit are recomputed from the
+stored package size. Nothing else changes: name, stock status, attributes,
+nutrition and categories stay as the last full sync left them. Products the
+shop no longer lists keep their old prices; products new on the shop are not
+added. The report counts both; the next full sync settles them. It needs a full
+sync first.
+
 The catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
 not a physical store: a product may be missing or priced differently on the shelf.
 
@@ -288,7 +302,7 @@ Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/
 |---|---|
 | `catalogue_products` | One row per sku: name, stock status, regular / final / promo price, promo dates, price unit (`KG`, `LT`, `PZ`) and package size, price per unit, brand, EAN, ingredients, allergens, flags, raw `valori_nutrizionali` JSON, per-100 g `kcal`, `protein_g`, `carbs_g`, `sugars_g`, `fat_g`, `saturated_fat_g`, `fibre_g`, `salt_g`, and `attributes_missing` (1 when the shop failed on the product's attributes: unknown, not absent) |
 | `catalogue_product_categories` | The in-scope categories each sku is listed in |
-| `catalogue_syncs` | Time of the last successful full sync |
+| `catalogue_syncs` | Time of the last successful sync of each kind: `full` and `prices` (`--prices-only`) |
 
 ### Nutrition values
 
@@ -318,8 +332,9 @@ usual failures.
 ### Search
 
 `catalog search` reads only the local copy and prints a table (or `--json`, an
-object with `synced_at`, `excluded_without_nutrition` and `products`). The first
-line gives the time of the last full sync.
+object with `synced_at`, `prices_synced_at`, `excluded_without_nutrition` and
+`products`). The first line gives the time of the last full sync and the time
+of the prices: the newer of the last full and the last `--prices-only` sync.
 
 - Filters: words that must all appear in the name (any order; case is ignored
   for unaccented letters only, a SQLite `LIKE` limit),

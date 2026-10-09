@@ -121,6 +121,17 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   goal). `YazioClient.get_goals` / `update_goals` read and change the in-app daily goals (kcal,
   macros, weight, steps). `YazioClient.get_exercises` reads the steps YAZIO receives
   from the phone.
+- EasyCoop catalogue (Coop Alleanza 3.0 online shop: prices, promos, nutrition per
+  100 g), a local copy in `PERSONAL_TRAINER_DB`; see README, "EasyCoop catalogue":
+
+  ```
+  .venv/bin/python -m personal_trainer.cli catalog sync --prices-only   # ~90 s, network
+  .venv/bin/python -m personal_trainer.cli catalog search "<words>" [--json]  # offline
+  ```
+
+  Run `catalog sync --prices-only` before any shopping plan optimised on cost: it
+  refreshes prices and promo dates of the stored products only. The full `catalog
+  sync` (~10 minutes) is run by hand about monthly.
 
 ## Giving diet advice
 

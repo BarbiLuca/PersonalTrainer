@@ -138,3 +138,46 @@ def test_replace_all_roundtrips_the_attributes_missing_flag(tmp_path: Path):
     assert {p.sku: p.attributes_missing for p in repo.list_products()} == {"4430218": True, "7207113": False}
     with sqlite3.connect(tmp_path / "personal_trainer.db") as conn:
         assert conn.execute("SELECT sku FROM catalogue_products WHERE attributes_missing = 1").fetchall() == [("4430218",)]
+
+
+PRICES_SYNCED_AT = SYNCED_AT + timedelta(days=13)
+NEW_PRICES = dict(
+    regular_price=1.39, final_price=1.39, special_price=None, special_from=None, special_to=None,
+    price_per_unit=9.27, special_price_per_unit=None,
+)
+
+
+def test_update_prices_rewrites_only_the_price_columns_and_records_the_prices_sync_time(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    repo.replace_all([product(), product(sku="3061837")], SYNCED_AT)
+    assert repo.last_prices_sync() is None
+
+    # Every other field differs too, to show the update ignores them.
+    changed = product(name="Renamed", ingredients=None, nutrition_raw=None, nutrition=None, categories=(), **NEW_PRICES)
+    repo.update_prices([changed], PRICES_SYNCED_AT)
+
+    stored = {p.sku: p for p in repo.list_products()}
+    assert stored["7207113"] == product(**NEW_PRICES)
+    assert stored["3061837"] == product(sku="3061837")
+    assert (repo.last_full_sync(), repo.last_prices_sync()) == (SYNCED_AT, PRICES_SYNCED_AT)
+
+
+def test_update_prices_ignores_skus_that_are_not_stored(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    repo.replace_all([product()], SYNCED_AT)
+
+    repo.update_prices([product(sku="9999999", **NEW_PRICES)], PRICES_SYNCED_AT)
+
+    assert repo.list_products() == [product()]
+
+
+def test_update_prices_changes_nothing_when_writing_fails_midway(tmp_path: Path):
+    repo = CatalogueRepository(tmp_path / "personal_trainer.db")
+    repo.replace_all([product(), product(sku="3061837")], SYNCED_AT)
+
+    # A value SQLite cannot bind makes the second update fail after the first one ran.
+    with pytest.raises(sqlite3.Error):
+        repo.update_prices([product(**NEW_PRICES), product(sku="3061837", regular_price=object())], PRICES_SYNCED_AT)
+
+    assert repo.list_products() == [product(sku="3061837"), product()]
+    assert repo.last_prices_sync() is None
