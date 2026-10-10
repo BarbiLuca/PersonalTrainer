@@ -383,7 +383,8 @@ of the prices: the newer of the last full and the last `--prices-only` sync.
 
 `catalog search` covers the common questions. For the others (a join on
 categories, a ratio the CLI does not sort by) the advisor queries the tables
-directly, read-only, with the schema above:
+directly, read-only, with the schema above (the file is `PERSONAL_TRAINER_DB`,
+default `personal_trainer.db`):
 
 ```sh
 sqlite3 -readonly personal_trainer.db "
@@ -395,16 +396,16 @@ sqlite3 -readonly personal_trainer.db "
 ```
 
 Unlike `catalog search`, SQL shows a promo whatever its dates: `special_price`
-stays set before `special_from` and after `special_to` (on 2026-10-10, 61 of
-7,979 products had a promo outside its dates). Check both dates before quoting
-a promo price.
+stays set before `special_from` and after `special_to`. Check both dates before
+quoting a promo price.
 
 ### How the advisor uses it
 
 The rules live in `CLAUDE.md`, "Giving diet advice"; in short:
 
 - a **meal plan** (the default) uses only the foods you logged in YAZIO in the
-  last 28 days and what you have at home, never the catalogue;
+  last 28 days (quick entries left out) and what `plan_inputs.yaml` and you say
+  is at home, never the catalogue;
 - a **shopping plan** may use any catalogue product, and is made only when you
   say you are going shopping or ask to optimise cost. When unsure, the advisor
   asks "devi andare a fare la spesa?";
@@ -412,6 +413,7 @@ The rules live in `CLAUDE.md`, "Giving diet advice"; in short:
 - loose fresh products without a nutrition label (e.g. "Petto Di Pollo 500 G
   Ca") get standard values from the CREA food composition tables;
 - out-of-stock products are proposed only when no in-stock alternative exists:
-  online stock is not the store shelf;
-- products and prices are those of the "Emilia 1 Dark Store" warehouse, not of
-  the store where you shop: a plan says so.
+  online availability is not the store shelf;
+- products and prices are those of the warehouse set by `EASYCOOP_STORE`
+  (default "Emilia 1 Dark Store"), not of the store where you shop: a plan
+  says so.
