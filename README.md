@@ -378,3 +378,40 @@ of the prices: the newer of the last full and the last `--prices-only` sync.
   while the promo runs: its last day is today or later and its first day, when
   known, today or earlier. A promo without an end date is not shown.
 - Out-of-stock products are hidden unless `--include-out-of-stock`.
+
+### Reading it with SQL
+
+`catalog search` covers the common questions. For the others (a join on
+categories, a ratio the CLI does not sort by) the advisor queries the tables
+directly, read-only, with the schema above:
+
+```sh
+sqlite3 -readonly personal_trainer.db "
+  SELECT p.sku, p.name, p.protein_g, p.price_per_unit
+  FROM catalogue_products p JOIN catalogue_product_categories c ON c.sku = p.sku
+  WHERE c.category_name = 'Sport & Proteico' AND p.stock_status = 'IN_STOCK'
+    AND p.unit = 'KG' AND p.protein_g >= 20 AND p.sugars_g <= 5
+  ORDER BY p.protein_g / p.price_per_unit DESC LIMIT 5"
+```
+
+Unlike `catalog search`, SQL shows a promo whatever its dates: `special_price`
+stays set before `special_from` and after `special_to` (on 2026-10-10, 61 of
+7,979 products had a promo outside its dates). Check both dates before quoting
+a promo price.
+
+### How the advisor uses it
+
+The rules live in `CLAUDE.md`, "Giving diet advice"; in short:
+
+- a **meal plan** (the default) uses only the foods you logged in YAZIO in the
+  last 28 days and what you have at home, never the catalogue;
+- a **shopping plan** may use any catalogue product, and is made only when you
+  say you are going shopping or ask to optimise cost. When unsure, the advisor
+  asks "devi andare a fare la spesa?";
+- a cost-optimised plan starts with `catalog sync --prices-only`;
+- loose fresh products without a nutrition label (e.g. "Petto Di Pollo 500 G
+  Ca") get standard values from the CREA food composition tables;
+- out-of-stock products are proposed only when no in-stock alternative exists:
+  online stock is not the store shelf;
+- products and prices are those of the "Emilia 1 Dark Store" warehouse, not of
+  the store where you shop: a plan says so.

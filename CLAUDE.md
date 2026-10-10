@@ -122,17 +122,23 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   goal). `YazioClient.get_goals` / `update_goals` read and change the in-app daily goals (kcal,
   macros, weight, steps). `YazioClient.get_exercises` reads the steps YAZIO receives
   from the phone.
-- EasyCoop catalogue (Coop Alleanza 3.0 online shop: prices, promos, nutrition per
-  100 g), a local copy in `PERSONAL_TRAINER_DB`; see README, "EasyCoop catalogue":
+- EasyCoop catalogue (Coop Alleanza 3.0 online shop: prices, promos, stock, nutrition
+  per 100 g), a local copy in `PERSONAL_TRAINER_DB`; see README, "EasyCoop catalogue".
+  When to use it: "Giving diet advice", rule 6.
 
   ```
   .venv/bin/python -m personal_trainer.cli catalog sync --prices-only   # ~90 s, network
   .venv/bin/python -m personal_trainer.cli catalog search "<words>" [--json]  # offline
+  sqlite3 -readonly personal_trainer.db "SELECT ..."                     # offline
   ```
 
-  Run `catalog sync --prices-only` before any shopping plan optimised on cost: it
-  refreshes prices and promo dates of the stored products only. The full `catalog
-  sync` (~10 minutes) is run by hand about monthly.
+  `--prices-only` refreshes prices and promo dates of the stored products only. The
+  full `catalog sync` (~10 minutes) is run by hand about monthly; `catalog reparse`
+  re-reads the stored labels offline after a parser fix. For questions `catalog search`
+  cannot express, query the tables read-only (schema: README table and the column
+  comments in `personal_trainer/easycoop/repository.py`). In SQL a promo stays in
+  `special_price` outside its dates: quote it only while `special_from` <= today <=
+  `special_to`.
 
 ## Giving diet advice
 
@@ -148,6 +154,22 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
    in real meals, what to eat around rides. Ride days and rest days differ.
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
+6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il
+   piano alimentare per oggi") uses only usual foods (foods and recipes in the YAZIO
+   diary of the last 28 days, quick entries left out) and what `plan_inputs.yaml` and
+   the person say is at home. A **shopping plan** may use any catalogue product; make
+   one only when the person says they are going shopping or asks to optimise cost.
+   When unsure which, ask "devi andare a fare la spesa?". In a shopping plan:
+   - optimised on cost: run `catalog sync --prices-only` first; if it fails, use the
+     stored prices and give their date;
+   - a loose fresh product without nutrition values (e.g. "Petto Di Pollo 500 G Ca")
+     takes standard per-100 g values from the CREA food composition tables, labelled
+     as CREA values;
+   - propose an `OUT_OF_STOCK` product only when no in-stock alternative exists:
+     online stock is not the store shelf;
+   - the catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
+     not the physical store where the person shops (named in `PROFILE.md`): a product
+     may be missing there or cost differently. Say so under the plan.
 
 ## Opened perishables
 
