@@ -255,6 +255,7 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
 .claude/skills/     Claude Code project skills (e.g. /plan-menu), shared by every clone
+bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
 ```
 
@@ -264,6 +265,29 @@ tests/              pytest suite, no network calls
 .venv/bin/python -m pytest -q
 .venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
+
+## Worktrees
+
+A git worktree holds only tracked files: no `.venv`, no `.env`, none of your personal
+files, so tests, the CLI and the advisor do not work there. `bin/worktree setup <path>`
+symlinks each of them from the main checkout into the worktree:
+
+```sh
+bin/worktree setup ../PersonalTrainer-feature
+```
+
+Symlinks, not copies: a `measure add` or an `open_items.md` change made in a worktree
+lands in the real file. The `.venv` is shared too; pytest and `python -m` still import the
+worktree's own code. Removing the worktree removes the links, not the files. Files
+missing from the main checkout are skipped, files already in the worktree are left alone.
+
+In Orca, set the repository's setup script to:
+
+```sh
+"$ORCA_ROOT_PATH/bin/worktree" setup "$ORCA_WORKTREE_PATH"
+```
+
+and leave the archive script empty.
 
 ## EasyCoop catalogue
 

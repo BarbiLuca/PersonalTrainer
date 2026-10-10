@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+#
+# Give a git worktree the git-ignored files of the main checkout.
+#
+# A worktree holds only tracked files: no virtualenv, no credentials, no personal
+# data. `setup` symlinks each of them from the main checkout, so tests, the CLI and
+# the advisor work there as in the main checkout. Symlinks, not copies: the personal
+# data stays single, so a `measure add` or an open_items.md edit made in a worktree
+# lands in the real file. The virtualenv is shared too: pytest (pythonpath ".") and
+# `python -m` import the worktree's own code first.
+#
+# There is no teardown: the symlinks go away with the worktree.
+#
+# Usage:
+#   bin/worktree setup <path>   link the personal files into an existing worktree (Orca setup script)
+
+set -euo pipefail
+
+# Git-ignored paths a worktree needs, relative to the repository root. Paths the
+# main checkout lacks are skipped: docs/ and CONTEXT.md are optional per clone.
+readonly LINKED_PATHS=(
+    .venv
+    .env
+    .garmin_tokens
+    personal_trainer.db
+    PROFILE.md
+    plan_inputs.yaml
+    open_items.md
+    CONTEXT.md
+    docs
+    .ai
+    .claude/settings.local.json
+)
+
+# The git common dir is the main checkout's .git even when this script runs from a
+# worktree. Resolved from the script's own directory, not the caller's: Orca does
+# not guarantee the working directory its setup script starts in.
+GIT_COMMON_DIR="$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)"
+readonly GIT_COMMON_DIR
+MAIN_DIR="$(cd "$(dirname "$GIT_COMMON_DIR")" && pwd -P)"
+readonly MAIN_DIR
+
+fail() {
+    echo "error: $*" >&2
+    exit 1
+}
+
+usage() {
+    sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+# Resolves <path> to the physical path git registered it under, refusing the main
+# checkout: it holds the real files the links point to.
+registered_worktree() {
+    local path="$1"
+    [ -d "$path" ] || fail "$path is not a directory"
+    path="$(cd "$path" && pwd -P)"
+    [ "$path" != "$MAIN_DIR" ] || fail "$path is the main checkout, not a worktree"
+    git -C "$MAIN_DIR" worktree list --porcelain | grep -qxF "worktree $path" || fail "$path is not a registered worktree"
+    echo "$path"
+}
+
+setup_worktree() {
+    local worktree="$1" name source target
+    for name in "${LINKED_PATHS[@]}"; do
+        source="$MAIN_DIR/$name"
+        target="$worktree/$name"
+        if [ ! -e "$source" ]; then
+            echo "skip   $name (missing in the main checkout)"
+        elif [ -e "$target" ] || [ -L "$target" ]; then
+            # Never overwrite: a file already there is either an earlier link or
+            # something the worktree owns.
+            echo "keep   $name (already present)"
+        else
+            mkdir -p "$(dirname "$target")"
+            ln -s "$source" "$target"
+            echo "link   $name"
+        fi
+    done
+}
+
+setup_command() {
+    [ $# -eq 1 ] || usage 1
+    local worktree
+    worktree="$(registered_worktree "$1")"
+    setup_worktree "$worktree"
+}
+
+case "${1:-}" in
+    setup) shift; setup_command "$@" ;;
+    -h | --help | help) usage 0 ;;
+    *) usage 1 ;;
+esac
