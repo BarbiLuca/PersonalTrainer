@@ -1,6 +1,8 @@
-.venv/
+# No trailing slash on directories: bin/worktree replaces them with symlinks in a
+# worktree, and "dir/" ignores only real directories.
+.venv
 .env
-.garmin_tokens/
+.garmin_tokens
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -13,8 +15,8 @@ PROFILE.md
 plan_inputs.yaml
 open_items.md
 CONTEXT.md
-docs/
-.ai/
+docs
+.ai
 # Local Claude Code settings are personal; project skills are shared and committed.
 .claude/*
 !.claude/skills/
