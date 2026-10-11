@@ -41,7 +41,9 @@ class CatalogueProduct:
 
     Prices are in EUR. ``unit`` is the shop's price unit (``KG``, ``LT`` or
     ``PZ`` for pieces) and ``unit_size`` the package size in that unit, so
-    ``price_per_unit`` is EUR per kg, per litre or per piece. Attribute fields
+    ``price_per_unit`` is EUR per kg, per litre or per piece. For a
+    ``variable_weight`` product the prices are for one package of about
+    ``unit_size`` kg (the charge follows the weighed package). Attribute fields
     are ``None`` when the shop does not provide them. ``nutrition`` is the
     per-100 g reading of ``nutrition_raw``, ``None`` when the product has no label.
     ``attributes_missing`` is set when the shop's server failed on the product's
@@ -79,10 +81,14 @@ class CatalogueProduct:
     def from_api(cls, item: dict[str, Any]) -> "CatalogueProduct":
         """Map one ``products.items[]`` entry; categories are left empty for the caller to fill.
 
-        The spec named ``price_per_kg`` and ``package_weight`` attributes, but the
-        API has neither: per-unit prices are derived from ``misura_prezzo_chiaro``
-        (package size in the ``tipo_misura`` unit). The result matches the shop's
-        own ``transparent_price`` (final price per unit, in cents).
+        Per-unit prices are derived from the package size in the ``tipo_misura``
+        unit: ``misura_prezzo_chiaro`` for products of fixed weight, ``package_weight``
+        for variable-weight ones (``peso_variabile``), whose price is for one package
+        of about that weight while ``misura_prezzo_chiaro`` is always 1.000. The result
+        matches the shop's own ``transparent_price`` (final price per unit, in cents);
+        checked on all 144 variable-weight products on 2026-10-11. Neither the
+        ``price_per_kg`` attribute (set only on variable-weight products, and stale on
+        some) nor the weight in the name is used: both disagreed with it.
 
         ``custom_attributesV2: null`` means the shop's server failed on this
         product's attributes (see ``EasyCoopClient.get_category_products``); an
@@ -96,6 +102,11 @@ class CatalogueProduct:
         raw_attributes = item.get("custom_attributesV2")
         attributes = _attributes(raw_attributes)
         nutrition_raw = attributes.get("valori_nutrizionali")
+        variable_weight = _flag(attributes.get("peso_variabile"))
+        # A variable-weight product has misura_prezzo_chiaro 1.000, but its price is for one
+        # estimated package of package_weight kg. Without package_weight the size stays
+        # unknown, so no per-kg price is derived rather than a wrong one.
+        package_size = attributes.get("package_weight" if variable_weight else "misura_prezzo_chiaro")
         # Prices and promo dates are left empty here and set by with_prices, so
         # the full and the price-only sync read them the same way.
         without_prices = cls(
@@ -108,10 +119,10 @@ class CatalogueProduct:
             special_from=None,
             special_to=None,
             unit=attributes.get("tipo_misura"),
-            unit_size=_positive_float(attributes.get("misura_prezzo_chiaro")),
+            unit_size=_positive_float(package_size),
             price_per_unit=None,
             special_price_per_unit=None,
-            variable_weight=_flag(attributes.get("peso_variabile")),
+            variable_weight=variable_weight,
             ean=attributes.get("ean"),
             manufacturer=attributes.get("manufacturer"),
             brand_line=attributes.get("linea"),

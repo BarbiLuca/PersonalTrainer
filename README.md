@@ -320,6 +320,29 @@ sync first.
 The catalogue mirrors the "Emilia 1 Dark Store" warehouse EasyCoop ships from,
 not a physical store: a product may be missing or priced differently on the shelf.
 
+### Variable-weight products
+
+Loose fresh products (`variable_weight = 1`, about 150, e.g. "Speck Di Filetto
+Da Suini 100% Italiani 200 G Ca") are all priced in `KG`, and their regular,
+final and promo prices are the price of **one package of estimated weight**, not
+a price per kg; the charge follows the weighed package. Their `unit_size` is
+that estimated weight, from the shop's `package_weight` attribute, so
+`price_per_unit` is the real price per kg: the speck costs 5.38 EUR for about
+0.200 kg, 26.90 EUR/kg. The shop's other size attribute,
+`misura_prezzo_chiaro`, is 1.000 for all of them and is not used.
+
+Checked on 2026-10-11 against the GraphQL response for all 144 such products
+still listed: regular price / `package_weight` equals the shop's own price per
+kg (`transparent_price`) on every one. Two other sources were rejected because
+they disagree with it: the `price_per_kg` attribute (26.30 EUR/kg on "Beretta
+Cacciatore Italiano Dop 180 G Ca", whose real price per kg is 21.94) and the
+weight in the name ("Fettine Scelte Di Bovino Adulto 300 G Ca" has
+`package_weight` 0.34). A variable-weight product without `package_weight`
+gets no price per unit.
+
+`unit_size` is written only by the full sync; `--prices-only` recomputes the
+prices per unit from the stored one.
+
 Tables (in `PERSONAL_TRAINER_DB`; column comments in `personal_trainer/easycoop/repository.py`):
 
 | Table | Content |

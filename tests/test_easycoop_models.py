@@ -73,6 +73,44 @@ def test_from_api_derives_per_unit_prices_matching_the_shop_transparent_price():
     assert product.price_per_unit == 23.20
 
 
+def speck_item(package_weight: str | None = "0.200"):
+    """A variable-weight product, trimmed from the real 2026-10-11 response for sku 7724597."""
+    attributes = [
+        value("misura_prezzo_chiaro", "1.000"),
+        value("peso_variabile", "1"),
+        option("tipo_misura", "KG"),
+        value("transparent_price", "2690.000000"),
+    ]
+    if package_weight is not None:
+        attributes.append(value("package_weight", package_weight))
+    return api_item(
+        sku="7724597",
+        name="Speck Di Filetto Da Suini 100% Italiani 200 G Ca",
+        attributes=attributes,
+        special_price=None,
+        special_from_date=None,
+        special_to_date=None,
+        price_range={"minimum_price": {"regular_price": {"value": 5.38}, "final_price": {"value": 5.38}}},
+    )
+
+
+def test_from_api_prices_a_variable_weight_product_per_kg_of_its_estimated_package():
+    product = CatalogueProduct.from_api(speck_item())
+
+    # 5.38 EUR is the price of the ~200 g package; the shop's transparent_price gives 26.90 EUR/kg.
+    assert (product.variable_weight, product.regular_price) == (True, 5.38)
+    assert (product.unit, product.unit_size) == ("KG", 0.2)
+    assert product.price_per_unit == 26.90
+
+
+def test_from_api_gives_no_per_kg_price_to_a_variable_weight_product_without_package_weight():
+    # misura_prezzo_chiaro (1.000) would turn the 5.38 EUR package price into 5.38 EUR/kg.
+    for package_weight in (None, "0.000"):
+        product = CatalogueProduct.from_api(speck_item(package_weight=package_weight))
+
+        assert (product.unit_size, product.price_per_unit) == (None, None)
+
+
 def test_from_api_without_promo_or_package_size_leaves_those_fields_empty():
     item = api_item(
         sku="7560341",

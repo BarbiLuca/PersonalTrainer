@@ -28,10 +28,13 @@ _SCHEMA = (
         special_from           TEXT,              -- ISO date, first day of the promo
         special_to             TEXT,              -- ISO date, last day of the promo
         unit                   TEXT,              -- price unit: KG, LT or PZ (piece)
-        unit_size              REAL,              -- package size in `unit`, e.g. 0.15 for a 150 g pot
+        unit_size              REAL,              -- package size in `unit`, e.g. 0.15 for a 150 g pot; the
+                                                  -- estimated weight when variable_weight = 1
         price_per_unit         REAL,              -- EUR per kg / litre / piece, from regular_price
         special_price_per_unit REAL,              -- EUR per kg / litre / piece, from special_price
-        variable_weight        INTEGER,           -- 1 if sold by actual weight (loose fresh items)
+        variable_weight        INTEGER,           -- 1 if sold by actual weight (loose fresh items): regular,
+                                                  -- final and special price are for one package of about
+                                                  -- unit_size kg, not per kg; price_per_unit is the EUR/kg
         ean                    TEXT,
         manufacturer           TEXT,
         brand_line             TEXT,              -- product line, e.g. FIOR FIORE, VIVI VERDE
