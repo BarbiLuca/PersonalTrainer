@@ -140,9 +140,10 @@ confirmed ride with neither km nor time).
   YAZIO id is its `food_id` in the diary or its `yazio_id` in the pantry or stock. A **no-id food** has neither: a named food never logged, or a
   catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
-  quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, or the
-  package label; when none of these gives kcal, protein, carbs and fat, ask the person
-  for the label (a real doubt, see step 3).
+  quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, the
+  package label, or, for a variable-weight catalogue product only, the CREA tables (see
+  **Coop**); when none of these gives kcal, protein, carbs and fat, ask the person for
+  the label (a real doubt, see step 3).
 - **Coop**, only when answer 4 is yes: first refresh prices and promos with
   `pt catalog sync --prices-only` (about 90 s; it reaches EasyCoop, so allow
   `www.easycoop.com` or run it with the sandbox disabled). Exit code 5 (aborted, prices
@@ -150,8 +151,19 @@ confirmed ride with neither km nor time).
   below). Then look in the catalogue for products that serve the
   plan (what the person feels like, a protein source, a vegetable missing at home) with
   `pt catalog search "<words>" [--category ...] [per-100 g bounds] --json`. It reads the
-  local copy, no network, so it runs inside the sandbox. Use only rows with `kcal`,
-  `protein_g`, `carbs_g` and `fat_g` all set. A catalogue product that is already a
+  local copy, no network, so it runs inside the sandbox. A row with `kcal`, `protein_g`,
+  `carbs_g` and `fat_g` all set enters with those values. A row missing any of them
+  enters only as a **variable-weight product**: `variable_weight = 1` in the catalogue,
+  sold by actual weight (e.g. "Petto Di Pollo 500 G Ca"). `catalog search` does not show
+  that column: read it for those skus with `sqlite3 -readonly <PERSONAL_TRAINER_DB,
+  default personal_trainer.db> "SELECT sku, variable_weight FROM catalogue_products
+  WHERE sku IN ('<sku>', ...)"`. A variable-weight product takes the standard per-100 g
+  values (kcal, protein, carbs, fat) of the matching food in the CREA food
+  composition tables ("Giving diet advice", rule 6, in `CLAUDE.md`). A prepared product
+  matches no CREA food (a ready-to-bake pizza, a filled pasta): it stays out, like every
+  other row without values. Per-100 g bounds drop the rows without values (the JSON
+  counts them in `excluded_without_nutrition`), so look for variable-weight products
+  with a search without bounds. A catalogue product that is already a
   usual food or a pantry item takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
@@ -175,7 +187,8 @@ confirmed ride with neither km nor time).
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
   leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
-  sold loose, opens nothing. For each package the plan opens, run the **absorption
+  sold loose, opens nothing; a variable-weight product comes packed (a 500 g tray), so it
+  can open one. For each package the plan opens, run the **absorption
   check**:
   - package grams: from the catalogue row's `name`, a pantry `note`, or the person (a
     real doubt, see step 3);
@@ -197,7 +210,8 @@ confirmed ride with neither km nor time).
 
 Present one table per planned slot (food, grams; recipes in cooked grams or in portions,
 as `meals` shows them), each new dish's preparation line under its table. Mark every
-no-id food in its row as one the person will add in the app.
+no-id food in its row as one the person will add in the app, and every food with CREA
+values as such, naming the CREA food and its per-100 g kcal, protein, carbs and fat.
 
 When the ride goal applies, show the numbers behind it before the totals:
 
@@ -234,9 +248,9 @@ For each goal the day misses, name it and by how much.
 When answer 4 is yes, close with the shopping list, one row per catalogue product in the
 plan:
 
-| product | format | price |
-|---|---|---|
-| catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR |
+| product | format | price | values |
+|---|---|---|---|
+| catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR | `label`, or `CREA` for a variable-weight product |
 
 Under it, say that the list comes from the EasyCoop online warehouse, prices as of
 `prices_synced_at`, not from the store's shelf: in the store a product can be missing or priced differently.
@@ -263,7 +277,9 @@ this command.
 
 Once `diary write` has succeeded (or was skipped), ask the person to add each no-id food
 in the YAZIO app as a product, one line per food: day `D`, slot, product (the catalogue
-`name`, or the food as the person named it), grams. Catalogue products not yet bought go
+`name`, or the food as the person named it), grams; for a food with CREA values, also
+those per-100 g values, so the product picked or created in the app carries them.
+Catalogue products not yet bought go
 in now like the others, so the day is complete in YAZIO; a swap in the store is corrected
 later, outside this skill. Wait for the person to say they are done.
 
