@@ -159,11 +159,13 @@ confirmed ride with neither km nor time).
   default personal_trainer.db> "SELECT sku, variable_weight FROM catalogue_products
   WHERE sku IN ('<sku>', ...)"`. A variable-weight product takes the standard per-100 g
   values (kcal, protein, carbs, fat) of the matching food in the CREA food
-  composition tables ("Giving diet advice", rule 6, in `CLAUDE.md`). A prepared product
-  matches no CREA food (a ready-to-bake pizza, a filled pasta): it stays out, like every
-  other row without values. Per-100 g bounds drop the rows without values (the JSON
-  counts them in `excluded_without_nutrition`), so look for variable-weight products
-  with a search without bounds. A catalogue product that is already a
+  composition tables ("Giving diet advice", rule 6, in `CLAUDE.md`), in the state it is
+  sold (raw chicken breast, not grilled), since the plan's grams are those weighed from
+  the package. A prepared variable-weight product (a ready-to-bake pizza, a filled
+  pasta) stays out, like every other row without values: its recipe is the maker's, not
+  a standard food. A per-100 g bound on a nutrient a row lacks drops that row (the JSON
+  counts it in `excluded_without_nutrition`), so look for variable-weight products with
+  a search without bounds. A catalogue product that is already a
   usual food or a pantry item takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
@@ -187,8 +189,8 @@ confirmed ride with neither km nor time).
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
   leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
-  sold loose, opens nothing; a variable-weight product comes packed (a 500 g tray), so it
-  can open one. For each package the plan opens, run the **absorption
+  bought unpackaged, opens nothing; a variable-weight product comes packed (a 500 g
+  tray), so it can open one. For each package the plan opens, run the **absorption
   check**:
   - package grams: from the catalogue row's `name`, a pantry `note`, or the person (a
     real doubt, see step 3);
@@ -250,7 +252,7 @@ plan:
 
 | product | format | price | values |
 |---|---|---|---|
-| catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR | `label`, or `CREA` for a variable-weight product |
+| catalogue `name` | package size as the name states it, "not stated" otherwise | `promo_price` (until `promo_to`) when set, else `price`, in EUR | `CREA` when the plan's values come from the CREA tables, empty otherwise |
 
 Under it, say that the list comes from the EasyCoop online warehouse, prices as of
 `prices_synced_at`, not from the store's shelf: in the store a product can be missing or priced differently.
