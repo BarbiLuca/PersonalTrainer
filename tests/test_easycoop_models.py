@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, CatalogueProduct
 from personal_trainer.easycoop.nutrition import NutritionFacts
 
@@ -103,12 +105,12 @@ def test_from_api_prices_a_variable_weight_product_per_kg_of_its_estimated_packa
     assert product.price_per_unit == 26.90
 
 
-def test_from_api_gives_no_per_kg_price_to_a_variable_weight_product_without_package_weight():
+@pytest.mark.parametrize("package_weight", [None, "0.000"])
+def test_from_api_gives_no_per_kg_price_to_a_variable_weight_product_without_package_weight(package_weight):
     # misura_prezzo_chiaro (1.000) would turn the 5.38 EUR package price into 5.38 EUR/kg.
-    for package_weight in (None, "0.000"):
-        product = CatalogueProduct.from_api(speck_item(package_weight=package_weight))
+    product = CatalogueProduct.from_api(speck_item(package_weight=package_weight))
 
-        assert (product.unit_size, product.price_per_unit) == (None, None)
+    assert (product.unit_size, product.price_per_unit) == (None, None)
 
 
 def test_from_api_without_promo_or_package_size_leaves_those_fields_empty():

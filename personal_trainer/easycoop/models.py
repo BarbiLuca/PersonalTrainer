@@ -84,11 +84,12 @@ class CatalogueProduct:
         Per-unit prices are derived from the package size in the ``tipo_misura``
         unit: ``misura_prezzo_chiaro`` for products of fixed weight, ``package_weight``
         for variable-weight ones (``peso_variabile``), whose price is for one package
-        of about that weight while ``misura_prezzo_chiaro`` is always 1.000. The result
-        matches the shop's own ``transparent_price`` (final price per unit, in cents);
-        checked on all 144 variable-weight products on 2026-10-11. Neither the
-        ``price_per_kg`` attribute (set only on variable-weight products, and stale on
-        some) nor the weight in the name is used: both disagreed with it.
+        of about that weight while ``misura_prezzo_chiaro`` is always 1.000. Without
+        ``package_weight`` such a product gets no per-unit price rather than a wrong
+        one. The result matches the shop's own ``transparent_price`` (final price per
+        unit, in cents). Variable-weight products are assumed priced in ``KG``, as all
+        of them are; why ``price_per_kg`` and the weight in the name are not used:
+        README, "Variable-weight products".
 
         ``custom_attributesV2: null`` means the shop's server failed on this
         product's attributes (see ``EasyCoopClient.get_category_products``); an
@@ -103,9 +104,7 @@ class CatalogueProduct:
         attributes = _attributes(raw_attributes)
         nutrition_raw = attributes.get("valori_nutrizionali")
         variable_weight = _flag(attributes.get("peso_variabile"))
-        # A variable-weight product has misura_prezzo_chiaro 1.000, but its price is for one
-        # estimated package of package_weight kg. Without package_weight the size stays
-        # unknown, so no per-kg price is derived rather than a wrong one.
+        # No fallback to misura_prezzo_chiaro: for variable weight it is 1.000, a wrong size.
         package_size = attributes.get("package_weight" if variable_weight else "misura_prezzo_chiaro")
         # Prices and promo dates are left empty here and set by with_prices, so
         # the full and the price-only sync read them the same way.
