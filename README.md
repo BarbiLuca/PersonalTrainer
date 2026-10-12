@@ -278,6 +278,7 @@ personal_trainer/
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
 .claude/skills/     Claude Code project skills (e.g. /plan-menu), shared by every clone
+.claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
 ```
