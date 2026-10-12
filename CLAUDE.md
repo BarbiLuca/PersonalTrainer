@@ -138,6 +138,21 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   column comments in `personal_trainer/easycoop/repository.py`). In SQL a promo stays in
   `special_price` outside its dates: quote it only while `special_from` <= today <=
   `special_to`.
+- PubMed (NCBI E-utilities, official API, host `eutils.ncbi.nlm.nih.gov`): the feed of
+  new sports-nutrition reviews, meta-analyses, guidelines and position stands, by
+  research area (`protein`, `carbs-cycling`, `frequent-foods`, `supplements`, `fibre`,
+  `micronutrients`):
+
+  ```
+  .venv/bin/python -m personal_trainer.cli research new --since YYYY-MM-DD [--until YYYY-MM-DD] [--json]
+  ```
+
+  One row per article: PMID, publication date, journal, areas, title; no abstracts
+  (read them at `pubmed.ncbi.nlm.nih.gov/<PMID>/`). The range is the day the article
+  entered PubMed, so back-to-back ranges neither miss nor repeat one. `NCBI_API_KEY` in
+  `.env` is optional. Inside the sandbox the command works once
+  `eutils.ncbi.nlm.nih.gov` is an allowed host; otherwise run it with the sandbox
+  disabled.
 
 ## Giving diet advice
 

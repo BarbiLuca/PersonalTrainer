@@ -103,3 +103,16 @@ def test_easycoop_from_env_rejects_negative_or_non_numeric_delay(delay):
 
     with pytest.raises(ConfigError, match="EASYCOOP_REQUEST_DELAY_S"):
         EasyCoopSettings.from_env({"EASYCOOP_REQUEST_DELAY_S": delay})
+
+
+def test_pubmed_from_env_reads_optional_api_key():
+    from personal_trainer.config import PubMedSettings
+
+    assert PubMedSettings.from_env({"NCBI_API_KEY": " abc123 "}).api_key == "abc123"
+
+
+def test_pubmed_from_env_treats_missing_or_blank_key_as_none():
+    from personal_trainer.config import PubMedSettings
+
+    assert PubMedSettings.from_env({}).api_key is None
+    assert PubMedSettings.from_env({"NCBI_API_KEY": "  "}).api_key is None
