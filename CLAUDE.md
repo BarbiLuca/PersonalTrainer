@@ -243,7 +243,7 @@ it may be running out.
 
 ## Nutrizionista
 
-`/nutrizionista` (launched only by the person, about monthly; suggest it, never run it)
+`/nutrizionista` (launched by the person, about monthly; the advisor may suggest it)
 reviews the real diet of a period (YAZIO diary, training, weight, waist) against
 sports-nutrition research and writes a **referto** in `docs/nutrition/referti/`:
 numbered proposals (*spunti*), each with its source and evidence level. Its research

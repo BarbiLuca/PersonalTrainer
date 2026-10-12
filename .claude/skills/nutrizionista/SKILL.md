@@ -26,7 +26,7 @@ reused by later runs until its `review_by` date.
 - Compute every number (dates, averages, sums, coverage) with a Python script on the
   saved JSON, in the session scratchpad; mental arithmetic drifts over 28 days of data.
 
-Terms used below (the person's `CONTEXT.md` defines them too):
+Terms used below:
 
 - **Complete day**: a YAZIO day with at least 1000 kcal logged. Only complete days enter
   any average.
@@ -38,14 +38,12 @@ Terms used below (the person's `CONTEXT.md` defines them too):
   `*_biking`/`*_cycling` key). Every other day is a **rest day**. Training energy is
   `active_kcal`, never `total_kcal`.
 - **Coverage**: YAZIO has fibre, sugars, saturated fat and salt for only part of the
-  foods (`null` = unknown). The coverage of a nutrient is the share of the period's kcal
-  (complete days, estimated entries excluded) that comes from entries with a non-`null`
-  value. A total of these nutrients is always written with its coverage, e.g. "fibre 18
-  g/day (coverage 62%)".
-- **Evidence level**: `forte` (meta-analyses of randomised trials), `moderata` (single
-  randomised trials), `limitata` (observational studies, small samples, conflicting
-  results), `opinione` (expert opinion). A position stand takes the level of the
-  evidence it rests on. Written as these exact lowercase words.
+  foods (`null` = unknown, and always `null` on estimated entries). The coverage of a
+  nutrient is the share of the kcal of the complete days, estimated entries included,
+  that comes from entries with a non-`null` value. A total of these nutrients is always
+  written with its coverage, e.g. "fibre 18 g/day (coverage 62%)".
+- **Evidence level**: one of `forte`, `moderata`, `limitata`, `opinione`, graded by the
+  researcher (its step 4) and quoted as the note writes it.
 - **Source list** (*lista delle fonti*), `docs/nutrition/sources.md`: where the
   researchers search first. Only this skill writes it (step 6); it starts empty.
 
@@ -80,7 +78,8 @@ Done when you have today, `period_from`, `period_to`, and no previous referto.
 - `docs/nutrition/sources.md`.
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
-the supplements taken with doses, the food rules from memories and `diet_rules`, and each
+the supplements taken with doses, the shops where `PROFILE.md` says supplements are
+bought (none named: ask in step 4), the food rules from memories and `diet_rules`, and each
 existing note with its question and whether it is **valid** (`review_by` ≥ today).
 
 ## 3. Data of the period
@@ -130,8 +129,7 @@ supplements taken in the period that `supplements` does not list. No fact to ask
 skip this step and say so.
 
 The spunti are not discussed here: the referto comes out complete and the person decides
-on it afterwards. After the answers go straight on; a second question only when an answer
-leaves a doubt that changes a number of the referto.
+on it afterwards. After the answers go straight on to step 5.
 
 Done when every question has an answer, or the person said they do not know (that fact
 then goes to Open questions).
@@ -186,23 +184,28 @@ the reason. Then read every note written, in full.
 
 - every `New sources` line of the researchers' replies (`section | name | domain`);
 - every domain cited by a reused note that is not in `sources.md`: `PMID <n>` is
-  `pubmed.ncbi.nlm.nih.gov` (Primary studies and reviews); a URL is its host; a DOI is the
-  host it resolves to (WebFetch `https://doi.org/<doi>` returns the redirect URL), named
-  by its journal. Section by kind, as the researcher's step 1 describes.
+  `pubmed.ncbi.nlm.nih.gov`; a URL is its host; a DOI is the host it resolves to
+  (WebFetch `https://doi.org/<doi>` returns the redirect URL), named by its journal.
+  Section: Position stands and guidelines for a journal that publishes position stands
+  or guidelines (e.g. *JISSN*, *MSSE*, *BJSM*) and for an official body's guidance
+  (EFSA, WHO); Reference data for food composition tables and fact sheets (CREA, NIH
+  ODS); Primary studies and reviews for the rest (PubMed, PMC, Cochrane, other journals).
 
-Keep each domain once; on a domain hosting many journals (the researcher's list:
-`tandfonline.com`, `journals.lww.com`, `link.springer.com`, `mdpi.com` and similar) keep
-each journal once instead, named by the journal. Leave out what `sources.md` already
-holds. Then write `sources.md` once, with the Write tool. When it was empty, it becomes
-this, with the collected lines in place of the example ones (a section with none stays
-as a bare heading):
+Keep only allowed sources (the researcher's "Allowed sources"): any other line is
+dropped and named in Open questions. Keep each domain once; on a domain hosting many
+journals (the researcher's step 1 lists them) keep each journal once instead, named by
+the journal. Leave out what `sources.md` already holds.
+
+Then write `sources.md` once, with the Write tool. When it was empty, it becomes this,
+with the collected lines in place of the example ones (a section with none stays as a
+bare heading):
 
 ```markdown
 ---
 next_review: <today + 12 months>
 ---
 
-# Lista delle fonti
+# Source list
 
 Where the Nutrizionista's researchers search first. Written only by the /nutrizionista
 skill; one line per source: name | domain.
@@ -226,20 +229,9 @@ as it is. The three section names are written exactly as above: the researchers 
 Done when every researcher has returned, every new note is read, and `sources.md` holds
 every cited domain (or journal) exactly once.
 
-## 7. Supplement prices
+## 7. Draft the spunti and price the supplements
 
-For each supplement a spunto proposes, new or at a new dose: find it on Amazon Italia
-(`amazon.it`) and Prozis (`prozis.com`) with WebSearch and WebFetch. For each shop note
-product name, link, price, package size and the date you read it; cost per day = price ÷
-(package amount ÷ daily dose), cost per month = per day × 30. A page whose price you
-cannot read: say so in the spunto, with the link.
-
-Done when every proposed supplement has a cost per day and per month from at least one
-shop, or an explicit "price not read" with the reason.
-
-## 8. Write the referto
-
-Rules for the spunti:
+Draft the spunti from the step 3 numbers and the notes, following these rules:
 
 - Each spunto starts from what the diary shows (a number from step 3), proposes one
   change, and cites at least one note as `[[<slug>]]` with the source and evidence level
@@ -253,9 +245,20 @@ Rules for the spunti:
   B12...), propose it and name the test; the person decides.
 - Food alternatives come from `pantry` or the EasyCoop catalogue (`pt catalog search`)
   and respect the memories (e.g. whole items only, portions they found too small).
-- Doctor flags (`CLAUDE.md`, "Giving diet advice", rule 5: weight loss above ~1% of body
-  weight per week, dizziness, persistent fatigue) go at the top of the referto, before
-  Picture, and in the closing message, as advice to see a doctor rather than a spunto.
+- Doctor flags (`CLAUDE.md`, "Giving diet advice", rule 5) go at the top of the
+  referto, before Picture, and in the closing message, as advice to see a doctor rather
+  than a spunto.
+
+Then price each supplement a spunto proposes, new or at a new dose, in every shop of
+step 2, with WebSearch and WebFetch. For each shop note product name, link, price,
+package size and the date you read it; cost per day = price ÷ (package amount ÷ daily
+dose), cost per month = per day × 30.
+
+Done when every spunto has its diary numbers, its change and its note link, and every
+proposed supplement has, for each shop, a cost per day and per month or "price not
+read" with the reason and the link.
+
+## 8. Write the referto
 
 Write `docs/nutrition/referti/<today>.md` in English with the Write tool:
 
@@ -313,4 +316,4 @@ done (new and updated notes), reused and deferred, any doctor flag, and that the
 take effect only once the person asks the advisor to take them on board.
 
 Done when the referto exists with all six sections, every spunto has a note link, a
-source and a level, and the person has read the closing message.
+source and a level, and the closing message is sent.
