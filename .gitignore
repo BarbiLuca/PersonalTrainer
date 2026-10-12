@@ -17,9 +17,11 @@ open_items.md
 CONTEXT.md
 docs
 .ai
-# Local Claude Code settings are personal; project skills are shared and committed.
+# Local Claude Code settings are personal; project skills and subagents are shared and
+# committed.
 .claude/*
 !.claude/skills/
+!.claude/agents/
 
 # OS
 .DS_Store
