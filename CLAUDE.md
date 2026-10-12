@@ -15,10 +15,12 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 `plan_inputs.yaml` holds what the person fills in by hand: weekly training schedule, rules
 for the meal plan and the training plan, the foods at home (`pantry`, each with an optional
-`stock` of counted packages, see "Pantry and stock"), supplements. Read it before
-building or changing a meal plan or a training plan; its rules override defaults. Pantry
-entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill those in
-from the diary when a new food has only a `name`. Template: `plan_inputs.example.yaml`.
+`stock` of counted packages, see "Pantry and stock"), supplements. Rule 1 of
+"Giving diet advice" says which parts to read before any advice; read the whole file
+before building or changing a meal plan or a training plan. Its rules override defaults.
+Pantry entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill
+those in from the diary when a new food has only a `name`. Template:
+`plan_inputs.example.yaml`.
 
 ## Data sources
 
@@ -160,8 +162,10 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 
 ## Giving diet advice
 
-1. Pull the last 14 days of `weight` and `activities` before answering. Advice
-   written without fresh data is a guess: say so if the fetch fails.
+1. Before answering, pull the last 14 days of `weight` and `activities`, and read
+   `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
+   respects them, a quick question as much as a meal plan. Advice written without
+   fresh data is a guess: say so if the fetch fails.
 2. Reason on 7-day averages. Daily weigh-ins swing about 1 kg with water; a
    single day proves nothing.
 3. Show the energy math: resting energy (Mifflin-St Jeor from the profile),
@@ -250,8 +254,27 @@ numbered **proposals**, each with its source and evidence level. Its research no
 live in `docs/nutrition/research/` and its source list in `docs/nutrition/sources.md`;
 it writes nothing else. From the second run on it also reads the PubMed feed and lists
 the proposals not adopted yet under "Already proposed" instead of proposing them again.
-A report changes no rule by itself: its proposals reach
-`plan_inputs.yaml`, the memories or the YAZIO goals only when the person asks the
-advisor to adopt them, a separate step.
+A report changes no rule by itself. Its proposals reach `plan_inputs.yaml` and the YAZIO
+macro goals only through the **adoption**: `/adopt-report`, launched by the person, goes
+through them one by one, records each decision in the report (its `Adoption` line) and
+ends every rule it writes with a **rule reference** such as `(P3, report 2026-10-12)`.
+
+- When the person asks to make the change of an open proposal by hand ("metti la
+  vitamina D a 2000"), leave `plan_inputs.yaml` as it is and answer with the command for
+  them to run: `/adopt-report P<n>`, or `/adopt-report P<n> of <date>` for an Already
+  proposed row. It also takes a different dose or food ("adotta con modifiche"). A rule
+  that no report proposes is an ordinary edit.
+- When the person drops an adopted rule (a line with a rule reference) in a normal
+  session, e.g. "le mandorle non mi piacciono":
+  1. remove the `diet_rules` and `supplements` lines holding that reference; for a
+     `pantry` or `training_rules` line holding it, ask what to do (the food may still be
+     at home);
+  2. save a `feedback` memory with the proposal name, the rule and the reason:
+     `/nutritionist` reads the food and supplement memories, and this one tells it why
+     the rule was dropped;
+  3. search the person's Google Calendar, from today on, for events on the proposal's
+     subject (its food, supplement or test, e.g. "25(OH)D"); ask whether to delete each
+     one found, and delete it only on a yes. When the calendar cannot be read, ask
+     whether such a reminder exists.
 
 Answers in Italian. Code, comments and docs in English.
