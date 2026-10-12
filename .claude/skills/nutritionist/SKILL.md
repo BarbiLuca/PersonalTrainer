@@ -80,8 +80,8 @@ Then:
 
 - `docs/nutrition/reports/<today>.md` already exists: stop. Say that one report per day
   is written, and that the next run can start tomorrow.
-- Find the last report, if any (list `docs/nutrition/reports/*.md` and read their `date`
-  properties; `docs/nutrition/archive/` is not a report folder).
+- Find the last report, if any: reports are `docs/nutrition/reports/*.md` only; read
+  their `date` properties.
 - `docs/nutrition/sources.md` missing: create it empty with the Write tool. The folders
   `research/` and `reports/` appear when their first file is written.
 
@@ -153,7 +153,10 @@ Compute, on complete days only:
   handful of foods;
 - weight: the 7-day mean of the 7 days before `period_from` and of the last 7 days of
   the period, and the change per week between them; waist readings in the period;
-- training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count).
+- training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count);
+- for each carried proposal, the number its Diary line uses (days with pecans, food
+  logged during rides...), computed the same way on this period. A proposal whose number
+  the diary does not show (a supplement started or not, a blood test) gets it in step 4.
 
 Done when every line above has a number, or a stated reason why it has none.
 
@@ -166,7 +169,9 @@ supplements taken in the period that `supplements` does not list, where suppleme
 bought when `PROFILE.md` names no shop. A fact the last report's Data used records (a
 supplement dose, a blood test) is known: do not ask it again unless this period's data
 contradicts it. A fact its Open questions left open (a label not read, say) may be asked
-once more when a proposal or a carried proposal rests on it. No fact to ask:
+once more when a proposal or a carried proposal rests on it. For a carried proposal whose
+number the diary does not show, ask whether it was done (the supplement started, the
+test taken, and its result). No fact to ask:
 skip this step and say so.
 
 The answers may bring new material (a blood test, a photo of a label) that opens a fact
@@ -208,6 +213,8 @@ quoted in a note gives (fibre at 30 g/day against 25 g, say) needs no topic: mar
 topic like any other area.
 
 Every deferred research of the last report is a topic of this run too, with its PMIDs.
+So is the question of every note a carried proposal cites, when that note is no longer
+valid.
 
 For each topic: a valid note whose `question` answers it → reuse that note; otherwise it
 needs research (a new note, or an update of the expired note on the same question, at
@@ -218,10 +225,11 @@ report"):
 
 1. Run `pt research new --since <last report's date> --json` and save the output in the
    scratchpad. The range starts on the last report's own day, which its feed also
-   covered: an article seen then comes back, and the rules below handle it. When the
-   command fails with "use a shorter date range", run it again on consecutive ranges of
-   one month up to today and merge the rows by PMID. When it fails otherwise, go on
-   without the feed: the Feed line says "not run" with the error.
+   covered, so an article may come back: one already cited in a note is skipped below,
+   one seen but not picked is judged again. When the command fails with "use a shorter
+   date range", run it again on consecutive ranges of one month up to today and merge
+   the rows by PMID. When that fails too, or the command fails otherwise, go on without
+   the feed: the Feed line says "not run" with the error.
 2. Read the titles. A PMID is **picked** when its title bears on the question of a topic
    of this run or of a valid note; skip a PMID already listed in any note's `sources`.
    Judge by title only: the researcher reads the abstract.
@@ -319,15 +327,15 @@ every cited domain (or journal) exactly once.
 
 Draft the proposals from the step 3 numbers and the notes, following these rules:
 
-- **Carried proposals first.** For each carried proposal, take the step 3 number that
-  matches its Diary line (breakfast protein, days with pecans, fatty fish days...), next
-  to the number its report gave, and judge it: **still applies**, or **no longer
+- **Carried proposals first.** For each carried proposal, take its step 3 number (or the
+  step 4 answer), next to the number the last report gave it (its Diary number, or the
+  "Now" of its Already proposed row), and judge it: **still applies**, or **no longer
   applies** with the reason (the diary already meets it, a recheck changed the note, the
   person stopped the habit it targeted). A draft that proposes the same change as a
-  carried proposal (same food, supplement, dose or target) is not new: it goes to Already
-  proposed, never under Proposals. A draft that changes a carried proposal (another dose,
-  another food) is a new proposal, and the carried row says "no longer applies: replaced
-  by P<n>".
+  carried proposal (same food, supplement, dose or target) is not new: drop it, the
+  carried proposal's row already covers it. A draft that changes a carried proposal
+  (another dose, another food) is a new proposal, and the carried row says "no longer
+  applies: replaced by P<n>".
 
 - Each proposal starts from what the diary shows (a number from step 3), proposes one
   change, and cites at least one note as `[[<slug>]]` with the source and evidence level
@@ -393,7 +401,8 @@ adopted: false
 
 Days in the period, complete days (and the excluded ones), estimated entries left out of
 the per-meal analysis (day, slot, kcal), coverage of fibre, sugars, saturated fat and
-salt, goal changes in the period, and the Feed line:
+salt, goal changes in the period, the facts from the person (step 4 answers, and the
+facts the last report recorded that still hold), and the Feed line:
 
 - **Feed** (<since> → <until>): protein <found> found / <picked> picked; carbs-cycling
   ...; frequent-foods ...; supplements ...; fibre ...; micronutrients .... Or "not run:
@@ -428,8 +437,9 @@ one.
 
 ## Already proposed
 
-- **P<n> of <report date>**: <its title>. Now: <the step 3 number> (was <the number in
-  that report>). Still applies. | No longer applies: <reason>.
+- **P<n> of <report date>**: <its title>. Now: <the step 3 number or step 4 answer>
+  (was <the number the last report gave>), or "Now: no new data in the period". Still
+  applies. | No longer applies: <reason>.
 
 One row per carried proposal, oldest report first. "None: first report." on a first run;
 "None: the last report was adopted." when nothing is carried.
@@ -444,7 +454,8 @@ PMIDs), areas marked no research needed (number and target).
 ## Research notes
 
 - [[<slug>]] (new | updated | rechecked: PMID <n>, ... | reused), evidence level, one line
-  on what it answers.
+  on what it answers. A recheck lists the PMIDs it was sent with; those the researcher
+  skipped as off topic carry "(off topic)".
 ```
 
 Close with a message in Italian: the report's path, the number of proposals, the research
