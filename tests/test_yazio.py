@@ -313,10 +313,39 @@ def test_meal_entries_scales_products_recipes_and_quick_entries():
     result = YazioService(DiaryClient({day: diary})).meal_entries(day, day)
     # The cake is a recipe shown in grams like a product: only kind tells them apart.
     assert result == [
-        MealEntry(day, "breakfast", "Torta di mele", 147, "g", 206, 12, 44, 1, "e-r", "cake", "recipe"),
-        MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0, "e-s", None, "quick"),
-        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, "e-chicken-450", "chicken", "product"),
+        MealEntry(day, "breakfast", "Torta di mele", 147, "g", 206, 12, 44, 1, None, None, None, None, "e-r", "cake", "recipe"),
+        MealEntry(day, "lunch", "Pasto non registrato (stima)", None, None, 650, 60, 0, 0, None, None, None, None, "e-s", None, "quick"),
+        MealEntry(day, "dinner", "Petto di pollo crudo", 450, "g", 450, 105, 0, 4, None, None, None, None, "e-chicken-450", "chicken", "product"),
     ]
+
+
+def detail(entry):
+    return (entry.fibre_g, entry.sugars_g, entry.saturated_fat_g, entry.salt_g)
+
+
+def test_meal_entries_scales_product_detail_nutrients_and_leaves_missing_ones_null():
+    # No fibre key: YAZIO has no value for it, unlike the sugar it reports as a real zero.
+    salmon = {"name": "Salmone affumicato", "base_unit": "g", "nutrients": {"energy.energy": 1.8, "nutrient.sugar": 0.0, "nutrient.saturated": 0.0024, "nutrient.salt": 0.0312}}
+    client = DiaryClient({})
+    client.get_product = lambda product_id: salmon
+    day = date(2026, 10, 5)
+    client.diaries[day] = {"products": [product("salmon", "dinner", 45)], "recipe_portions": [], "simple_products": []}
+    [entry] = YazioService(client).meal_entries(day, day)
+    assert detail(entry) == (None, 0.0, 0.1, 1.4)
+
+
+def test_meal_entries_scales_recipe_detail_nutrients_per_portion_eaten():
+    cake = {**CAKE, "nutrients": {**CAKE["nutrients"], "nutrient.dietaryfiber": 0.12, "nutrient.sugar": 1.04, "nutrient.saturated": 0.03, "nutrient.salt": 0.006}}
+    day = date(2026, 9, 24)
+    [entry] = YazioService(RecipeClient(recipe_diary("cake", 14.7), cake)).meal_entries(day, day)
+    assert detail(entry) == (1.8, 15.3, 0.4, 0.1)
+
+
+def test_meal_entries_leaves_detail_nutrients_null_for_quick_entries():
+    quick = {"id": "e-s", "date": "2026-10-05 13:00:00", "daytime": "lunch", "type": "simple_product", "name": "Pasto non registrato (stima)", "nutrients": {"energy.energy": 650, "nutrient.dietaryfiber": 8, "nutrient.salt": 3}}
+    day = date(2026, 10, 5)
+    [entry] = YazioService(DiaryClient({day: {"products": [], "recipe_portions": [], "simple_products": [quick]}})).meal_entries(day, day)
+    assert detail(entry) == (None, None, None, None)
 
 
 def test_meal_entries_orders_by_meal_slot_not_logging_time_and_fetches_each_product_once():

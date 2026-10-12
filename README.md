@@ -171,7 +171,12 @@ pt() {
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
 `meals --json` each entry also carries `entry_id` (the diary entry id), `food_id` (the
 product or recipe id, `null` for quick entries) and `kind` (`product`, `recipe` or
-`quick`: what `food_id` points to, since a recipe can be shown in grams like a product).
+`quick`: what `food_id` points to, since a recipe can be shown in grams like a product),
+plus `fibre_g`, `sugars_g`, `saturated_fat_g` and `salt_g` for the amount eaten, rounded
+to 0.1 g (same names as the catalogue columns). Each is `null` when YAZIO has no value
+for that food, never 0, and always `null` for quick entries: YAZIO has these nutrients
+for only part of the foods, so a total over a period covers only the entries that are
+not `null`. The table output shows only kcal and macros.
 
 Each `diary write` entry has `product` or `recipe` (a YAZIO id) and `grams` or
 `portions`:

@@ -71,7 +71,12 @@ class DailyGoals:
 
 @dataclass(frozen=True)
 class MealEntry:
-    """One food logged in a meal slot, with its nutrients already scaled to the amount eaten."""
+    """One food logged in a meal slot, with its nutrients already scaled to the amount eaten.
+
+    ``fibre_g``, ``sugars_g``, ``saturated_fat_g`` and ``salt_g`` are ``None`` when YAZIO
+    has no value for the food, never 0, and always ``None`` for quick entries: coverage
+    of these nutrients is partial, and ``None`` is how a reader measures it.
+    """
 
     day: date
     meal: str
@@ -82,6 +87,10 @@ class MealEntry:
     protein_g: int
     carb_g: int
     fat_g: int
+    fibre_g: float | None
+    sugars_g: float | None
+    saturated_fat_g: float | None
+    salt_g: float | None
     entry_id: str
     food_id: str | None
     kind: MealEntryKind
@@ -107,15 +116,19 @@ class MealEntry:
         @param name: Food, recipe or quick entry label.
         @param amount: Quantity eaten, ``None`` for quick entries.
         @param unit: Unit of ``amount`` (``g``, ``ml``, ``portion``), ``None`` for quick entries.
-        @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys; missing keys count as zero.
+        @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys; a missing kcal or macro key counts as zero.
         @param factor: Multiplier turning ``nutrients`` into the amount eaten (grams, portions, or 1).
         @param entry_id: Id of the diary entry, the one ``YazioClient.delete_consumed_items`` takes.
         @param food_id: Id of the product or recipe logged, ``None`` for quick entries.
         @param kind: ``product``, ``recipe`` or ``quick``; tells what ``food_id`` points to,
             since a recipe can be shown in grams like a product.
-        @return: Entry with values rounded to integers.
+        @return: Entry with kcal and macros rounded to integers; fibre, sugars, saturated
+            fat and salt rounded to one decimal, ``None`` when missing from ``nutrients``
+            and always ``None`` for quick entries.
         """
         scaled = lambda key: round((nutrients.get(key) or 0) * factor)  # noqa: E731
+        # A quick entry is the person's own estimate, not a food YAZIO describes.
+        detail = lambda key: None if kind == "quick" else _scaled_or_none(nutrients.get(key), factor)  # noqa: E731
         return cls(
             day=day,
             meal=meal,
@@ -126,6 +139,10 @@ class MealEntry:
             protein_g=scaled("nutrient.protein"),
             carb_g=scaled("nutrient.carb"),
             fat_g=scaled("nutrient.fat"),
+            fibre_g=detail("nutrient.dietaryfiber"),
+            sugars_g=detail("nutrient.sugar"),
+            saturated_fat_g=detail("nutrient.saturated"),
+            salt_g=detail("nutrient.salt"),
             entry_id=entry_id,
             food_id=food_id,
             kind=kind,
@@ -134,6 +151,11 @@ class MealEntry:
 
 def _round_or_none(value: float | None) -> int | None:
     return None if value is None else round(value)
+
+
+def _scaled_or_none(value: float | None, factor: float) -> float | None:
+    # ``is None``, not falsiness: a real 0 g stays 0.0 and counts as covered.
+    return None if value is None else round(value * factor, 1)
 
 
 @dataclass(frozen=True)
