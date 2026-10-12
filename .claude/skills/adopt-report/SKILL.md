@@ -20,9 +20,8 @@ report.
   `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and edit the path
   `realpath plan_inputs.yaml` prints. The report sits under the symlinked `docs` folder
   and takes Edit at its usual path. Edit lines in place: the file's comments and `>-`
-  blocks stay as they are. Everything
-  else is read-only here: the memories, `docs/goals/`, `CLAUDE.md`, the YAZIO diary and
-  goals.
+  blocks stay as they are. Everything else is read-only here: the memories,
+  `docs/goals/`, `CLAUDE.md`, the YAZIO diary and goals.
 - **Macro goals** (protein, carbs, fat in YAZIO): you give the new values; the person sets
   them in the YAZIO app. The **kcal target** stays as it is: only the monthly review
   changes it. A proposal or a change that touches it is adopted without that part, and
@@ -37,8 +36,7 @@ Terms used below:
   section under Proposals); `P<n> of <date>` for a row of its Already proposed section
   (a line starting `- **P<n> of <date>**:`). Rows marked "No longer applies" have no
   state and are skipped.
-- **Adoption line**: the state of one proposal, the last bullet of its section, or a
-  bullet indented under its Already proposed row:
+- **Adoption line**: the state of one proposal, written under it in the report (step 4):
 
   ```
   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
@@ -54,9 +52,10 @@ Terms used below:
 - **Reference**: ` (P<n>, report <date>)` at the end of every rule this skill writes,
   `<date>` being the report where the proposal was first made (the last report's date for
   `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by hand carry none.
-- **Rule line**: one item of `diet_rules`, `supplements` or `training_rules`. Pantry
-  entries are foods at home, not rules: a rule sitting in a pantry `note` is context for
-  the presentation, and the rule itself goes to `diet_rules`.
+- **Rule line**: one item of `diet_rules` or `supplements`. Pantry entries are foods at
+  home, not rules: a rule sitting in a pantry `note` is context for the presentation, and
+  the rule itself goes to `diet_rules`. `training_rules` lines change only through the
+  Habits gate of step 3.
 
 ## 1. Last report and argument
 
@@ -83,7 +82,7 @@ Done when you have today, the last report's path and date, and the queue.
 
 - The last report, in full. For each Already proposed row in the queue, also the
   `### P<n>.` section of its origin report (`docs/nutrition/reports/<date>.md`): the row
-  only carries a title and a fresh number.
+  only carries a title and its `Now:` value.
 - `PROFILE.md`, and the goals document it points to.
 - `plan_inputs.yaml`: `diet_rules`, `supplements`, `pantry`, `training_rules`.
 - The clone's memories (Claude Code's auto-memory for this repo; its `MEMORY.md` index is
@@ -95,49 +94,54 @@ Done when you have today, the last report's path and date, and the queue.
 For every proposal in the queue, find its **existing rules**:
 
 - **referenced**: a line of `plan_inputs.yaml` holding its exact reference;
-- **overlapping**: a rule line without a reference that states the same food, supplement,
-  dose or habit as the proposal, e.g. a `supplements` line on vitamin D3 at another dose
+- **overlapping**: a rule line without a reference that states the same food, supplement
+  or dose as the proposal, e.g. a `supplements` line on vitamin D3 at another dose
   for a proposal on vitamin D3. Also note pantry `note`s and memories on the same food:
   they are shown, never rewritten.
 
-Done when every proposal in the queue has its details (Diary, Proposal, Expected effect,
-Alternatives, Habits, Cost, Blood test) and its list of referenced and overlapping
-lines, possibly empty.
+Done when every proposal in the queue has each field its section holds (Diary, Proposal,
+Depends on, Why, Expected effect, Alternatives in the note, Habits, Cost, Blood test) and
+its list of referenced and overlapping lines, possibly empty.
 
 ## 3. Decide, one proposal at a time
 
 For each proposal of the queue, in order:
 
-**Referenced line found.** A previous run wrote the rule and stopped before the Adoption
-line. Leave the rule as it is. Write the Adoption line only (step 4), `adopted <today> →
-<section of that line>; changes:` the differences between the line and the proposal, or
-`none`. Tell the person in one sentence, then go to the next proposal.
+**Referenced line found.** A previous run stopped between the rule and the Adoption line
+(step 4). Leave every referenced line as it is. When the proposal needs a line in
+another section that holds no reference yet (a pantry entry next to a `diet_rules` line,
+say), ask the person about that line alone, and write it on a yes. Then write the
+Adoption line (step 4): `adopted <today> → <sections of the referenced lines>; changes:`
+the differences between those lines and the proposal, or `none`. Tell the person in one
+sentence, then go to the next proposal.
 
 **Otherwise, present it from zero**, in Italian, in one message, for someone who has not
 read the report:
 
 1. what the diary shows, with the report's numbers;
 2. what changes in real meals or supplements: foods, grams, times, doses; for an
-   Already proposed row, its fresh number next to the original one;
+   Already proposed row, its `Now:` value next to the number of the origin report;
 3. the expected effect and the evidence level the report gives it;
 4. the cost (€/day and €/month for a supplement, or "nessuno");
 5. the habit it changes or depends on, from Habits, and a blood test it needs;
 6. the existing rules: each overlapping line quoted, with how it differs from the
    proposal ("oggi in `supplements` c'è D3 2000 UI, la proposta dice 1000 UI"); the pantry
    notes and memories on the same food;
-7. what adopting writes, word for word: the new rule line, or the overlapping line
-   rewritten with the reference in its place; the macro goal values (current → new);
+7. what adopting writes, word for word (see "Where an adopted proposal goes"), and the
+   macro goal values, current → new;
 8. your recommendation and its reason.
 
 Then ask for one of four outcomes:
 
-- **adotta così**;
+- **adotta così**: the rule says what the proposal says;
 - **adotta con modifiche**: the person says what changes (another dose, another food);
-  write the rule with the changes;
+  the rule says the proposal with those changes, and the Adoption line lists them;
 - **rifiuta**;
 - **lascia open**: ask the reason in a few words (e.g. no date for the blood test yet).
 
-Wait for the answer before presenting the next proposal.
+**Habits gate.** When the proposal's Habits names a `training_rules` line (e.g. "rides
+should not last more than 90 minutes") and the answer is an adoption, ask one more
+question: whether that training rule changes, and how. Only a yes changes it.
 
 Where an adopted proposal goes:
 
@@ -147,19 +151,23 @@ Where an adopted proposal goes:
 - a food the proposal adds that has no pantry entry → also a `pantry` entry, after asking
   the person whether it is at home or always bought; its `note` ends with the reference.
   Stock follows "Pantry and stock" in `CLAUDE.md`;
-- a training rule → `training_rules`, only when the proposal's Habits names that very
-  rule and the person says yes to changing it: rewrite that line with the reference;
+- a training rule, after a yes at the Habits gate → that `training_rules` line,
+  rewritten with the change and the reference;
 - a macro goal → no file: the values go in the Adoption line and the final message.
 
 Write each rule in Italian, in the style of its neighbours (a quoted one-liner, or a `>-`
 block when long), ending with the reference inside the text. An overlapping line is
-rewritten in place with the reference, never left next to a new one.
+rewritten in place, saying what was adopted, with the reference: one line per rule. For
+P4 of 2026-10-12, with `supplements` holding D3 at 2000 UI without reference, "adotta
+così" rewrites it to 1000 UI; keeping 2000 UI is "adotta con modifiche", `changes: 2000
+IU instead of 1000 IU`.
 
-Done when the person has answered for this proposal.
+Done when the person has answered for this proposal, and at the Habits gate when it
+applies. Then step 4, then the next proposal.
 
 ## 4. Write
 
-After each answer, before the next proposal:
+For the proposal just decided:
 
 1. **adopted**: edit `plan_inputs.yaml`, then check that it still parses:
    `ruby -ryaml -e 'YAML.load_file("plan_inputs.yaml")'` (no output = valid). On an
