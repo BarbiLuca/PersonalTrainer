@@ -65,7 +65,8 @@ Terms used below:
   that cannot be followed together with the proposal, or that makes it pointless. P2 of
   2026-10-12 (carbohydrate on rides of 90 minutes or more) against the `training_rules`
   line "Le sessioni di bici non dovrebbero durare più di 90 minuti": with that cap kept,
-  P2 applies only on the days the cap is broken. A conflicting line may be hand-written
+  P2 applies only on the days the cap is broken. A clash on some days only (a fixed
+  Friday dinner against a proposal on dinner) is a conflict too. A conflicting line may be hand-written
   or carry another proposal's reference. It is **declared** when the proposal's Habits
   names it, **not declared** otherwise. The proposal's own referenced
   line, its replaced line and its overlapping lines (step 2) are not conflicts: they
@@ -179,8 +180,9 @@ Then ask for one of four outcomes:
 - **rifiuta**;
 - **lascia open**: ask the reason in a few words (e.g. no date for the blood test yet).
 
-**Conflict gate.** When the answer is an adoption and the proposal has conflicting lines,
-ask about each one, declared or not, before writing anything: the line **resta così**
+**Conflict gate.** When the answer is an adoption, ask about each conflicting line that
+still clashes with the rule as adopted (a change the person asked for may settle one),
+declared or not, before writing anything: the line **resta così**
 (and say what that means for the new rule, e.g. "il carboidrato vale solo nelle uscite
 che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. For a
 pantry note, "tolta" takes the rule out of the note; the entry itself stays, since it
@@ -254,8 +256,9 @@ for fact corrections. Two kinds count:
   `supplements`.
 
 The file may be newer than the report: a line that exists although the report says the
-person does not take it (vitamin D3 on 2026-10-12) is left alone. A fact whose food or
-supplement a proposal of the report covers is handled with that proposal.
+person does not take it (vitamin D3 on 2026-10-12) is left alone. A fact on a food or
+supplement that a proposal of the report changes is handled with that proposal; one the
+proposals only mention (Polase in the Diary of P2) stays a correction.
 
 A correction is **undecided** while no bullet of the report carries a correction line
 for its fact (Omegor is stated both in Data used and in Open questions of 2026-10-12: one
