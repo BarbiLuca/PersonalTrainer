@@ -482,7 +482,8 @@ Write no Adoption line, under Proposals or here: `/adopt-report` writes them.
 Facts not clarified in step 4, kcal problems for the monthly review, sections of the
 source list still without sources, feed areas caught by the three-run rule (area and
 the three ranges), deferred research (topic and area, one per line, with its feed
-PMIDs), areas marked no research needed (number and target).
+PMIDs), areas marked no research needed (number and target), adoptions left half done (a
+rule reference to an open proposal, with the `/adopt-report P<n>` that finishes it).
 
 ## Research notes
 
