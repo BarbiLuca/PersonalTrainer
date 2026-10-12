@@ -74,8 +74,9 @@ class MealEntry:
     """One food logged in a meal slot, with its nutrients already scaled to the amount eaten.
 
     ``fibre_g``, ``sugars_g``, ``saturated_fat_g`` and ``salt_g`` are ``None`` when YAZIO
-    has no value for the food, never 0, and always ``None`` for quick entries: coverage
-    of these nutrients is partial, and ``None`` is how a reader measures it.
+    has no value for the food (a missing value is never turned into 0, a real 0 stays 0)
+    and always ``None`` for quick entries: coverage of these nutrients is partial, and
+    ``None`` is how a reader measures it.
     """
 
     day: date
