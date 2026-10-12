@@ -35,14 +35,21 @@ Terms used below:
 - **Ride day**: a day with a Garmin cycling activity, outdoor ride or trainer session
   (`activity_type` `road_biking`, `cycling`, `virtual_ride`, `indoor_cycling`, or another
   `*_biking`/`*_cycling` key). Every other day is a **rest day**. Training energy is
-  `active_kcal`, never `total_kcal`.
+  `active_kcal`, never `total_kcal`. A **ride** is one outing: two cycling activities on
+  the same day with less than 30 minutes between the end of one and the start of the
+  next (a stop the bike computer split in two) are one ride, with summed duration, km
+  and `active_kcal`.
+- **Missing slot**: a slot with no entry on a complete day (the person did not log it,
+  or skipped the meal). It stays out of the per-slot means, like a slot with an
+  estimated entry; it never counts as 0 g.
 - **Coverage**: YAZIO has fibre, sugars, saturated fat and salt for only part of the
   foods (`null` = unknown, and always `null` on estimated entries). The coverage of a
   nutrient is the share of the kcal of the complete days, estimated entries included,
   that comes from entries with a non-`null` value. A total of these nutrients is always
   written with its coverage, e.g. "fibre 18 g/day (coverage 62%)".
 - **Evidence level**: one of `strong`, `moderate`, `limited`, `opinion`, graded by the
-  researcher (its step 4) and quoted as the note writes it.
+  researcher (its step 4) and quoted as the note writes it for the claim or number a
+  proposal uses, never the note's `evidence` property in its place.
 - **Source list**, `docs/nutrition/sources.md`: where the
   researchers search first. Only this skill writes it (step 6); it starts empty.
 
@@ -68,7 +75,7 @@ Done when you have today, `period_from`, `period_to`, and no previous report.
 ## 2. Read
 
 - `PROFILE.md` and the documents it says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `supplements`, `diet_rules`, `pantry`.
+- `plan_inputs.yaml`: `supplements`, `diet_rules`, `training_rules`, `pantry`.
 - The clone's memories (Claude Code's auto-memory for this repo; its `MEMORY.md` index
   is in your context): every memory about food, portions, meals or supplements, opened in
   full. `feedback-supplement-proposals` is always one of them when it exists.
@@ -78,8 +85,11 @@ Done when you have today, `period_from`, `period_to`, and no previous report.
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
 the supplements taken with doses, the shops where `PROFILE.md` says supplements are
-bought (none named: ask in step 4), the food rules from memories and `diet_rules`, and each
-existing note with its question and whether it is **valid** (`review_by` ≥ today).
+bought (none named: ask in step 4), the food rules from memories and `diet_rules`, the
+**habits** (the eating and training patterns `PROFILE.md`, `CONTEXT.md` and
+`training_rules` declare as fixed, e.g. a social dinner after rides, a cap on ride
+length), the foods the memories say are shared with others, and each existing note with
+its question and whether it is **valid** (`review_by` ≥ today).
 
 ## 3. Data of the period
 
@@ -103,11 +113,18 @@ Compute, on complete days only:
   per-meal analysis);
 - ride days and rest days among the complete days; kcal, protein, carbs, fat as means
   for each group, against the goals; carbs also in g/kg of body weight;
-- protein per slot (`breakfast`, `lunch`, `snack`, `dinner`): mean grams and g/kg, over
-  the slots without an estimated entry;
+- for each group whose kcal mean is off its goal: the gap broken down by slot (mean kcal
+  per slot, ride days against rest days, over the slots without an estimated entry), and
+  the gap again without the group's highest-kcal day. Attribute the gap to one event
+  (a single dinner, say) only when it disappears without that day; otherwise name the
+  slot that carries it;
+- protein per slot (`breakfast`, `lunch`, `snack`, `dinner`): mean grams and g/kg, and
+  the number of slots counted, over the slots with neither an estimated entry nor a
+  missing slot;
 - fibre, sugars, saturated fat, salt: mean per day, each with its coverage;
-- the most frequent foods: by days eaten and by share of kcal and protein, estimated
-  entries excluded;
+- the most frequent foods: by days eaten and by share of kcal and protein. The share's
+  denominator is the kcal (or protein) of the complete days without the estimated
+  entries; write it next to the share ("12.9% of the kcal without estimated entries");
 - **food groups** for micronutrients: sort the foods by name into groups (fatty fish,
   other fish, red meat, poultry, eggs, dairy, legumes, whole grains, refined grains,
   vegetables, fruit, nuts and seeds) and count the days each group appears. Report counts
@@ -115,11 +132,11 @@ Compute, on complete days only:
   handful of foods;
 - weight: the 7-day mean of the 7 days before `period_from` and of the last 7 days of
   the period, and the change per week between them; waist readings in the period;
-- training: rides (count, km, `active_kcal`), gym sessions from Hevy (count).
+- training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count).
 
 Done when every line above has a number, or a stated reason why it has none.
 
-## 4. Ask about facts, once
+## 4. Ask about facts
 
 One message, numbered, only facts that neither the diary nor the files show and that
 change the analysis: what an estimated entry roughly held when its slot matters to an
@@ -128,18 +145,24 @@ supplements taken in the period that `supplements` does not list, where suppleme
 bought when `PROFILE.md` names no shop. No fact to ask:
 skip this step and say so.
 
+The answers may bring new material (a blood test, a photo of a label) that opens a fact
+a proposal would rest on, e.g. a blood test from a date when a supplement may or may not
+have been taken yet. Ask those facts in one second message, only once; whatever is still
+open after it goes to Open questions.
+
 The proposals are not discussed here: the report comes out complete and the person decides
 on it afterwards. After the answers go straight on to step 5.
 
 Done when every question has an answer, or the person said they do not know (that fact
-then goes to Open questions).
+then goes to Open questions), and no answer left a fact a proposal rests on unasked.
 
 ## 5. Topics
 
 A **topic** is one general nutrition question, phrased without the person's data (the
 note is reused for years and names no one): "How much protein per meal maximises muscle
 protein synthesis in resistance-trained adults?", not "Is 25 g at breakfast enough for
-Luca?".
+Luca?". One main question per topic: a question with several parts (threshold, dose,
+effects, safety) becomes several topics, or keeps only the part a proposal would use.
 
 Draw the topics from the six fixed areas, each key as the researcher takes it:
 
@@ -155,15 +178,20 @@ Add a topic for each question the data of step 3 raises that no area question co
 (e.g. a food eaten 25 days of 28, a nutrient with low coverage and a low mean, a pattern
 around gym sessions).
 
+A fixed area whose step 3 numbers already meet the target a valid note or a guideline
+quoted in a note gives (fibre at 30 g/day against 25 g, say) needs no topic: mark it
+**no research needed**, with the number and the target. Without such a note, it gets a
+topic like any other area.
+
 For each topic: a valid note whose `question` answers it → reuse that note; otherwise it
 needs research (a new note, or an update of the expired note on the same question, at
 that note's path). Rank the research topics by how much their answer can change a proposal,
 areas without any valid note first. The first six are researched in step 6; the rest are
 **deferred research**, listed in the report for the next run.
 
-Done when every fixed area has at least one topic, and every topic is marked reused (with
-its note), researched (with its note path `docs/nutrition/research/<slug>.md`, `slug` in
-kebab-case English) or deferred.
+Done when every fixed area has at least one topic or is marked no research needed, and
+every topic is marked reused (with its note), researched (with its note path
+`docs/nutrition/research/<slug>.md`, `slug` in kebab-case English) or deferred.
 
 ## 6. Research and source list
 
@@ -189,12 +217,16 @@ the reason. Then read every note written, in full.
   Section: Position stands and guidelines for a journal that publishes position stands
   or guidelines (e.g. *JISSN*, *MSSE*, *BJSM*) and for an official body's guidance
   (EFSA, WHO); Reference data for food composition tables and fact sheets (CREA, NIH
-  ODS); Primary studies and reviews for the rest (PubMed, PMC, Cochrane, other journals).
+  ODS) and for law texts and regulation annexes (EUR-Lex); Primary studies and reviews
+  for the rest (PubMed, PMC, Cochrane, other journals).
 
 Keep only allowed sources (the researcher's "Allowed sources"): any other line is
-dropped and named in Open questions. Keep each domain once; on a domain hosting many
-journals (the researcher's step 1 lists them) keep each journal once instead, named by
-the journal. Leave out what `sources.md` already holds.
+dropped and named in Open questions. Put every kept line, the researchers' included, in
+the section the rule above gives, whatever section the researcher wrote. A line's name
+is the body or the journal ("AIFA"), never one of its documents ("AIFA, Nota 96"). Keep
+each domain once; on a domain hosting many journals (the researcher's step 1 lists them)
+keep each journal once instead, named by the journal. Leave out what `sources.md`
+already holds.
 
 Then write `sources.md` once, with the Write tool. When it was empty, it becomes this,
 with the collected lines in place of the example ones (a section with none stays as a
@@ -236,27 +268,47 @@ Draft the proposals from the step 3 numbers and the notes, following these rules
 - Each proposal starts from what the diary shows (a number from step 3), proposes one
   change, and cites at least one note as `[[<slug>]]` with the source and evidence level
   of the claim it rests on.
+- **Traceable numbers.** Every target, dose or threshold in a proposal comes from one
+  row of a note's Evidence or Practical numbers, and the proposal quotes that row's
+  source and level, not the note's main source. When the row gives a range whose ends
+  come from different sources, quote the source and level of the end the proposal uses.
+  Then reread the proposal's sentence against the row: the source must state the very
+  claim the sentence makes.
+- **Alternatives.** When the note reports a lower dose, a different target, or an
+  official body's narrower position (a reimbursement rule, a maintenance dose) for the
+  same question, the proposal lists it under Alternatives in the note, with its source
+  and level. The person chooses between them.
 - A proposal may change foods, meal timing, supplements, and the amount or distribution of
   protein, carbs and fat. The kcal target stays as it is: only the monthly review changes
   it. A kcal problem (intake far from the goal, a weight trend off the plan) goes to Open
-  questions, addressed to the monthly review.
+  questions, addressed to the monthly review, with the notes that bear on it (deficit
+  size and lean mass, protein in a deficit) and their levels. Intake above the goal is
+  "above the goal", never "surplus": surplus is intake above expenditure.
+- **Habits.** Check every proposal against the habits of step 2. When it changes one
+  (a smaller post-ride dinner), or works only if one holds (rides of at most 90
+  minutes), say so in the proposal, with the habit's source.
 - Supplements: propose any non-prescription supplement the notes support, with dose,
   evidence level and cost. When the need depends on a blood test (vitamin D, iron,
   B12...), propose it and name the test; the person decides.
 - Food alternatives come from `pantry` or the EasyCoop catalogue (`pt catalog search`)
-  and respect the memories (e.g. whole items only, portions they found too small).
+  and respect the memories (e.g. whole items only, portions they found too small). A
+  catalogue product carries the warning of `CLAUDE.md`: the catalogue mirrors the
+  EasyCoop warehouse, not the store where the person shops. A food the memories call
+  shared carries that too: its package also shrinks with doses outside this diary.
 - Doctor flags (`CLAUDE.md`, "Giving diet advice", rule 5) go at the top of the
   report, before Picture, and in the closing message, as advice to see a doctor rather
   than a proposal.
 
 Then price each supplement a proposal names, new or at a new dose, in every shop of
 step 2, with WebSearch and WebFetch. For each shop note product name, link, price,
-package size and the date you read it; cost per day = price ÷ (package amount ÷ daily
-dose), cost per month = per day × 30.
+package size and the date you read it on the product page; cost per day = price ÷
+(package amount ÷ daily dose), cost per month = per day × 30. A price that only a search
+result shows, not the product page, is "price not read on the page", with the link; the
+search price may follow as an indication, with the date of the search.
 
-Done when every proposal has its diary numbers, its change and its note link, and every
-proposed supplement has, for each shop, a cost per day and per month or "price not
-read" with the reason and the link.
+Done when every proposal has its diary numbers, its change, its note link, and a source
+and level for each of its numbers, and every proposed supplement has, for each shop, a
+cost per day and per month or "price not read on the page" with the reason and the link.
 
 ## 8. Write the report
 
@@ -285,7 +337,8 @@ salt, goal changes in the period.
 
 Rows: kcal (mean), protein (mean, g/kg), protein per slot, carbs (g, g/kg), fat, fibre
 (with coverage), weight 7-day mean (start → end, kg/week), waist, rides (count, km,
-active kcal), gym sessions.
+active kcal), gym sessions. Under the table, the kcal gap by slot when step 3 computed
+one.
 
 ## Proposals
 
@@ -294,6 +347,11 @@ active kcal), gym sessions.
 - **Diary**: what the data shows, with its numbers.
 - **Proposal**: the change, in real foods, grams and times.
 - **Why**: the claim, source, evidence level, [[<slug>]].
+- **Expected effect**: how much it should change (grams, kcal, a blood value), with
+  source and level, or "not quantified in the note".
+- **Alternatives in the note**: lower doses, other targets, official positions, each
+  with source and level, or "none".
+- **Habits**: the habit it changes or depends on, or "none".
 - **Cost** (supplements): €/day and €/month, shop, link, date read.
 - **Blood test** (supplements): the test, or "no".
 
@@ -304,7 +362,8 @@ None: first report.
 ## Open questions
 
 Facts not clarified in step 4, kcal problems for the monthly review, sections of the
-source list still without sources, deferred research (topic and area, one per line).
+source list still without sources, deferred research (topic and area, one per line),
+areas marked no research needed (number and target).
 
 ## Research notes
 
