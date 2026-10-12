@@ -1,6 +1,6 @@
 ---
 name: adopt-report
-description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml."
+description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml, settling conflicts with the rules already there; then the report's fact corrections."
 disable-model-invocation: true
 argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed row (empty: every open proposal)"
 ---
@@ -8,15 +8,17 @@ argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed ro
 You are the **advisor** of the person this clone belongs to, running the **adoption** of
 the last Nutritionist report (both terms in `CONTEXT.md`, "Nutrition review"). The person
 decides proposal by proposal; you turn each adopted proposal into rules in
-`plan_inputs.yaml` that every later session follows, and record each decision in the
-report.
+`plan_inputs.yaml` that every later session follows, keep the rules already there
+consistent with it, and record each decision in the report. Then the person accepts or
+declines, one by one, the fact corrections the report raises.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root, with the
   sandbox disabled (TLS proxy).
 - **Write scope.** Two files only, both with the Edit tool: `plan_inputs.yaml` (sections
   `diet_rules`, `supplements`, `pantry`, `training_rules`) and the last report (its
-  `Adoption` lines). In a git worktree both live in the main clone, outside the sandbox's
-  writable paths, so shell redirects there fail with "Operation not permitted". There
+  Adoption and correction lines). In a git worktree both live in the main clone, outside
+  the sandbox's writable paths, so shell redirects there fail with "Operation not
+  permitted". There
   `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and edit the path
   `realpath plan_inputs.yaml` prints. The report sits under the symlinked `docs` folder
   and takes Edit at its usual path. Edit lines in place: the file's comments and `>-`
@@ -54,8 +56,25 @@ Terms used below:
   `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by hand carry none.
 - **Rule line**: one item of `diet_rules` or `supplements`. Pantry entries are foods at
   home, not rules: a rule sitting in a pantry `note` is context for the presentation, and
-  the rule itself goes to `diet_rules`. `training_rules` lines change only through the
-  Habits gate of step 3.
+  the rule itself goes to `diet_rules`. `training_rules` lines and pantry notes change
+  only as a replaced line or through the conflict gate of step 3.
+- **Replaced line**: for a proposal with the field `Replaces: P<n> of <date>`, the line of
+  `plan_inputs.yaml` holding the reference `(P<n>, report <date>)`: the rule an earlier
+  adoption wrote, which this proposal changes. When it is adopted, the replaced line is
+  rewritten into the new rule or removed; it never stays next to it.
+- **Conflict**: a line of `diet_rules`, `supplements`, `training_rules` or a pantry `note`
+  that cannot be followed together with the proposal, or that makes it pointless. P2 of
+  2026-10-12 (carbohydrate on rides of 90 minutes or more) against the `training_rules`
+  line "Le sessioni di bici non dovrebbero durare più di 90 minuti": with that cap kept,
+  P2 applies only on the days the cap is broken. A conflicting line may be hand-written
+  or carry another proposal's reference. It is **declared** when the proposal's Habits
+  names it, **not declared** otherwise. The proposal's own referenced
+  line, its replaced line and its overlapping lines (step 2) are not conflicts: they
+  have their own handling.
+- **Fact correction**: a fact of the last report, outside its proposals, that says what
+  `plan_inputs.yaml` should hold and does not, e.g. "Omegor Vitality 1000, 2
+  capsules/day, is not listed in `supplements`". It is written without a reference, and
+  its state is a correction line under the report bullet that states it (step 5).
 
 ## 1. Last report and argument
 
@@ -65,7 +84,7 @@ Resolve today with `date +%F`. Find the last report; with none, stop and say tha
 The argument (`ARGUMENTS`, possibly empty, `p` read as `P`):
 
 - empty: the queue is every open proposal of the last report, Proposals first, then the
-  Already proposed rows in their order;
+  Already proposed rows in their order; the fact corrections (step 5) follow the queue;
 - `P<n>`: that proposal of the last report; `P<n> of <date>` with `<date>` = the last
   report's date means the same;
 - `P<n> of <date>`: that row of the last report's Already proposed section.
@@ -74,7 +93,8 @@ Stop, and say why in one sentence, when the name matches nothing in the last rep
 (list the names it has), the row is marked "No longer applies", the proposal is already
 adopted or declined (quote its Adoption line), or the argument is none of the forms
 above. With an empty argument and no open proposal: say that every proposal of the last
-report is decided, and stop.
+report is decided, and go straight to step 5; stop there when it finds no fact
+correction either.
 
 Done when you have today, the last report's path and date, and the queue.
 
@@ -94,14 +114,27 @@ Done when you have today, the last report's path and date, and the queue.
 For every proposal in the queue, find its **existing rules**:
 
 - **referenced**: a line of `plan_inputs.yaml` holding its exact reference;
+- **replaced**: with a `Replaces` field, the replaced line. When no line holds that
+  reference (the person removed it by hand), note it: there is nothing to remove;
 - **overlapping**: a rule line without a reference that states the same food, supplement
   or dose as the proposal, e.g. a `supplements` line on vitamin D3 at another dose
   for a proposal on vitamin D3. Also note pantry `note`s and memories on the same food:
-  they are shown, never rewritten.
+  they are shown, and a pantry note changes only as a replaced line or a conflict;
+- **conflicting**: every conflict, each marked declared or not declared. Read every line
+  of `diet_rules`, `supplements` and `training_rules` and every pantry `note` against
+  the proposal, hand-written lines and lines with another reference alike, and ask of
+  each: if the person follows both, does one stop the other or make it pointless? A
+  rule of a size, a time, a slot or a duration the proposal relies on (a cap on ride
+  length for a proposal on long rides, "colazione sempre dolce" for a savoury
+  breakfast) is the usual case. A memory that contradicts the proposal is shown with
+  the conflicts and stays as it is.
+
+The facts the report raises outside its proposals are collected in step 5, not here.
 
 Done when every proposal in the queue has each field its section holds (Diary, Proposal,
-Depends on, Why, Expected effect, Alternatives in the note, Habits, Cost, Blood test) and
-its list of referenced and overlapping lines, possibly empty.
+Replaces, Depends on, Why, Expected effect, Alternatives in the note, Habits, Cost, Blood
+test) and its lists of referenced, replaced, overlapping and conflicting lines, each
+possibly empty, with every line of the four sections read against it.
 
 ## 3. Decide, one proposal at a time
 
@@ -110,10 +143,12 @@ For each proposal of the queue, in order:
 **Referenced line found.** A previous run stopped between the rule and the Adoption line
 (step 4). Leave every referenced line as it is. When the proposal needs a line in
 another section that holds no reference yet (a pantry entry next to a `diet_rules` line,
-say), ask the person about that line alone, and write it on a yes. Then write the
-Adoption line (step 4): `adopted <today> → <sections of the referenced lines>; changes:`
-the differences between those lines and the proposal, or `none`. Tell the person in one
-sentence, then go to the next proposal.
+say), ask the person about that line alone, and write it on a yes. A replaced line still
+in the file is removed now: the new rule already stands in its place. Conflicts still
+found go through the conflict gate below. Then write the Adoption line (step 4):
+`adopted <today> → <sections of the referenced lines>; changes:` the differences between
+those lines and the proposal, or `none`. Tell the person in one sentence, naming any line
+removed, then go to the next proposal.
 
 **Otherwise, present it from zero**, in Italian, in one message, for someone who has not
 read the report:
@@ -127,9 +162,14 @@ read the report:
 6. the existing rules: each overlapping line quoted, with how it differs from the
    proposal ("oggi in `supplements` c'è D3 2000 UI, la proposta dice 1000 UI"); the pantry
    notes and memories on the same food;
-7. what adopting writes, word for word (see "Where an adopted proposal goes"), and the
+7. with `Replaces`: the replaced line quoted, then the line that takes its place (or
+   "tolta", when the new rule goes elsewhere), or that no line holds the reference any
+   more;
+8. each conflicting line quoted, with its section, why it clashes, and "dichiarato dal
+   report" or "non dichiarato dal report"; the memories that contradict the proposal;
+9. what adopting writes, word for word (see "Where an adopted proposal goes"), and the
    macro goal values, current → new;
-8. your recommendation and its reason.
+10. your recommendation and its reason, conflicts included.
 
 Then ask for one of four outcomes:
 
@@ -139,9 +179,12 @@ Then ask for one of four outcomes:
 - **rifiuta**;
 - **lascia open**: ask the reason in a few words (e.g. no date for the blood test yet).
 
-**Habits gate.** When the proposal's Habits names a `training_rules` line (e.g. "rides
-should not last more than 90 minutes") and the answer is an adoption, ask one more
-question: whether that training rule changes, and how. Only a yes changes it.
+**Conflict gate.** When the answer is an adoption and the proposal has conflicting lines,
+ask about each one, declared or not, before writing anything: the line **resta così**
+(and say what that means for the new rule, e.g. "il carboidrato vale solo nelle uscite
+che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. A pantry
+note can stay or be rewritten; the entry itself stays, since it says a food is at home.
+Nothing is written until every conflicting line has its answer.
 
 Where an adopted proposal goes:
 
@@ -151,8 +194,11 @@ Where an adopted proposal goes:
 - a food the proposal adds that has no pantry entry → also a `pantry` entry, after asking
   the person whether it is at home or always bought; its `note` ends with the reference.
   Stock follows "Pantry and stock" in `CLAUDE.md`;
-- a training rule, after a yes at the Habits gate → that `training_rules` line,
-  rewritten with the change and the reference;
+- a replaced line → rewritten in place into the new rule when the new rule belongs to
+  the same section; removed when it goes to another section. In a pantry note only the
+  note's rule and reference go, never the entry;
+- a conflicting line, after "riscritta" at the conflict gate → that line rewritten with
+  the change and this proposal's reference; after "tolta" → removed;
 - a macro goal → no file: the values go in the Adoption line and the final message.
 
 Write each rule in Italian, in the style of its neighbours (a quoted one-liner, or a `>-`
@@ -162,36 +208,84 @@ P4 of 2026-10-12, with `supplements` holding D3 at 2000 UI without reference, "a
 così" rewrites it to 1000 UI; keeping 2000 UI is "adotta con modifiche", `changes: 2000
 IU instead of 1000 IU`.
 
-Done when the person has answered for this proposal, and at the Habits gate when it
-applies. Then step 4, then the next proposal.
+Done when the person has answered for this proposal, and at the conflict gate for every
+conflicting line. Then step 4, then the next proposal.
 
 ## 4. Write
 
 For the proposal just decided:
 
-1. **adopted**: edit `plan_inputs.yaml`, then check that it still parses:
-   `ruby -ryaml -e 'YAML.load_file("plan_inputs.yaml")'` (no output = valid). On an
-   error, fix the edit before going on.
+1. **adopted**: edit `plan_inputs.yaml` in this order: the new rule (a replaced line
+   rewritten in place counts as the new rule), then the replaced line removed when the
+   rule went elsewhere, then the conflict gate's rewrites and removals. Then check that
+   the file still parses: `ruby -ryaml -e 'YAML.load_file("plan_inputs.yaml")'` (no
+   output = valid). On an error, fix the edit before going on.
 2. Write the Adoption line in the report with Edit. For a proposal: a new last bullet of
    its section, right after its current last bullet and before the next heading (use that
    bullet and the heading as the Edit's anchor, so it is unique). For an Already proposed
    row: an indented bullet right under the row. An existing `open` line is replaced, never
-   doubled.
+   doubled. When lines were rewritten or removed, the line ends with `; rules changed:`
+   and each one in short with its section:
+
+   ```
+   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none; rules changed: training_rules "bici max 90 minuti" → max 120 minuti
+   ```
 
 The order matters: the rule goes first, so a run that stops halfway leaves a referenced
 line, which the next run completes (step 3).
 
 Done when the proposal's Adoption line is in the report and, if adopted, its lines are in
-`plan_inputs.yaml` and the file parses.
+`plan_inputs.yaml`, no replaced line stands next to them, every conflict gate answer is
+applied, and the file parses.
 
-## 5. Close
+## 5. Fact corrections
+
+Only with an empty argument; a `P<n>` run counts the pending corrections for step 6 and
+skips the rest of this step.
+
+Read the last report outside its Proposals (Data used, Open questions, Already proposed)
+for fact corrections. Two kinds count:
+
+- a passage that says `plan_inputs.yaml`, or one of its sections, lacks or misstates
+  something (the Omegor bullet of the Open questions of 2026-10-12);
+- a supplement the facts from the person in Data used say is taken now, with no line in
+  `supplements`.
+
+The file may be newer than the report: a line that exists although the report says the
+person does not take it (vitamin D3 on 2026-10-12) is left alone. A fact whose food or
+supplement a proposal of the report covers is handled with that proposal.
+
+A correction is **pending** when its report bullet has no correction line for it. When
+the file already states it (a previous run stopped before the correction line), write
+only the correction line and tell the person. For each other pending correction, one
+message in Italian: what the report says, the line as it would be written (new, or the
+current line rewritten; in the style of its neighbours, no reference), and a yes or no
+question. On a yes, edit
+`plan_inputs.yaml` and check that it parses (step 4). Then write the correction line,
+indented under the report bullet that states the fact, one per correction:
+
+```
+  - **Correction**: accepted 2026-10-13 → supplements "Omegor Vitality 1000, 2 capsule/giorno (1070 mg EPA + 536 mg DHA)"
+  - **Correction**: declined 2026-10-13, Polase
+```
+
+Done when every correction found has a correction line, and every accepted one its line
+in `plan_inputs.yaml`.
+
+## 6. Close
 
 One message in Italian:
 
 - one line per proposal of the queue: name, title, state, and where it was written (the
   section, and the rule in short) or the reason it stays open;
+- the rules removed or rewritten, replaced lines and conflicts alike: section, old →
+  new or "tolta", and the proposal that changed it; the conflicting lines kept as they
+  are; the memories that now contradict an adopted rule (they stay as they are);
+- the fact corrections accepted (section and line) and declined; after a `P<n>` run, the
+  number of pending corrections and that `/adopt-report` without argument handles them;
 - the macro goal values to set in the YAZIO app, current → new, or none;
 - the parts left out because they touch the kcal target, if any;
 - the proposals not in the queue because already decided, when the argument was empty.
 
-Done when every proposal of the queue has its Adoption line and the message is sent.
+Done when every proposal of the queue has its Adoption line, every correction of step 5
+its correction line, and the message is sent.
