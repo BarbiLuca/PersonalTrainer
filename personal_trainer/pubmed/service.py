@@ -154,7 +154,11 @@ class PubMedService:
                 f"Area {area.key} matches {count} articles, more than one search returns ({len(pmids)}): "
                 "use a shorter date range"
             )
-        return [str(pmid) for pmid in pmids]
+        pmids = [str(pmid) for pmid in pmids]
+        # PMIDs are sorted as numbers later; anything else is a malformed answer.
+        if not all(pmid.isdigit() for pmid in pmids):
+            raise PubMedApiError(f"PubMed esearch for area {area.key} returned non-numeric ids: {pmids!r:.200}")
+        return pmids
 
 
 def _to_paper(pmid: str, document: Any, areas: list[str]) -> Paper:

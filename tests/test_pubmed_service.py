@@ -132,8 +132,14 @@ def test_new_papers_fails_when_an_area_matches_more_than_one_search_returns():
 
 @pytest.mark.parametrize(
     "result",
-    [{"count": "1"}, {"count": "many", "idlist": ["42744290"]}, {"count": "1", "idlist": "42744290"}, {"idlist": []}],
-    ids=["no idlist", "count not a number", "idlist not a list", "no count"],
+    [
+        {"count": "1"},
+        {"count": "many", "idlist": ["42744290"]},
+        {"count": "1", "idlist": "42744290"},
+        {"idlist": []},
+        {"count": "1", "idlist": ["PMC123"]},
+    ],
+    ids=["no idlist", "count not a number", "idlist not a list", "no count", "pmid not a number"],
 )
 def test_new_papers_rejects_a_malformed_search_result(result):
     client = FakeClient()
