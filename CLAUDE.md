@@ -241,4 +241,15 @@ it may be running out.
    entry without the block would count as always at home. An entry without a stock
    stays when the person finishes a package: they always rebuy it.
 
+## Nutrizionista
+
+`/nutrizionista` (launched only by the person, about monthly; suggest it, never run it)
+reviews the real diet of a period (YAZIO diary, training, weight, waist) against
+sports-nutrition research and writes a **referto** in `docs/nutrition/referti/`:
+numbered proposals (*spunti*), each with its source and evidence level. Its research
+notes live in `docs/nutrition/research/` and its source list in
+`docs/nutrition/sources.md`; it writes nothing else. A referto changes no rule by
+itself: its spunti reach `plan_inputs.yaml`, the memories or the YAZIO goals only when
+the person asks the advisor to take them on board, a separate step.
+
 Answers in Italian. Code, comments and docs in English.
