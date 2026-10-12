@@ -39,6 +39,7 @@ git-ignored files that you create (see "Your personal files").
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
+| PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
 | Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
@@ -71,6 +72,7 @@ command from. Values are stored in plain text: keep the file private.
 | `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
@@ -166,6 +168,9 @@ pt() {
 # Search the local copy, no network: text, category, per-100 g bounds, sort
 .venv/bin/python -m personal_trainer.cli catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3
 .venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
+
+# PubMed: reviews and position stands that entered PubMed since a day, by research area
+.venv/bin/python -m personal_trainer.cli research new --since 2026-09-12 [--until 2026-10-12] [--json]
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -199,6 +204,15 @@ command to run by hand.
 one means nothing is deleted, exit code 2. Each id must be its own argument: in zsh an
 unquoted `$ids` holding several ids is not split on spaces (use `${=ids}` or an array).
 
+`research new` is the feed of the Nutritionist skill: the review articles (meta-analyses,
+systematic reviews, guidelines, position stands) that entered PubMed in the range, found by
+six fixed queries, one per research area (`protein`, `carbs-cycling`, `frequent-foods`,
+`supplements`, `fibre`, `micronutrients`). It prints PMID, publication date, journal and
+areas, then the title; no abstracts. The range applies to the day an article entered
+PubMed, not its publication date: back-to-back ranges then neither miss nor repeat an
+article. The query texts, and how many articles they found per month, are in
+`personal_trainer/pubmed/service.py`; a month gives a few dozen articles.
+
 Some functions have no CLI command and are used by Claude Code from Python: reading and
 changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`), and editing Hevy
 routines (`HevyClient.update_routine`).
@@ -216,8 +230,8 @@ clone, commit, and `git pull` in the others.
 - **Unofficial APIs.** Garmin (through the `garminconnect` library), Technogym, YAZIO and
   EasyCoop are read through endpoints their apps use, not through a public API. They can
   change or block access without notice; a command then fails until the client is fixed.
-  Using them may also go against those services' terms of use. Only Hevy has an
-  official API.
+  Using them may also go against those services' terms of use. Only Hevy and PubMed have
+  an official API.
 - **Garmin data depends on your devices.** It was built with a Garmin scale and bike
   computer and an Apple Watch, not a Garmin watch. Without a Garmin watch, `summary` and
   `sleep` are empty or unreliable (no steps, sleep, resting heart rate); with one they
@@ -244,7 +258,8 @@ clone, commit, and `git pull` in the others.
 - **One person per clone**, credentials in plain text in `.env`.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
-  they need to run with the sandbox disabled.
+  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) worked
+  inside the sandbox once the host was allowed.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
@@ -261,6 +276,7 @@ personal_trainer/
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
+  pubmed/           E-utilities client, feed models, service with the six area queries
 .claude/skills/     Claude Code project skills (e.g. /plan-menu), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls

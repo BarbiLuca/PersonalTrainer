@@ -23,6 +23,7 @@ from personal_trainer.config import (
     load_easycoop_settings,
     load_garmin_settings,
     load_hevy_settings,
+    load_pubmed_settings,
     load_technogym_settings,
     load_yazio_settings,
 )
@@ -45,6 +46,9 @@ from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
 from personal_trainer.measurements.repository import MeasurementRepository
+from personal_trainer.pubmed.client import PubMedClient, PubMedError
+from personal_trainer.pubmed.models import Paper
+from personal_trainer.pubmed.service import PubMedService
 from personal_trainer.technogym.client import TechnogymAuthError, TechnogymClient, TechnogymError
 from personal_trainer.technogym.models import WorkoutSession, WorkSet
 from personal_trainer.technogym.service import TechnogymService
@@ -125,6 +129,7 @@ EXAMPLES = {
     "list": "pt measure list --from 2026-09-01",
     "sync": "pt catalog sync\n  pt catalog sync --prices-only",
     "reparse": "pt catalog reparse",
+    "new": "pt research new --since 2026-09-12\n  pt research new --since 2026-09-01 --until 2026-09-30 --json",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -138,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
         description=(
-            "Query Garmin, Hevy, Technogym, YAZIO and the EasyCoop catalogue. "
+            "Query Garmin, Hevy, Technogym, YAZIO, the EasyCoop catalogue and PubMed. "
             "Run 'pt <command> --help' for a command's options."
         ),
     )
@@ -271,6 +276,29 @@ def build_parser() -> argparse.ArgumentParser:
     search.add_argument("--include-out-of-stock", action="store_true", help="Also show products the online warehouse ran out of.")
     search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
+    research = _add_command(
+        sub, "research", "Sports nutrition research on PubMed, the Nutritionist's feed. Subcommands: new."
+    )
+    research_sub = research.add_subparsers(
+        dest="research_command", required=True, metavar="<subcommand>", help="Run 'pt research new --help' for its options."
+    )
+    new = _add_command(
+        research_sub,
+        "new",
+        "List the meta-analyses, systematic reviews, guidelines and position stands that entered PubMed "
+        "in a date range, found by six fixed queries, one per research area (protein, carbs-cycling, "
+        "frequent-foods, supplements, fibre, micronutrients). One line per article: PMID, publication date, "
+        "journal, areas; then its title. No abstracts.",
+    )
+    new.add_argument(
+        "--since",
+        type=date.fromisoformat,
+        required=True,
+        help="First day, YYYY-MM-DD: articles that entered PubMed on or after it. Required.",
+    )
+    new.add_argument("--until", type=date.fromisoformat, help="Last day, YYYY-MM-DD, included. Default: today.")
+    new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+
     return parser
 
 
@@ -366,6 +394,19 @@ def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None
     return "\n".join(out)
 
 
+def render_papers(papers: Sequence[Paper]) -> str:
+    """Format feed articles as a line of PMID, date, journal and areas, then the indented title.
+
+    @param papers: ``Paper`` instances, in the order to print.
+    @return: Text; empty when there are no articles.
+    """
+    out: list[str] = []
+    for p in papers:
+        out.append(f"{p.pmid}  {p.published}  {p.journal}  [{', '.join(p.areas)}]")
+        out.append(f"    {p.title}")
+    return "\n".join(out)
+
+
 def render_meals(entries: Sequence[MealEntry]) -> str:
     """Format food entries as a subtotal line per day and meal plus one line per food.
 
@@ -439,6 +480,10 @@ def _run_technogym(start: date, end: date) -> list[WorkoutSession]:
 def _run_hevy(start: date, end: date) -> list[WorkoutSession]:
     client = HevyClient(load_hevy_settings())
     return HevyService(client).workout_sessions(start, end)
+
+
+def _pubmed_service() -> PubMedService:
+    return PubMedService(PubMedClient(load_pubmed_settings()))
 
 
 def _yazio_service() -> YazioService:
@@ -537,6 +582,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         repository = CatalogueRepository(load_database_path())
         service = CatalogueService(EasyCoopClient(settings), repository, settings.page_size, settings.prices_page_size)
         return run_catalog(args, service)
+    if args.command == "research":
+        return run_research(args, _pubmed_service(), date.today())
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
@@ -597,6 +644,33 @@ def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
 
     rows = repo.list(args.start, args.end)
     print(_to_json(rows) if args.json else render_table(rows))
+    return 0
+
+
+def run_research(args: argparse.Namespace, service: PubMedService, today: date) -> int:
+    """Handle ``research new``: list the feed articles of the range as text or JSON.
+
+    @param args: Parsed CLI arguments for the ``research`` command.
+    @param service: PubMed service.
+    @param today: Default last day of the range.
+    @return: Process exit code: 0 on success, 2 if ``--since`` is after the last day,
+        5 on a PubMed or network failure.
+    """
+    since, until = args.since, args.until or today
+    if since > until:
+        print(f"--since ({since}) is after the last day ({until}).", file=sys.stderr)
+        return 2
+    try:
+        papers = service.new_papers(since, until)
+    except (PubMedError, requests.RequestException) as exc:
+        print(f"Remote service error: {exc}", file=sys.stderr)
+        return 5
+    if args.json:
+        print(_to_json(papers))
+        return 0
+    if papers:
+        print(render_papers(papers))
+    print(f"{len(papers)} articles entered PubMed from {since} to {until}.")
     return 0
 
 
