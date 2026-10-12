@@ -14,8 +14,8 @@ If `PROFILE.md` is missing, this clone is not set up for anyone yet: ask before 
 advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 `plan_inputs.yaml` holds what the person fills in by hand: weekly training schedule, rules
-for the meal plan and the training plan, foods always at home (`pantry`), counted packages
-that run out (`stock`, see "Limited stock"), supplements. Read it before
+for the meal plan and the training plan, the foods at home (`pantry`, each with an optional
+`stock` of counted packages, see "Pantry and stock"), supplements. Read it before
 building or changing a meal plan or a training plan; its rules override defaults. Pantry
 entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill those in
 from the diary when a new food has only a `name`. Template: `plan_inputs.example.yaml`.
@@ -99,8 +99,8 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   `PLAN.json` is `{"date": "YYYY-MM-DD", "entries": [{"meal": "lunch", "product":
   "<YAZIO product id>", "grams": 80}, {"meal": "snack", "recipe": "<YAZIO recipe id>",
   "grams": 120}, ...]}`; write it in the session scratchpad, never in the repo. Ids come
-  from `meals --json` (`food_id`, with `kind` saying product or recipe) or `yazio_id` in
-  the pantry. Each entry has `product` or `recipe`, and `grams` or `portions`. Products
+  from `meals --json` (`food_id`, with `kind` saying product or recipe) or `yazio_id` of a
+  pantry entry. Each entry has `product` or `recipe`, and `grams` or `portions`. Products
   take `grams`. A recipe that `meals` shows in grams (cooked-weight method) takes cooked
   `grams`, the same grams `meals` shows; the command turns them into portions. A recipe
   that `meals` shows in `portion` (real portions, e.g. "Humus di ceci") takes `portions`;
@@ -191,24 +191,35 @@ row per opened package with food, starting grams, opening date and use-by date.
    their use-by date are constraints of the plan.
 4. Remove a row once the food is finished, or thrown away (ask, do not assume).
 
-## Limited stock
+## Pantry and stock
 
-`pantry` holds what the person always rebuys, so a plan can count on it every day.
-Packages they count ("4 lattine", "2 confezioni da 400 g") that run out go in `stock`,
-in the same `plan_inputs.yaml`; the fields are described in `plan_inputs.example.yaml`.
+The **pantry** (dispensa, `pantry` in `plan_inputs.yaml`) lists every food the person has
+at home. The **stock** (scorta) of a pantry entry is its optional `stock` block: the
+packages they counted ("4 lattine", "2 confezioni da 400 g") of a food that runs out. An
+entry without a `stock` block is always at home, so a plan can count on it every day.
+The fields are described in `plan_inputs.example.yaml`.
 
-1. When the person names a food at home with a count, add it to `stock`. `counted` is
-   the first day whose diary the count leaves out: tomorrow when today's diary already
-   holds that food (the count was taken after eating it), today otherwise. Ask for the
-   package grams and, for perishables, the printed date when the diary or YAZIO product
-   does not give them.
-2. Before planning any meal, compute each item's remaining grams: `packages` ×
-   `package_g` minus what the YAZIO diary (`meals`) shows of its `yazio_id` from
-   `counted` on, that day included. Plan only items with grams left; items with a `use_by` are constraints of
-   the plan, nearest date first.
-3. A stock perishable whose package a plan opens also gets an `open_items.md` row. Both
-   lists subtract the same diary grams, so nothing is counted twice.
+A food the rest of the household eats too (e.g. protein powder shared with a partner)
+never gets a `stock` block: the package also shrinks with doses that are not in this
+person's diary, so the count would drift. Ask how much is left when a plan needs it and
+it may be running out.
+
+1. When the person names a food at home with a count, give its pantry entry a `stock`
+   block (add the entry first if it is not there). `counted` is the first day whose diary
+   the count leaves out: tomorrow when today's diary already holds that food (the count
+   was taken after eating it), today otherwise. Ask for the package grams and, for
+   perishables, the printed date when the diary or YAZIO product does not give them.
+2. Before planning any meal, compute each stock's remaining grams: `packages` ×
+   `package_g` minus what the YAZIO diary (`meals`) shows of the entry's `yazio_id` from
+   `counted` on, that day included. Plan an entry with a stock only while it has grams
+   left; stocks with a `use_by` are constraints of the plan, nearest date first.
+3. When a plan opens a package of a perishable that has a stock, the package also gets
+   an `open_items.md` row. The stock and the row subtract the same diary grams, so
+   nothing is counted twice.
 4. When the person buys more, recount: `packages` = what is at home now, `counted` as in
-   rule 1. Remove an item at 0 g, or when the person says it is finished or thrown away.
+   rule 1. When a stock reaches 0 g, or the person says a food with a stock is finished
+   or thrown away, remove the **whole pantry entry**, not only its `stock` block: an
+   entry without the block would count as always at home. An entry without a stock
+   stays when the person finishes a package: they always rebuy it.
 
 Answers in Italian. Code, comments and docs in English.
