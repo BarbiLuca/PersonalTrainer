@@ -241,4 +241,15 @@ it may be running out.
    entry without the block would count as always at home. An entry without a stock
    stays when the person finishes a package: they always rebuy it.
 
+## Nutritionist
+
+`/nutritionist` (launched by the person, about monthly; the advisor may suggest it)
+reviews the real diet of a period (YAZIO diary, training, weight, waist) against
+sports-nutrition research and writes a **report** in `docs/nutrition/reports/`:
+numbered **proposals**, each with its source and evidence level. Its research notes
+live in `docs/nutrition/research/` and its source list in `docs/nutrition/sources.md`;
+it writes nothing else. A report changes no rule by itself: its proposals reach
+`plan_inputs.yaml`, the memories or the YAZIO goals only when the person asks the
+advisor to adopt them, a separate step.
+
 Answers in Italian. Code, comments and docs in English.
