@@ -35,12 +35,12 @@ the second run on it also checks the reviews that entered PubMed since the last 
 (`research new`), and lists the proposals you have not adopted yet under "Already
 proposed" with fresh numbers instead of proposing them again. It changes nothing else.
 After reading a new report, type `/adopt-report` (or `/adopt-report P3` for one
-proposal): Claude Code goes through the open proposals one by one, you adopt (as written
+proposal): the advisor goes through the open proposals one by one, you adopt (as written
 or with changes), decline or leave open each one, and it turns the adopted ones into
 rules in `plan_inputs.yaml`, each ending with a reference to its proposal, and records
 every decision in the report. Run it again when an open proposal becomes decidable (e.g.
 the blood test it waited for is done). This is the only way a proposal becomes a rule:
-asked to apply one by hand, the advisor points you to `/adopt-report`.
+asked to make a proposal's change by hand, the advisor points you to `/adopt-report`.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").

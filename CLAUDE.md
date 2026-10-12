@@ -15,12 +15,12 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 `plan_inputs.yaml` holds what the person fills in by hand: weekly training schedule, rules
 for the meal plan and the training plan, the foods at home (`pantry`, each with an optional
-`stock` of counted packages, see "Pantry and stock"), supplements. Its `diet_rules` and
-`supplements` are read before any diet advice ("Giving diet advice", rule 1); the whole
-file before building or changing a meal plan or a training plan. Its rules override
-defaults. Pantry
-entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill those in
-from the diary when a new food has only a `name`. Template: `plan_inputs.example.yaml`.
+`stock` of counted packages, see "Pantry and stock"), supplements. Rule 1 of
+"Giving diet advice" says which parts to read before any advice; read the whole file
+before building or changing a meal plan or a training plan. Its rules override defaults.
+Pantry entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill
+those in from the diary when a new food has only a `name`. Template:
+`plan_inputs.example.yaml`.
 
 ## Data sources
 
@@ -259,23 +259,22 @@ macro goals only through the **adoption**: `/adopt-report`, launched by the pers
 through them one by one, records each decision in the report (its `Adoption` line) and
 ends every rule it writes with a **rule reference** such as `(P3, report 2026-10-12)`.
 
-- When the person asks to apply an open proposal by hand ("metti la vitamina D a 2000"),
-  leave `plan_inputs.yaml` as it is and answer with the command for them to run:
-  `/adopt-report P<n>`, or `/adopt-report P<n> of <date>` for an Already proposed row. It
-  also takes a different dose or food ("adotta con modifiche"). The vitamin D3 line at
-  2000 IU written by hand on 2026-10-12 is an exception, not a precedent. A rule that no
-  report proposes is an ordinary edit.
+- When the person asks to make the change of an open proposal by hand ("metti la
+  vitamina D a 2000"), leave `plan_inputs.yaml` as it is and answer with the command for
+  them to run: `/adopt-report P<n>`, or `/adopt-report P<n> of <date>` for an Already
+  proposed row. It also takes a different dose or food ("adotta con modifiche"). A rule
+  that no report proposes is an ordinary edit.
 - When the person drops an adopted rule (a line with a rule reference) in a normal
   session, e.g. "le mandorle non mi piacciono":
   1. remove the `diet_rules` and `supplements` lines holding that reference; for a
      `pantry` or `training_rules` line holding it, ask what to do (the food may still be
      at home);
-  2. save a `feedback` memory with the proposal name, the rule and the reason, so
-     `/nutritionist`, which reads the food and supplement memories, knows why before
-     proposing the same change again;
-  3. search the person's Google Calendar (the connector's `search_events`), from today
-     on, for events on the proposal's subject (its food, supplement or test, e.g.
-     "25(OH)D"); ask whether to delete each one found, and delete it only on a yes. When
-     the calendar cannot be read, ask whether such a reminder exists.
+  2. save a `feedback` memory with the proposal name, the rule and the reason:
+     `/nutritionist` reads the food and supplement memories, and this one tells it why
+     the rule was dropped;
+  3. search the person's Google Calendar, from today on, for events on the proposal's
+     subject (its food, supplement or test, e.g. "25(OH)D"); ask whether to delete each
+     one found, and delete it only on a yes. When the calendar cannot be read, ask
+     whether such a reminder exists.
 
 Answers in Italian. Code, comments and docs in English.
