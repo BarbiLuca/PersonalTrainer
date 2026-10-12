@@ -125,7 +125,8 @@ Done when every line above has a number, or a stated reason why it has none.
 One message, numbered, only facts that neither the diary nor the files show and that
 change the analysis: what an estimated entry roughly held when its slot matters to an
 area (a dinner out on a ride day for carbs, say), why a stretch of days is missing,
-supplements taken in the period that `supplements` does not list. No fact to ask:
+supplements taken in the period that `supplements` does not list, where supplements are
+bought when `PROFILE.md` names no shop. No fact to ask:
 skip this step and say so.
 
 The spunti are not discussed here: the referto comes out complete and the person decides
