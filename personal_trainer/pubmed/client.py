@@ -64,13 +64,12 @@ class PubMedClient:
         self._delay_s = DELAY_WITH_KEY_S if settings.api_key else DELAY_WITHOUT_KEY_S
         self._has_requested = False
 
-    def esearch(self, term: str, mindate: date, maxdate: date, datetype: str = ENTREZ_DATE) -> dict[str, Any]:
+    def esearch(self, term: str, mindate: date, maxdate: date) -> dict[str, Any]:
         """PMIDs of the articles matching a query within a date range.
 
         @param term: Entrez query text, e.g. ``creatine[ti] AND meta-analysis[pt]``.
         @param mindate: First day of the range, included.
-        @param maxdate: Last day of the range, included.
-        @param datetype: Entrez date field the range applies to; default the Entrez date.
+        @param maxdate: Last day of the range, included. The range applies to the Entrez date.
         @return: Raw ``esearchresult``: ``{"count", "retmax", "retstart", "idlist": [...]}``, with up to
             ``MAX_RETMAX`` ids.
         @throws PubMedApiError: On an HTTP error, an error message or a body without ``esearchresult``.
@@ -79,7 +78,7 @@ class PubMedClient:
         params = {
             "db": "pubmed",
             "term": term,
-            "datetype": datetype,
+            "datetype": ENTREZ_DATE,
             "mindate": f"{mindate:%Y/%m/%d}",
             "maxdate": f"{maxdate:%Y/%m/%d}",
             "retmax": MAX_RETMAX,

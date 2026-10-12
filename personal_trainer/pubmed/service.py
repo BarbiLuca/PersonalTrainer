@@ -125,6 +125,7 @@ class PubMedService:
         @throws ValueError: If ``since`` is after ``until``.
         @throws PubMedApiError: If a response lacks the expected fields.
         @throws PubMedError: If an area matches more articles than one search returns.
+        @throws requests.RequestException: Network failure.
         """
         if since > until:
             raise ValueError(f"since ({since}) is after until ({until})")
@@ -169,6 +170,6 @@ def _to_paper(pmid: str, document: Any, areas: list[str]) -> Paper:
         pmid=pmid,
         published=document.get("epubdate") or document.get("pubdate") or "",
         journal=document.get("source") or document.get("fulljournalname") or "",
-        areas=areas,
+        areas=tuple(areas),
         title=document.get("title") or "",
     )

@@ -71,14 +71,14 @@ def test_new_papers_merges_an_article_found_by_two_areas_into_one_row():
             pmid="42765482",
             published="2026 Sep 21",
             journal="J Int Soc Sports Nutr",
-            areas=["supplements"],
+            areas=("supplements",),
             title="Resistance training combined with creatine supplementation: a three-level meta-analysis.",
         ),
         Paper(
             pmid="42744290",
             published="2026 Sep 15",
             journal="Int J Sport Nutr Exerc Metab",
-            areas=["carbs-cycling", "supplements"],
+            areas=("carbs-cycling", "supplements"),
             title="UCI Sports Nutrition Project: Position Statement on Nutrition for Cycling.",
         ),
     ]

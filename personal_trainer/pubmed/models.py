@@ -25,5 +25,5 @@ class Paper:
     pmid: str
     published: str
     journal: str
-    areas: list[str]
+    areas: tuple[str, ...]
     title: str

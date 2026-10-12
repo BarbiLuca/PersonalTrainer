@@ -641,12 +641,12 @@ class FakePubMedService:
         from personal_trainer.pubmed.models import Paper
 
         self.papers = list(papers) or [
-            Paper("42765482", "2026 Sep 21", "J Int Soc Sports Nutr", ["supplements"], "Creatine and resistance training."),
+            Paper("42765482", "2026 Sep 21", "J Int Soc Sports Nutr", ("supplements",), "Creatine and resistance training."),
             Paper(
                 "42744290",
                 "2026 Sep 15",
                 "Int J Sport Nutr Exerc Metab",
-                ["carbs-cycling", "supplements"],
+                ("carbs-cycling", "supplements"),
                 "UCI Sports Nutrition Project: Position Statement on Nutrition for Cycling.",
             ),
         ]
