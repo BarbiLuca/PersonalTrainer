@@ -1,6 +1,6 @@
 ---
 name: adopt-report
-description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml, settling conflicts with the rules already there; then the report's fact corrections."
+description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml, settling conflicts with the rules already there, with Google Calendar reminders for the blood tests they need; then the report's fact corrections."
 disable-model-invocation: true
 argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed row (empty: every open proposal, then the fact corrections)"
 ---
@@ -9,12 +9,16 @@ You are the **advisor** of the person this clone belongs to, running the **adopt
 the last Nutritionist report (both terms in `CONTEXT.md`, "Nutrition review"). The person
 decides proposal by proposal; you turn each adopted proposal into rules in
 `plan_inputs.yaml` that every later session follows, keep the rules already there
-consistent with it, and record each decision in the report. Then the person accepts or
-declines, one by one, the fact corrections the report raises.
+consistent with it, put the blood tests it needs in Google Calendar, and record each
+decision in the report. Then the person accepts or declines, one by one, the fact
+corrections the report raises.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root, with the
   sandbox disabled (TLS proxy).
-- **Write scope.** Two files only, both with the Edit tool: `plan_inputs.yaml` (sections
+- **Write scope.** Two files and one calendar. The calendar is the person's primary
+  Google Calendar: blood-test events only, created, updated or deleted after the person's
+  yes (calendar gate, step 3). Blood tests live there alone: `plan_inputs.yaml` holds no
+  list of them. The two files, both with the Edit tool: `plan_inputs.yaml` (sections
   `diet_rules`, `supplements`, `pantry`, `training_rules`) and the last report (its
   Adoption and correction lines). In a git worktree both live in the main clone, outside
   the sandbox's writable paths, so shell redirects there fail with "Operation not
@@ -41,7 +45,7 @@ Terms used below:
 
   ```
   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
-  - **Adoption**: adopted 2026-10-13 → supplements; changes: 2000 IU instead of 1000 IU (Luca)
+  - **Adoption**: adopted 2026-10-13 → supplements; changes: 2000 IU instead of 1000 IU (Luca); calendar: found 2027-01-15
   - **Adoption**: adopted 2026-10-13 → protein goal 166 → 180 g, set by Luca in the YAZIO app
   - **Adoption**: declined 2026-10-13
   - **Adoption**: open, no blood-test date yet
@@ -49,7 +53,9 @@ Terms used below:
 
   The date is the day of the decision. Several destinations join with ` + `
   (`→ diet_rules + pantry`). A proposal is **open** with no Adoption line or with one
-  that starts `open`; **adopted** and **declined** are final.
+  that starts `open`; **adopted** and **declined** are final. `open, no blood-test date
+  yet` is a blood-test proposal adopted without a test date: its rules are already in
+  `plan_inputs.yaml`, and only the date is missing (calendar gate, step 3).
 - **Reference**: ` (P<n>, report <date>)` at the end of every rule that carries an
   adopted proposal, `<date>` being the report where the proposal was first made (the last
   report's date for `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by
@@ -73,6 +79,16 @@ Terms used below:
   names it, **not declared** otherwise. The proposal's own referenced
   line, its replaced line and its overlapping lines (step 2) are not conflicts: they
   have their own handling.
+- **Blood-test proposal**: a proposal whose `Blood test` field names a test (anything but
+  "no"): P4 (serum 25(OH)D after at least 3 months) and P5 (cystatin C at the next
+  routine test) of 2026-10-12.
+- **Blood-test event**: an all-day event of the primary calendar, dated on or after the
+  origin report's date, whose description holds that date and the proposal's `P<n>` as
+  a whole word (`P1` does not match `P14`). It **cites** that proposal. Both wordings
+  count: `(P4, report 2026-10-12)`, which this skill writes, and "Referto nutrizionista
+  2026-10-12, proposte P4 e P5", which Luca wrote by hand in the event of 2027-01-15,
+  "Analisi del sangue: vitamina D (25-OH) + cistatina C". One event is one blood draw and
+  may cite several proposals.
 - **Fact correction**: a fact of the last report, outside its proposals, that says what
   `plan_inputs.yaml` should hold and does not, e.g. "Omegor Vitality 1000, 2
   capsules/day, is not listed in `supplements`". It is written without a reference, and
@@ -130,26 +146,50 @@ For every proposal in the queue, find its **existing rules**:
   rides, "colazione sempre dolce" for a savoury breakfast) is the usual case. Also note
   the memories that contradict the proposal.
 
+And its **events**:
+
+- **own**: for a blood-test proposal, every blood-test event that cites it;
+- **replaced**: with `Replaces`, every blood-test event dated today or later that cites
+  the replaced proposal (`P<n>` and the `<date>` of `Replaces`); an earlier one is no
+  longer a reminder.
+
+For each event note its title, date, id, and every proposal it cites. Search with the
+connector's `list_events` on the primary calendar: `fullText` the report date the event
+must hold, `startTime` that date (today, for replaced events) at `T00:00:00`, `endTime`
+two years after today, `pageSize` 250; then keep the events whose description cites the
+proposal. `list_events` matches the words verbatim, which a check against duplicates
+needs, and its default window is only the next 7 days, so both bounds are always passed.
+The connector's tools (`mcp__claude_ai_Google_Calendar__list_events`, `create_event`,
+`update_event`, `delete_event`) are deferred: load the four with one ToolSearch
+`select:` call. When they do not load and the queue holds a blood-test proposal or a
+`Replaces`, stop and say the Google Calendar connector is not available: without the
+search, this run or the next could create a second event for the same test.
+
 Fact corrections have their own step, step 5.
 
 Done when every proposal in the queue has each field its section holds (Diary, Proposal,
 Replaces, Depends on, Why, Expected effect, Alternatives in the note, Habits, Cost, Blood
-test) and its lists of referenced, replaced, overlapping and conflicting lines, each
-possibly empty, with every line of the four sections read against it.
+test), its lists of referenced, replaced, overlapping and conflicting lines, each
+possibly empty, with every line of the four sections read against it, and its own and
+replaced events, each possibly empty.
 
 ## 3. Decide, one proposal at a time
 
 For each proposal of the queue, in order:
 
 **Referenced line found.** A previous run stopped between the rule and the Adoption line
-(step 4). Leave every referenced line as it is. When the proposal needs a line in
+(step 4), or adopted a blood-test proposal without a test date (`open, no blood-test date
+yet`). Leave every referenced line as it is. When the proposal needs a line in
 another section that holds no reference yet (a pantry entry next to a `diet_rules` line,
 say), ask the person about that line alone, and write it on a yes. A replaced line still
 in the file is removed now: the new rule already stands in its place. Conflicts still
-found go through the conflict gate below. Then write the Adoption line (step 4):
+found go through the conflict gate below, then the calendar gate below runs. Then write
+the Adoption line (step 4):
 `adopted <today> → <sections of the referenced lines>; changes:` the differences between
 those lines and the proposal, or `none`; `rules changed:` names the replaced line removed
-now, when there was one. Lines the stopped run already removed or rewrote leave no trace
+now, when there was one; `calendar:` as the gate settled it. When the gate leaves the
+blood-test date unknown, the line is `open, no blood-test date yet` instead. Lines the
+stopped run already removed or rewrote leave no trace
 in the file: say so to the person, with no guess at what they were. Tell the person in
 one sentence, naming any line removed, then go to the next proposal.
 
@@ -161,13 +201,14 @@ read the report:
    Already proposed row, its `Now:` value next to the number of the origin report;
 3. the expected effect and the evidence level the report gives it;
 4. the cost (€/day and €/month for a supplement, or "nessuno");
-5. the habit it changes or depends on, from Habits, and a blood test it needs;
+5. the habit it changes or depends on, from Habits, and a blood test it needs, with its
+   own events (title and date) or "nessun promemoria in calendario";
 6. the existing rules: each overlapping line quoted, with how it differs from the
    proposal ("oggi in `supplements` c'è D3 2000 UI, la proposta dice 1000 UI"); the pantry
    notes and memories on the same food;
 7. with `Replaces`: the replaced line quoted, then the line that takes its place (or
    "tolta", when the new rule goes elsewhere), or that no line holds the reference any
-   more;
+   more; its replaced events (title and date);
 8. each conflicting line quoted, with its section, why it clashes, and "dichiarato dal
    report" or "non dichiarato dal report"; the memories that contradict the proposal;
 9. what adopting writes, word for word (see "Where an adopted proposal goes"), and the
@@ -180,7 +221,8 @@ Then ask for one of four outcomes:
 - **adotta con modifiche**: the person says what changes (another dose, another food);
   the rule says the proposal with those changes, and the Adoption line lists them;
 - **rifiuta**;
-- **lascia open**: ask the reason in a few words (e.g. no date for the blood test yet).
+- **lascia open**: ask the reason in a few words (e.g. finishing the current tub
+  first); the Adoption line is `open, <reason>`.
 
 **Conflict gate.** When the answer is an adoption, ask about each conflicting line that
 still clashes with the rule as adopted (a change the person asked for may settle one),
@@ -189,6 +231,37 @@ declared or not, before writing anything: the line **resta così**
 che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. For a
 pantry note, "tolta" takes the rule out of the note; the entry itself stays, since it
 says a food is at home. Nothing is written until every conflicting line has its answer.
+
+**Calendar gate.** When the answer is an adoption, after the conflict gate and before
+writing anything, settle the calendar part of the Adoption line, `calendar:`:
+
+- **Own event found**: nothing to create, the reminder is there. Say so with its title
+  and date (P4 and P5 of 2026-10-12 find the event of 2027-01-15). `calendar: found
+  <date>`. This is the third check against duplicates, after the state and the
+  reference. When its description contradicts the rule as adopted (the event of
+  2027-01-15 says D3 2000 UI/giorno; P4 adopted as written says 1000 UI), quote both and
+  ask whether to correct the description; on a yes, `calendar: found <date>, description
+  updated`.
+- **Blood-test proposal, no own event**: when a test date is known in this run (the
+  person gave one for an earlier proposal, or this run wrote a blood-test event), ask
+  "aggiungo il promemoria il <date>?"; otherwise ask "sai quando farai le prossime
+  analisi? Vuoi che aggiunga un promemoria?", giving the earliest date the `Blood test`
+  field allows ("after at least 3 months": today + 3 months) as information only. Then:
+  - a date and yes: the event is written at step 4 (see "Blood-test event" there);
+    `calendar: created <date>`, or `calendar: updated <date>` when it joins an event
+    already on that date;
+  - no reminder wanted, with or without a date: `calendar: none (Luca)`;
+  - a reminder wanted but no date: the rules are written all the same, and the Adoption
+    line is `open, no blood-test date yet`. The next run finds the referenced lines and
+    asks only the date.
+- **Replaced event found**: quote it (title, date) and ask "lo cancello?". When it also
+  cites a proposal other than the replaced one (the event of 2027-01-15 serves P4 and
+  P5), name it, say that deleting the event takes that reminder away too, and recommend
+  keeping it. On a yes: `calendar: deleted <date> (P<n> of <date>)`.
+
+Several outcomes join with `, ` (`calendar: created 2027-04-20, deleted 2027-01-15 (P4 of
+2026-10-12)`). A proposal with no blood test and no replaced event has no `calendar:`
+part.
 
 Where an adopted proposal goes:
 
@@ -214,35 +287,73 @@ P4 of 2026-10-12, with `supplements` holding D3 at 2000 UI without reference, "a
 così" rewrites it to 1000 UI; keeping 2000 UI is "adotta con modifiche", `changes: 2000
 IU instead of 1000 IU`.
 
-Done when the person has answered for this proposal, and at the conflict gate for every
-conflicting line. Then step 4, then the next proposal.
+Done when the person has answered for this proposal, at the conflict gate for every
+conflicting line, and at the calendar gate for its blood test and every replaced event.
+Then step 4, then the next proposal.
 
 ## 4. Write
 
 For the proposal just decided:
 
-1. **adopted**: edit `plan_inputs.yaml` in this order: the new rule (a replaced line
+1. **adopted** (an adoption left `open, no blood-test date yet` too): edit
+   `plan_inputs.yaml` in this order: the new rule (a replaced line
    rewritten in place counts as the new rule), then the replaced line removed when the
    rule went elsewhere, then the conflict gate's rewrites and removals. Then check that
    the file still parses: `ruby -ryaml -e 'YAML.load_file("plan_inputs.yaml")'` (no
    output = valid). On an error, fix the edit before going on.
-2. Write the Adoption line in the report with Edit. For a proposal: a new last bullet of
+2. **Calendar**, as the calendar gate settled it: the blood-test event created or updated
+   (see "Blood-test event" below), a found event's description corrected
+   (`update_event` with `description` only), then each replaced event deleted with
+   `delete_event`.
+   Give the person the link (`htmlLink`) of each event created or updated.
+3. Write the Adoption line in the report with Edit. For a proposal: a new last bullet of
    its section, right after its current last bullet and before the next heading (use that
    bullet and the heading as the Edit's anchor, so it is unique). For an Already proposed
    row: an indented bullet right under the row. An existing `open` line is replaced, never
-   doubled. When lines were rewritten or removed, the line ends with `; rules changed:`
-   and each one in short with its section:
+   doubled. When lines were rewritten or removed, the line goes on with `; rules
+   changed:` and each one in short with its section; the `calendar:` part of the gate
+   comes last:
 
    ```
    - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none; rules changed: training_rules "bici max 90 minuti" → max 120 minuti
+   - **Adoption**: adopted 2026-10-13 → supplements; changes: none; calendar: created 2027-01-20
    ```
 
 The order matters: the rule goes first, so a run that stops halfway leaves a referenced
-line, which the next run completes (step 3).
+line, which the next run completes (step 3); the event goes before the Adoption line, so
+that run finds it as an own event instead of creating a second one, while an `adopted`
+line written first would end the proposal with no event.
+
+**Blood-test event.** A copy of the event of 2027-01-15, which Luca made by hand:
+
+- `create_event` on the primary calendar: `summary` "Analisi del sangue: <tests joined
+  by ' + '>" ("vitamina D (25-OH) + cistatina C"); `allDay` true, `startTime`
+  `<date>T00:00:00`, `endTime` the next day at `T00:00:00`; `availability`
+  `AVAILABILITY_FREE`; `overrideReminders` two `popup` reminders, 9540 and 900 minutes.
+  For an all-day event the minutes count back from midnight of its day: 7 days before at
+  09:00, and the day before at 09:00.
+- `description`, plain text in Italian, in this order:
+  1. what the test checks, and since when ("Controllo dopo 3 mesi di vitamina D3 1000
+     UI/giorno, iniziata il 2026-10-13."), then the reference `(P<n>, report <date>)` of
+     each proposal it serves;
+  2. "Da chiedere esplicitamente (non sono nel pannello standard):", one bullet per test,
+     with the names the lab uses and the starting value with its date, from the
+     proposal's Diary;
+  3. "Prima del prelievo:" what to keep doing or stop, from the proposal (P5: creatine
+     dose unchanged in the weeks before);
+  4. "Dopo:" what a result changes, from the proposal, its Expected effect and its
+     Alternatives in the note only; then "Portare i referti al personal trainer."
+- **An "Analisi del sangue" event already on that date** (`list_events` over that day):
+  one blood draw, one event. `update_event` it with `summary` and `description` only:
+  the new test joins the title with ` + `, its bullet, its "Prima"/"Dopo" lines and its
+  reference join the description, and the rest of the text stays as written. Any other
+  field passed to `update_event` would overwrite the event's own (the reminders above
+  all).
 
 Done when the proposal's Adoption line is in the report and, if adopted, its lines are in
 `plan_inputs.yaml`, the replaced line is gone or rewritten, every conflict gate answer is
-in the file, and the file parses.
+in the file, the file parses, and every event the calendar gate settled is created,
+updated or deleted.
 
 ## 5. Fact corrections
 
@@ -286,10 +397,14 @@ in `plan_inputs.yaml`.
 One message in Italian:
 
 - one line per proposal of the queue: name, title, state, and where it was written (the
-  section, and the rule in short) or the reason it stays open;
+  section, and the rule in short) or the reason it stays open (for `no blood-test date
+  yet`: the rules are in force, and `/adopt-report P<n>` adds the reminder once the date
+  is known);
 - the rules removed or rewritten, replaced lines and conflicts alike: section, old →
   new or "tolta", and the proposal that changed it; the conflicting lines kept as they
   are; the memories that now contradict an adopted rule (they stay as they are);
+- the blood-test events created, updated and deleted (title, date, link of the ones
+  still in the calendar), and the ones found already there; or "nessun evento";
 - the fact corrections accepted (section and line) and declined; after a run with an
   argument, the number of undecided corrections and that `/adopt-report` without
   argument handles them;
