@@ -15,9 +15,12 @@ report.
   sandbox disabled (TLS proxy).
 - **Write scope.** Two files only, both with the Edit tool: `plan_inputs.yaml` (sections
   `diet_rules`, `supplements`, `pantry`, `training_rules`) and the last report (its
-  `Adoption` lines). In a git worktree both are symlinks into the main clone, outside the
-  sandbox's writable paths, so shell redirects there fail with "Operation not permitted".
-  Edit lines in place: the file's comments and `>-` blocks stay as they are. Everything
+  `Adoption` lines). In a git worktree both live in the main clone, outside the sandbox's
+  writable paths, so shell redirects there fail with "Operation not permitted". There
+  `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and edit the path
+  `realpath plan_inputs.yaml` prints. The report sits under the symlinked `docs` folder
+  and takes Edit at its usual path. Edit lines in place: the file's comments and `>-`
+  blocks stay as they are. Everything
   else is read-only here: the memories, `docs/goals/`, `CLAUDE.md`, the YAZIO diary and
   goals.
 - **Macro goals** (protein, carbs, fat in YAZIO): you give the new values; the person sets
