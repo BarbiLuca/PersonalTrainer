@@ -243,7 +243,8 @@ writing anything, settle the calendar part of the Adoption line, `calendar:`:
   ask whether to correct the description; on a yes, `calendar: found <date>, description
   updated`.
 - **Blood-test proposal, no own event**: when a test date is known in this run (the
-  person gave one for an earlier proposal, or this run wrote a blood-test event), ask
+  person gave one for an earlier proposal, or this run found or wrote a blood-test event
+  for one), ask
   "aggiungo il promemoria il <date>?"; otherwise ask "sai quando farai le prossime
   analisi? Vuoi che aggiunga un promemoria?", giving the earliest date the `Blood test`
   field allows ("after at least 3 months": today + 3 months) as information only. Then:
@@ -254,10 +255,15 @@ writing anything, settle the calendar part of the Adoption line, `calendar:`:
   - a reminder wanted but no date: the rules are written all the same, and the Adoption
     line is `open, no blood-test date yet`. The next run finds the referenced lines and
     asks only the date.
-- **Replaced event found**: quote it (title, date) and ask "lo cancello?". When it also
-  cites a proposal other than the replaced one (the event of 2027-01-15 serves P4 and
-  P5), name it, say that deleting the event takes that reminder away too, and recommend
-  keeping it. On a yes: `calendar: deleted <date> (P<n> of <date>)`.
+- **Replaced event found**: quote it (title, date) and ask "lo cancello?". On a yes:
+  `calendar: deleted <date> (P<n> of <date>)`; on a no: `calendar: kept <date> (P<n> of
+  <date>)`. When it also cites a proposal other than the replaced one (the event of
+  2027-01-15 serves P4 and P5), name it, say that deleting the event takes that reminder
+  away too, and offer a third answer instead, **togli solo <test>**: the replaced
+  proposal's test, lines and reference come out of the title and description, the rest
+  stays (`calendar: <test> removed from <date> (P<n> of <date>)`). When this proposal's
+  own reminder goes into that same event (same date), nothing is deleted or removed: the
+  update rewrites the replaced proposal's lines into this proposal's.
 
 Several outcomes join with `, ` (`calendar: created 2027-04-20, deleted 2027-01-15 (P4 of
 2026-10-12)`). A proposal with no blood test and no replaced event has no `calendar:`
@@ -304,7 +310,8 @@ For the proposal just decided:
 2. **Calendar**, as the calendar gate settled it: the blood-test event created or updated
    (see "Blood-test event" below), a found event's description corrected
    (`update_event` with `description` only), then each replaced event deleted with
-   `delete_event`.
+   `delete_event` or stripped of the replaced test (`update_event` with `summary` and
+   `description` only).
    Give the person the link (`htmlLink`) of each event created or updated.
 3. Write the Adoption line in the report with Edit. For a proposal: a new last bullet of
    its section, right after its current last bullet and before the next heading (use that
