@@ -346,6 +346,8 @@ one.
 
 - **Diary**: what the data shows, with its numbers.
 - **Proposal**: the change, in real foods, grams and times.
+- **Depends on** (only when a fact it rests on is still open): the fact, and what changes
+  if it goes the other way.
 - **Why**: the claim, source, evidence level, [[<slug>]].
 - **Expected effect**: how much it should change (grams, kcal, a blood value), with
   source and level, or "not quantified in the note".
@@ -375,4 +377,5 @@ done (new and updated notes), reused and deferred, any doctor flag, and that the
 take effect only once the person asks the advisor to take them on board.
 
 Done when the report exists with all six sections, every proposal has a note link, a
-source and a level, and the closing message is sent.
+source and a level, Expected effect, Alternatives in the note and Habits filled in, and
+the closing message is sent.
