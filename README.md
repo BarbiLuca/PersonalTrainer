@@ -33,8 +33,14 @@ reviews your real diet against sports-nutrition research and writes a report: nu
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
 the second run on it also checks the reviews that entered PubMed since the last report
 (`research new`), and lists the proposals you have not adopted yet under "Already
-proposed" with fresh numbers instead of proposing them again. It changes nothing else;
-you ask the advisor afterwards to apply the proposals you accept.
+proposed" with fresh numbers instead of proposing them again. It changes nothing else.
+After reading a new report, type `/adopt-report` (or `/adopt-report P3` for one
+proposal): Claude Code goes through the open proposals one by one, you adopt (as written
+or with changes), decline or leave open each one, and it turns the adopted ones into
+rules in `plan_inputs.yaml`, each ending with a reference to its proposal, and records
+every decision in the report. Run it again when an open proposal becomes decidable (e.g.
+the blood test it waited for is done). This is the only way a proposal becomes a rule:
+asked to apply one by hand, the advisor points you to `/adopt-report`.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
@@ -105,10 +111,10 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements and the catalogue copy |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, counted packages that run out, supplements. Template and comments in `plan_inputs.example.yaml` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, counted packages that run out, supplements. Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
-| `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run) |
+| `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open |
 
 `PROFILE.md` has no template. `CLAUDE.md` says that where the two disagree, `PROFILE.md`
 wins, so this is where you correct anything in the shared rules that does not fit you.
@@ -285,7 +291,7 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
-.claude/skills/     Claude Code project skills (/plan-menu, /nutritionist), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
