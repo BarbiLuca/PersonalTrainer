@@ -185,7 +185,9 @@ Rules for the properties:
 Rules for the body:
 
 - Every claim carries its source and its level.
-- Give practical numbers: g/kg/day, doses, timing, amounts of food.
+- Give practical numbers: g/kg/day, doses, timing, amounts of food. A number no source
+  states as such (a unit conversion, a range combining several sources) says it is
+  derived, shows the calculation and names the sources it combines.
 - For a supplement, also cover: safety and known side effects, whether it needs a
   prescription in the EU, and whether the need depends on a blood test (e.g. vitamin D,
   iron, B12), naming the test.
@@ -196,12 +198,12 @@ Reply to the caller with exactly three blocks, always all three:
 
 ```
 ## Summary
-At most 20 lines, counted: the answer, the main conclusion's level, at most 5 key
-sources (author, year, PMID or DOI); the full list stays in the note. Feed PMIDs
+At most 20 lines, counted: the answer, the main conclusion's level, a list of at most
+5 key sources (author, year, PMID or DOI); the full list stays in the note. Feed PMIDs
 skipped as off topic, if any.
 
 ## Note
-docs/nutrition/research/<slug>.md (new | updated)
+The note path exactly as given, relative to the repo root, then (new | updated)
 
 ## New sources
 - <section> | <name> | <domain>
