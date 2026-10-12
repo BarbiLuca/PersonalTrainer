@@ -20,7 +20,7 @@ the `nutrition-researcher` subagent and reused by later runs until its `review_b
   `docs/nutrition/sources.md`, and the research notes (through the researchers). Every
   other file and service is read-only for this skill: `plan_inputs.yaml`, the YAZIO
   diary and goals, the memories, `docs/goals/`. Taking proposals on board (adoption) is
-  a separate step the person asks the advisor for later.
+  a separate step, `/adopt-report`, that the person runs later.
 - Write under `docs/` with the Write and Edit tools, which create missing folders. In a
   git worktree `docs` is a symlink to the main clone, outside the sandbox's writable
   paths: shell `mkdir`, `rm` or redirects there fail with "Operation not permitted".
@@ -60,12 +60,31 @@ Terms used below:
   guidelines, position stands) that entered PubMed in a date range, found by one fixed
   query per area of step 5. Each row has PMID, date, journal, the areas whose query found
   it, and title; no abstract. Used from the second run on (step 5).
-- **Carried proposal**: a proposal of an earlier report that is not adopted yet. The
-  `adopted` property is set per report (how adoption works is Linear LB-31): when the
-  last report has `adopted: false`, every proposal in it is carried, and so is every row
-  of its Already proposed section except those marked "no longer applies". When it has
-  `adopted: true`, nothing is carried. A carried proposal keeps the name of its origin,
-  `P<n> of <report date>`.
+- **Adoption line**: the state of one proposal, written by `/adopt-report` (never by
+  this skill) under a proposal of the last report or under a row of its Already
+  proposed section:
+
+  ```
+  - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
+  - **Adoption**: declined 2026-10-13
+  - **Adoption**: open, no blood-test date yet
+  ```
+
+  The first word after `**Adoption**:` is the state: adopted, declined or open. No
+  Adoption line means open.
+- **Open proposal**: a proposal the person has neither adopted nor declined: a proposal
+  of the last report, or a row of its Already proposed section not marked "no longer
+  applies", whose Adoption line is missing or says open. An open proposal keeps the
+  name of its origin, `P<n> of <report date>`: a proposal P3 of the last report is "P3
+  of <last report's date>", an Already proposed row keeps the name it already has.
+- **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
+  (`diet_rules`, `supplements`, `pantry`, `training_rules`), written by `/adopt-report`
+  when it turns an adopted proposal into that rule; `(P3, report 2026-10-12)` names the
+  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person.
+  The Adoption line, not the rule reference, says whether a proposal of the last report
+  is open: a rule reference to an open proposal means its adoption was left half done.
+  List that proposal under Already proposed like any open one, and say in Open
+  questions that `/adopt-report` should finish it.
 
 ## 1. Period and preconditions
 
@@ -91,17 +110,19 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
 ## 2. Read
 
 - `PROFILE.md` and the documents it says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `supplements`, `diet_rules`, `training_rules`, `pantry`.
+- `plan_inputs.yaml`: `supplements`, `diet_rules`, `training_rules`, `pantry`, and in
+  them every rule reference.
 - The clone's memories (Claude Code's auto-memory for this repo; its `MEMORY.md` index
   is in your context): every memory about food, portions, meals or supplements, opened in
   full. `feedback-supplement-proposals` is always one of them when it exists.
 - The properties (`topic`, `question`, `area`, `evidence`, `review_by`, `sources`) of
   every note in `docs/nutrition/research/`.
 - `docs/nutrition/sources.md`.
-- The last report, in full: `date`, `period_to`, `adopted`, each proposal (title and its
-  Diary numbers), its Already proposed rows, the facts in its Data used, its Open
-  questions (open facts, deferred research with any PMIDs) and its Feed line. Of the
-  report before it, only the Feed line (for the three-run rule of step 5).
+- The last report, in full: `date`, `period_to`, each proposal (title, its Diary numbers
+  and its Adoption line, if any), its Already proposed rows (each with its Adoption line,
+  if any), the facts in its Data used, its Open questions (open facts, deferred research
+  with any PMIDs) and its Feed line. Of the report before it, only the Feed line (for
+  the three-run rule of step 5).
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
 the supplements taken with doses, the shops where `PROFILE.md` says supplements are
@@ -109,8 +130,10 @@ bought (none named: ask in step 4), the food rules from memories and `diet_rules
 **habits** (the eating and training patterns `PROFILE.md`, `CONTEXT.md` and
 `training_rules` declare as fixed, e.g. a social dinner after rides, a cap on ride
 length), the foods the memories say are shared with others, each existing note with
-its question and whether it is **valid** (`review_by` ≥ today), and, with a last report,
-the carried proposals, its deferred research and the facts it left open.
+its question and whether it is **valid** (`review_by` ≥ today), the rules with a rule
+reference (rule, `P<n>` and report date), and, with a last report, its proposals and
+Already proposed rows split into open, adopted and declined, its deferred research and
+the facts it left open.
 
 ## 3. Data of the period
 
@@ -154,7 +177,7 @@ Compute, on complete days only:
 - weight: the 7-day mean of the 7 days before `period_from` and of the last 7 days of
   the period, and the change per week between them; waist readings in the period;
 - training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count);
-- for each carried proposal, the number its Diary line uses (days with pecans, food
+- for each open proposal, the number its Diary line uses (days with pecans, food
   logged during rides...), computed the same way on this period. A proposal whose number
   the diary does not show (a supplement started or not, a blood test) gets it in step 4.
 
@@ -169,7 +192,7 @@ supplements taken in the period that `supplements` does not list, where suppleme
 bought when `PROFILE.md` names no shop. A fact the last report's Data used records (a
 supplement dose, a blood test) is known: do not ask it again unless this period's data
 contradicts it. A fact its Open questions left open (a label not read, say) may be asked
-once more when a proposal or a carried proposal rests on it. For a carried proposal whose
+once more when a proposal or an open proposal rests on it. For an open proposal whose
 number the diary does not show, ask whether it was done (the supplement started, the
 test taken, and its result). No fact to ask:
 skip this step and say so.
@@ -213,7 +236,7 @@ quoted in a note gives (fibre at 30 g/day against 25 g, say) needs no topic: mar
 topic like any other area.
 
 Every deferred research of the last report is a topic of this run too, with its PMIDs.
-So is the question of every note a carried proposal cites, when that note is no longer
+So is the question of every note an open proposal cites, when that note is no longer
 valid.
 
 For each topic: a valid note whose `question` answers it → reuse that note; otherwise it
@@ -327,15 +350,21 @@ every cited domain (or journal) exactly once.
 
 Draft the proposals from the step 3 numbers and the notes, following these rules:
 
-- **Carried proposals first.** For each carried proposal, take its step 3 number (or the
+- **Open proposals first.** For each open proposal, take its step 3 number (or the
   step 4 answer), next to the number the last report gave it (its Diary number, or the
   "Now" of its Already proposed row), and judge it: **still applies**, or **no longer
   applies** with the reason (the diary already meets it, a recheck changed the note, the
-  person stopped the habit it targeted). A draft that proposes the same change as a
-  carried proposal (same food, supplement, dose or target) is not new: drop it, the
-  carried proposal's row already covers it. A draft that changes a carried proposal
-  (another dose, another food) is a new proposal, and the carried row says "no longer
+  person stopped the habit it targeted). A draft that proposes the same change as an
+  open proposal (same food, supplement, dose or target) is not new: drop it, the open
+  proposal's row already covers it. A draft that changes an open proposal (another
+  dose, another food) is a new proposal, and the open proposal's row says "no longer
   applies: replaced by P<n>".
+- **Adopted and declined proposals are not presented again.** A draft that proposes the
+  same change as a rule with a rule reference (already adopted) or as a declined
+  proposal of the last report: drop it. A draft that changes a rule with a rule
+  reference (another dose, another food, the rule removed) is a new proposal with the
+  field `Replaces: P<n> of <date>`, `P<n>` and `<date>` taken from that rule's reference,
+  so that `/adopt-report` removes or rewrites the old rule.
 
 - Each proposal starts from what the diary shows (a number from step 3), proposes one
   change, and cites at least one note as `[[<slug>]]` with the source and evidence level
@@ -381,7 +410,8 @@ search price may follow as an indication, with the date of the search.
 Done when every proposal has its diary numbers, its change, its note link, and a source
 and level for each of its numbers, every proposed supplement has, for each shop, a
 cost per day and per month or "price not read on the page" with the reason and the link,
-and every carried proposal has its updated number and its judgement.
+every open proposal has its updated number and its judgement, and every proposal that
+changes a rule with a rule reference has its `Replaces`.
 
 ## 8. Write the report
 
@@ -392,7 +422,6 @@ Write `docs/nutrition/reports/<today>.md` in English with the Write tool:
 date: <today>
 period_from: <period_from>
 period_to: <period_to>
-adopted: false
 ---
 
 # Report <today>
@@ -424,6 +453,8 @@ one.
 
 - **Diary**: what the data shows, with its numbers.
 - **Proposal**: the change, in real foods, grams and times.
+- **Replaces** (only when the change alters a rule with a rule reference):
+  P<n> of <date>, as that rule's reference gives them.
 - **Depends on** (only when a fact it rests on is still open): the fact, and what changes
   if it goes the other way.
 - **Why**: the claim, source, evidence level, [[<slug>]].
@@ -441,15 +472,18 @@ one.
   (was <the number the last report gave>), or "Now: no new data in the period". Still
   applies. | No longer applies: <reason>.
 
-One row per carried proposal, oldest report first. "None: first report." on a first run;
-"None: the last report was adopted." when nothing is carried.
+One row per open proposal, oldest report first. "None: first report." on a first run;
+"None: the last report has no open proposal." when step 2 found none.
+
+Write no Adoption line, under Proposals or here: `/adopt-report` writes them.
 
 ## Open questions
 
 Facts not clarified in step 4, kcal problems for the monthly review, sections of the
 source list still without sources, feed areas caught by the three-run rule (area and
 the three ranges), deferred research (topic and area, one per line, with its feed
-PMIDs), areas marked no research needed (number and target).
+PMIDs), areas marked no research needed (number and target), adoptions left half done (a
+rule reference to an open proposal, with the `/adopt-report P<n>` that finishes it).
 
 ## Research notes
 
@@ -460,11 +494,11 @@ PMIDs), areas marked no research needed (number and target).
 
 Close with a message in Italian: the report's path, the number of proposals, the research
 done (new, updated and rechecked notes), reused and deferred, the feed (articles found
-and picked, or why it did not run), how many proposals are carried and how many of them
-no longer apply, any doctor flag, and that the proposals take effect only once the
-person asks the advisor to take them on board.
+and picked, or why it did not run), how many open proposals are listed again and how
+many of them no longer apply, any doctor flag, and that the proposals take effect only
+after `/adopt-report`, which the person runs to adopt, decline or leave open each one.
 
 Done when the report exists with all six sections, every proposal has a note link, a
 source and a level, Expected effect, Alternatives in the note and Habits filled in, every
-carried proposal has its Already proposed row and none of them is repeated under
+open proposal has its Already proposed row and none of them is repeated under
 Proposals, and the closing message is sent.
