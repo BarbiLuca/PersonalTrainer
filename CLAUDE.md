@@ -199,10 +199,10 @@ packages they counted ("4 lattine", "2 confezioni da 400 g") of a food that runs
 entry without a `stock` block is always at home, so a plan can count on it every day.
 The fields are described in `plan_inputs.example.yaml`.
 
-A food the rest of the household eats too (protein powder shared with a partner, a
-homemade cake) never gets a `stock` block: the package also shrinks with doses that are
-not in this person's diary, so the count would drift. Ask how much is left when a plan
-needs it and it may be running out.
+A food the rest of the household eats too (e.g. protein powder shared with a partner)
+never gets a `stock` block: the package also shrinks with doses that are not in this
+person's diary, so the count would drift. Ask how much is left when a plan needs it and
+it may be running out.
 
 1. When the person names a food at home with a count, give its pantry entry a `stock`
    block (add the entry first if it is not there). `counted` is the first day whose diary
@@ -211,13 +211,15 @@ needs it and it may be running out.
    perishables, the printed date when the diary or YAZIO product does not give them.
 2. Before planning any meal, compute each stock's remaining grams: `packages` ×
    `package_g` minus what the YAZIO diary (`meals`) shows of the entry's `yazio_id` from
-   `counted` on, that day included. Plan only entries with grams left; stocks with a
-   `use_by` are constraints of the plan, nearest date first.
-3. A perishable with a stock whose package a plan opens also gets an `open_items.md` row.
-   Both lists subtract the same diary grams, so nothing is counted twice.
+   `counted` on, that day included. Plan an entry with a stock only while it has grams
+   left; stocks with a `use_by` are constraints of the plan, nearest date first.
+3. When a plan opens a package of a perishable that has a stock, the package also gets
+   an `open_items.md` row. The stock and the row subtract the same diary grams, so
+   nothing is counted twice.
 4. When the person buys more, recount: `packages` = what is at home now, `counted` as in
-   rule 1. When a stock reaches 0 g, or the person says the food is finished or thrown
-   away, remove the **whole pantry entry**, not only its `stock` block: an entry without
-   the block would count as always at home.
+   rule 1. When a stock reaches 0 g, or the person says a food with a stock is finished
+   or thrown away, remove the **whole pantry entry**, not only its `stock` block: an
+   entry without the block would count as always at home. An entry without a stock
+   stays when the person finishes a package: they always rebuy it.
 
 Answers in Italian. Code, comments and docs in English.

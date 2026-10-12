@@ -185,7 +185,8 @@ confirmed ride with neither km nor time).
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
-  stocks with a `use_by`, nearest date first, within the targets; the day's constraints from step 3.
+  stocks with a `use_by`, nearest date first, within the targets; the day's constraints
+  from step 3.
 - **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
@@ -347,8 +348,9 @@ Then apply the answers:
   written plan's own entries for that food count as already in the diary). A food other
   people at home eat too gets no `stock` block. Entry as in `plan_inputs.example.yaml`:
   `name` as the person calls it, `yazio` and `yazio_id` from the diary (for a no-id food,
-  the `food_id` read in step 5). An entry whose stock reaches 0 g with the written plan,
-  or that the person says is finished, leaves `pantry` whole, not only its `stock` block.
+  the `food_id` read in step 5). An entry with a stock that reaches 0 g with the written
+  plan, or that the person says is finished, leaves `pantry` whole, not only its `stock`
+  block (rule 4 there); an entry without a stock stays.
 - **Memories**: a **stable preference** stated during the session becomes a memory of the
   clone: a general rule or a lasting correction (a portion too small, a food they never
   eat, how they like a dish cooked), the same kind as the food memories read in step 2. A
