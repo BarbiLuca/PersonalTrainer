@@ -1,6 +1,6 @@
 """The Nutritionist's feed: review articles that entered PubMed in a date range, by area.
 
-Six fixed queries, one per research area of the ``/nutrizionista`` skill (spec
+Six fixed queries, one per research area of the ``/nutritionist`` skill (spec
 in Linear LB-30). Each query is a topic part (the area) AND ``REVIEW_FILTER``
 (the article types worth reading). The results are merged by PMID, so an article
 found by two areas is one row listing both.
