@@ -248,7 +248,9 @@ reviews the real diet of a period (YAZIO diary, training, weight, waist) against
 sports-nutrition research and writes a **report** in `docs/nutrition/reports/`:
 numbered **proposals**, each with its source and evidence level. Its research notes
 live in `docs/nutrition/research/` and its source list in `docs/nutrition/sources.md`;
-it writes nothing else. A report changes no rule by itself: its proposals reach
+it writes nothing else. From the second run on it also reads the PubMed feed and lists
+the proposals not adopted yet under "Already proposed" instead of proposing them again.
+A report changes no rule by itself: its proposals reach
 `plan_inputs.yaml`, the memories or the YAZIO goals only when the person asks the
 advisor to adopt them, a separate step.
 
