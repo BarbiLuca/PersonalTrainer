@@ -263,7 +263,7 @@ writing anything, settle the calendar part of the Adoption line, `calendar:`:
   proposal's test, lines and reference come out of the title and description, the rest
   stays (`calendar: <test> removed from <date> (P<n> of <date>)`). When this proposal's
   own reminder goes into that same event (same date), nothing is deleted or removed: the
-  update rewrites the replaced proposal's lines into this proposal's.
+  update of step 4 ("Blood-test event") takes care of the replaced lines.
 
 Several outcomes join with `, ` (`calendar: created 2027-04-20, deleted 2027-01-15 (P4 of
 2026-10-12)`). A proposal with no blood test and no replaced event has no `calendar:`
@@ -353,7 +353,9 @@ line written first would end the proposal with no event.
 - **An "Analisi del sangue" event already on that date** (`list_events` over that day):
   one blood draw, one event. `update_event` it with `summary` and `description` only:
   the new test joins the title with ` + `, its bullet, its "Prima"/"Dopo" lines and its
-  reference join the description, and the rest of the text stays as written. Any other
+  reference join the description, and the rest of the text stays as written. When that
+  event cites the proposal this one replaces, its lines for the replaced test are
+  rewritten into this proposal's instead of joined. Any other
   field passed to `update_event` would overwrite the event's own (the reminders above
   all).
 
