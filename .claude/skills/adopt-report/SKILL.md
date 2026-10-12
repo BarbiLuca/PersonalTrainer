@@ -2,7 +2,7 @@
 name: adopt-report
 description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml, settling conflicts with the rules already there; then the report's fact corrections."
 disable-model-invocation: true
-argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed row (empty: every open proposal)"
+argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed row (empty: every open proposal, then the fact corrections)"
 ---
 
 You are the **advisor** of the person this clone belongs to, running the **adoption** of
@@ -18,11 +18,10 @@ declines, one by one, the fact corrections the report raises.
   `diet_rules`, `supplements`, `pantry`, `training_rules`) and the last report (its
   Adoption and correction lines). In a git worktree both live in the main clone, outside
   the sandbox's writable paths, so shell redirects there fail with "Operation not
-  permitted". There
-  `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and edit the path
-  `realpath plan_inputs.yaml` prints. The report sits under the symlinked `docs` folder
-  and takes Edit at its usual path. Edit lines in place: the file's comments and `>-`
-  blocks stay as they are. Everything else is read-only here: the memories,
+  permitted". There `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and
+  edit the path `realpath plan_inputs.yaml` prints. The report sits under the symlinked
+  `docs` folder and takes Edit at its usual path. Edit lines in place: the file's
+  comments and `>-` blocks stay as they are. Everything else is read-only here: the memories,
   `docs/goals/`, `CLAUDE.md`, the YAZIO diary and goals.
 - **Macro goals** (protein, carbs, fat in YAZIO): you give the new values; the person sets
   them in the YAZIO app. The **kcal target** stays as it is: only the monthly review
@@ -74,7 +73,8 @@ Terms used below:
 - **Fact correction**: a fact of the last report, outside its proposals, that says what
   `plan_inputs.yaml` should hold and does not, e.g. "Omegor Vitality 1000, 2
   capsules/day, is not listed in `supplements`". It is written without a reference, and
-  its state is a correction line under the report bullet that states it (step 5).
+  its state is a correction line in the report (step 5). One fact is one correction,
+  however many bullets of the report state it.
 
 ## 1. Last report and argument
 
@@ -93,8 +93,8 @@ Stop, and say why in one sentence, when the name matches nothing in the last rep
 (list the names it has), the row is marked "No longer applies", the proposal is already
 adopted or declined (quote its Adoption line), or the argument is none of the forms
 above. With an empty argument and no open proposal: say that every proposal of the last
-report is decided, and go straight to step 5; stop there when it finds no fact
-correction either.
+report is decided, read the last report and `plan_inputs.yaml` (step 2), and go to step
+5; stop there when it finds no fact correction either.
 
 Done when you have today, the last report's path and date, and the queue.
 
@@ -119,17 +119,15 @@ For every proposal in the queue, find its **existing rules**:
 - **overlapping**: a rule line without a reference that states the same food, supplement
   or dose as the proposal, e.g. a `supplements` line on vitamin D3 at another dose
   for a proposal on vitamin D3. Also note pantry `note`s and memories on the same food:
-  they are shown, and a pantry note changes only as a replaced line or a conflict;
+  they are shown;
 - **conflicting**: every conflict, each marked declared or not declared. Read every line
   of `diet_rules`, `supplements` and `training_rules` and every pantry `note` against
-  the proposal, hand-written lines and lines with another reference alike, and ask of
-  each: if the person follows both, does one stop the other or make it pointless? A
-  rule of a size, a time, a slot or a duration the proposal relies on (a cap on ride
-  length for a proposal on long rides, "colazione sempre dolce" for a savoury
-  breakfast) is the usual case. A memory that contradicts the proposal is shown with
-  the conflicts and stays as it is.
+  the proposal and ask of each whether it is a conflict. A rule of a size, a time, a
+  slot or a duration the proposal relies on (a cap on ride length for a proposal on long
+  rides, "colazione sempre dolce" for a savoury breakfast) is the usual case. Also note
+  the memories that contradict the proposal.
 
-The facts the report raises outside its proposals are collected in step 5, not here.
+Fact corrections have their own step, step 5.
 
 Done when every proposal in the queue has each field its section holds (Diary, Proposal,
 Replaces, Depends on, Why, Expected effect, Alternatives in the note, Habits, Cost, Blood
@@ -147,8 +145,10 @@ say), ask the person about that line alone, and write it on a yes. A replaced li
 in the file is removed now: the new rule already stands in its place. Conflicts still
 found go through the conflict gate below. Then write the Adoption line (step 4):
 `adopted <today> → <sections of the referenced lines>; changes:` the differences between
-those lines and the proposal, or `none`. Tell the person in one sentence, naming any line
-removed, then go to the next proposal.
+those lines and the proposal, or `none`; `rules changed:` names the replaced line removed
+now, when there was one. Lines the stopped run already removed or rewrote leave no trace
+in the file: say so to the person, with no guess at what they were. Tell the person in
+one sentence, naming any line removed, then go to the next proposal.
 
 **Otherwise, present it from zero**, in Italian, in one message, for someone who has not
 read the report:
@@ -182,9 +182,9 @@ Then ask for one of four outcomes:
 **Conflict gate.** When the answer is an adoption and the proposal has conflicting lines,
 ask about each one, declared or not, before writing anything: the line **resta così**
 (and say what that means for the new rule, e.g. "il carboidrato vale solo nelle uscite
-che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. A pantry
-note can stay or be rewritten; the entry itself stays, since it says a food is at home.
-Nothing is written until every conflicting line has its answer.
+che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. For a
+pantry note, "tolta" takes the rule out of the note; the entry itself stays, since it
+says a food is at home. Nothing is written until every conflicting line has its answer.
 
 Where an adopted proposal goes:
 
@@ -195,10 +195,12 @@ Where an adopted proposal goes:
   the person whether it is at home or always bought; its `note` ends with the reference.
   Stock follows "Pantry and stock" in `CLAUDE.md`;
 - a replaced line → rewritten in place into the new rule when the new rule belongs to
-  the same section; removed when it goes to another section. In a pantry note only the
-  note's rule and reference go, never the entry;
+  the same section; removed when it goes to another section (in a pantry note, the
+  note's rule and reference);
 - a conflicting line, after "riscritta" at the conflict gate → that line rewritten with
-  the change and this proposal's reference; after "tolta" → removed;
+  the change, keeping the reference it had (none for a hand-written line): the proposal's
+  reference marks only its own rules, and the Adoption line records the change; after
+  "tolta" → removed;
 - a macro goal → no file: the values go in the Adoption line and the final message.
 
 Write each rule in Italian, in the style of its neighbours (a quoted one-liner, or a `>-`
@@ -235,13 +237,13 @@ The order matters: the rule goes first, so a run that stops halfway leaves a ref
 line, which the next run completes (step 3).
 
 Done when the proposal's Adoption line is in the report and, if adopted, its lines are in
-`plan_inputs.yaml`, no replaced line stands next to them, every conflict gate answer is
-applied, and the file parses.
+`plan_inputs.yaml`, the replaced line is gone or rewritten, every conflict gate answer is
+in the file, and the file parses.
 
 ## 5. Fact corrections
 
-Only with an empty argument; a `P<n>` run counts the pending corrections for step 6 and
-skips the rest of this step.
+Only with an empty argument; a run with an argument counts the undecided corrections for
+step 6 and skips the rest of this step.
 
 Read the last report outside its Proposals (Data used, Open questions, Already proposed)
 for fact corrections. Two kinds count:
@@ -255,18 +257,20 @@ The file may be newer than the report: a line that exists although the report sa
 person does not take it (vitamin D3 on 2026-10-12) is left alone. A fact whose food or
 supplement a proposal of the report covers is handled with that proposal.
 
-A correction is **pending** when its report bullet has no correction line for it. When
-the file already states it (a previous run stopped before the correction line), write
-only the correction line and tell the person. For each other pending correction, one
-message in Italian: what the report says, the line as it would be written (new, or the
-current line rewritten; in the style of its neighbours, no reference), and a yes or no
-question. On a yes, edit
+A correction is **undecided** while no bullet of the report carries a correction line
+for its fact (Omegor is stated both in Data used and in Open questions of 2026-10-12: one
+correction, one line). When the file already states it (a previous run stopped before the
+correction line), write only the correction line, `accepted <today>`, and tell the
+person. For each other undecided correction, one message in Italian: what the report
+says, the line as it would be written (new, or the current line rewritten; in the style
+of its neighbours, no reference), and a yes or no question. On a yes, edit
 `plan_inputs.yaml` and check that it parses (step 4). Then write the correction line,
-indented under the report bullet that states the fact, one per correction:
+indented under the Open questions bullet that states the fact, or under the first bullet
+that does when none of Open questions does:
 
 ```
   - **Correction**: accepted 2026-10-13 → supplements "Omegor Vitality 1000, 2 capsule/giorno (1070 mg EPA + 536 mg DHA)"
-  - **Correction**: declined 2026-10-13, Polase
+  - **Correction**: declined 2026-10-13, Omegor
 ```
 
 Done when every correction found has a correction line, and every accepted one its line
@@ -281,8 +285,9 @@ One message in Italian:
 - the rules removed or rewritten, replaced lines and conflicts alike: section, old →
   new or "tolta", and the proposal that changed it; the conflicting lines kept as they
   are; the memories that now contradict an adopted rule (they stay as they are);
-- the fact corrections accepted (section and line) and declined; after a `P<n>` run, the
-  number of pending corrections and that `/adopt-report` without argument handles them;
+- the fact corrections accepted (section and line) and declined; after a run with an
+  argument, the number of undecided corrections and that `/adopt-report` without
+  argument handles them;
 - the macro goal values to set in the YAZIO app, current → new, or none;
 - the parts left out because they touch the kcal target, if any;
 - the proposals not in the queue because already decided, when the argument was empty.

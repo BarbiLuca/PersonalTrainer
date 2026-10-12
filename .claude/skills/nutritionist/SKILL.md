@@ -121,7 +121,9 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
 - The last report, in full: `date`, `period_to`, each proposal (title, its Diary numbers
   and its Adoption line, if any), its Already proposed rows (each with its Adoption line,
   if any), the facts in its Data used, its Open questions (open facts, deferred research
-  with any PMIDs) and its Feed line. Of the report before it, only the Feed line (for
+  with any PMIDs) and its Feed line. A fact with a `**Correction**:` line under it
+  (written by `/adopt-report`) is decided: accepted ones are in `plan_inputs.yaml`,
+  declined ones are not raised again. Of the report before it, only the Feed line (for
   the three-run rule of step 5).
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
