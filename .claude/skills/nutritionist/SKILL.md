@@ -80,7 +80,8 @@ Terms used below:
 - **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
   (`diet_rules`, `supplements`, `pantry`, `training_rules`), written by `/adopt-report`
   when it turns an adopted proposal into that rule; `(P3, report 2026-10-12)` names the
-  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person.
+  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person, or
+  by `/adopt-report` as a fact correction or a rewrite of a conflicting rule.
   The Adoption line, not the rule reference, says whether a proposal of the last report
   is open: a rule reference to an open proposal means its adoption was left half done.
   List that proposal under Already proposed like any open one, and say in Open

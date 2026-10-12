@@ -50,9 +50,11 @@ Terms used below:
   The date is the day of the decision. Several destinations join with ` + `
   (`→ diet_rules + pantry`). A proposal is **open** with no Adoption line or with one
   that starts `open`; **adopted** and **declined** are final.
-- **Reference**: ` (P<n>, report <date>)` at the end of every rule this skill writes,
-  `<date>` being the report where the proposal was first made (the last report's date for
-  `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by hand carry none.
+- **Reference**: ` (P<n>, report <date>)` at the end of every rule that carries an
+  adopted proposal, `<date>` being the report where the proposal was first made (the last
+  report's date for `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by
+  hand, fact corrections, and conflicting lines rewritten at the conflict gate carry no
+  new one.
 - **Rule line**: one item of `diet_rules` or `supplements`. Pantry entries are foods at
   home, not rules: a rule sitting in a pantry `note` is context for the presentation, and
   the rule itself goes to `diet_rules`. `training_rules` lines and pantry notes change
@@ -269,7 +271,7 @@ says, the line as it would be written (new, or the current line rewritten; in th
 of its neighbours, no reference), and a yes or no question. On a yes, edit
 `plan_inputs.yaml` and check that it parses (step 4). Then write the correction line,
 indented under the Open questions bullet that states the fact, or under the first bullet
-that does when none of Open questions does:
+that does when none of Open questions does. One of these two, for Omegor:
 
 ```
   - **Correction**: accepted 2026-10-13 → supplements "Omegor Vitality 1000, 2 capsule/giorno (1070 mg EPA + 536 mg DHA)"
