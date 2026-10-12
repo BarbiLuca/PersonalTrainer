@@ -90,9 +90,16 @@ again in this run, and recheck the conclusions against what you find.
 - With an empty list, search without a filter.
 - Prefer, in this order: position stands and guidelines (ISSN, ACSM, IOC, EFSA), recent
   meta-analyses of randomised trials, single randomised trials, everything else.
-- For each PMID you were given, and for each article you cite, open
-  `https://pubmed.ncbi.nlm.nih.gov/<PMID>/` with WebFetch and read the abstract. Skip a
-  feed PMID that turns out to be off topic, and say so in the summary.
+- For each PMID you were given, and for each article you cite, read the abstract with
+  WebFetch on NCBI's official API:
+  `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pubmed&id=<PMID>&rettype=abstract&retmode=text`.
+  The PubMed web page (`pubmed.ncbi.nlm.nih.gov/<PMID>/`) shows WebFetch only a cookie
+  notice. Cite the article as `PMID <n>`. Skip a feed PMID that turns out to be off
+  topic, and say so in the summary.
+- When a claim needs more than the abstract and the publisher's page is paywalled, you
+  may read a free copy of the published version: PubMed Central or a university
+  repository. Cite the PMID or DOI, never the copy; a repository never goes under New
+  sources.
 - WebFetch does not follow redirects to another host (DOI links do this): it returns the
   target URL, so call WebFetch again with it.
 
@@ -103,15 +110,20 @@ the exact lowercase words below; the caller reads them.
 
 | Level | Source behind the claim |
 |---|---|
-| `forte` | meta-analyses of randomised trials; ISSN, ACSM or IOC position stands |
+| `forte` | meta-analyses of randomised trials |
 | `moderata` | single randomised trials |
 | `limitata` | observational studies, small samples, conflicting results |
 | `opinione` | expert opinion, popular articles |
 
+A position stand or guideline (ISSN, ACSM, IOC, EFSA, WHO, NIH ODS) is not a study: a
+claim taken from it takes the level of the evidence it says that claim rests on, not
+the level of the body that signs it. E.g. a protein target that an ISSN position stand
+bases on a review of 6 small studies is `limitata`. When the document does not say what
+the claim rests on, `opinione`.
+
 Popular articles are never cited here, so in a note `opinione` means expert opinion
-published in an allowed source (a narrative review, an editorial). A guideline or opinion
-of an official body other than ISSN, ACSM or IOC (EFSA, WHO, NIH ODS) takes the level of
-the evidence it says it rests on; when it does not say, `opinione`.
+published in an allowed source (a narrative review, an editorial, an unsupported
+guideline).
 
 The note's `evidence` property is the level of its **main conclusion**: the answer to the
 question as asked, not the strongest side claim.
@@ -167,7 +179,8 @@ Rules for the properties:
   or `opinione`. Same day of the month, e.g. `checked: 2026-10-12`, `moderata` →
   `review_by: 2027-10-12`; when that day does not exist, the last day of the month
   (`2026-08-31` + 6 months → `2027-02-28`).
-- `sources`: every source cited in the body, as `PMID <n>`, `doi:<doi>` or a URL.
+- `sources`: every source cited in the body and nothing else, one entry per article:
+  `PMID <n>` when it has one, otherwise `doi:<doi>`, otherwise its URL.
 
 Rules for the body:
 
@@ -183,8 +196,9 @@ Reply to the caller with exactly three blocks, always all three:
 
 ```
 ## Summary
-At most 20 lines: the answer, the main conclusion's level, the key sources
-(author, year, PMID or DOI). Feed PMIDs skipped as off topic, if any.
+At most 20 lines, counted: the answer, the main conclusion's level, at most 5 key
+sources (author, year, PMID or DOI); the full list stays in the note. Feed PMIDs
+skipped as off topic, if any.
 
 ## Note
 docs/nutrition/research/<slug>.md (new | updated)
