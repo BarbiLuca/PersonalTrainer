@@ -80,7 +80,11 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   `food_id` (the product or recipe; `null` for quick entries), e.g. to find a food the
   person logged by hand and correct its grams. `kind` says what `food_id` points to:
   `product`, `recipe` or `quick`. Read it rather than `unit`: a recipe can be shown in
-  grams like a product.
+  grams like a product. `fibre_g`, `sugars_g`, `saturated_fat_g` and `salt_g` are grams
+  for the amount eaten, `null` when YAZIO has no value for that food (a real 0 stays 0) and
+  always `null` for quick entries. YAZIO has them for only part of the foods: a total
+  over a period counts only the non-`null` entries, so give the share of the period's
+  kcal those entries cover next to it.
 
   Unofficial app API (`personal_trainer/yazio/client.py`). A day under 1000 kcal is an
   incomplete log, not a fast: exclude it from averages. Missing days are absent from the
