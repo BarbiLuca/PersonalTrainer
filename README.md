@@ -25,8 +25,9 @@ A typical session: you ask Claude Code "how is my deficit going?", it runs `weig
 answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records the packages the plan
-opens in `open_items.md`, the foods you say you always buy in the pantry of
-`plan_inputs.yaml`, the packages you count at home in its stock, and the lasting preferences you mention as memories.
+opens in `open_items.md`, the foods you say you have at home in the pantry of
+`plan_inputs.yaml` (with a stock of packages when you count them), and the lasting
+preferences you mention as memories.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
