@@ -14,6 +14,8 @@ the `nutrition-researcher` subagent and reused by later runs until its `review_b
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root. Run every
   `pt` command that reaches YAZIO, Garmin or Hevy with the sandbox disabled (TLS proxy).
+  `pt research new` reaches PubMed: run it with `eutils.ncbi.nlm.nih.gov` as an allowed
+  host, or with the sandbox disabled.
 - **Write scope.** You write three things only: `docs/nutrition/reports/<today>.md`,
   `docs/nutrition/sources.md`, and the research notes (through the researchers). Every
   other file and service is read-only for this skill: `plan_inputs.yaml`, the YAZIO
@@ -52,6 +54,18 @@ Terms used below:
   proposal uses, never the note's `evidence` property in its place.
 - **Source list**, `docs/nutrition/sources.md`: where the
   researchers search first. Only this skill writes it (step 6); it starts empty.
+- **Last report**: the report in `docs/nutrition/reports/` with the latest `date`
+  property. None on a first run.
+- **Feed**: `pt research new`, the review articles (meta-analyses, systematic reviews,
+  guidelines, position stands) that entered PubMed in a date range, found by one fixed
+  query per area of step 5. Each row has PMID, date, journal, the areas whose query found
+  it, and title; no abstract. Used from the second run on (step 5).
+- **Carried proposal**: a proposal of an earlier report that is not adopted yet. The
+  `adopted` property is set per report (how adoption works is Linear LB-31): when the
+  last report has `adopted: false`, every proposal in it is carried, and so is every row
+  of its Already proposed section except those marked "no longer applies". When it has
+  `adopted: true`, nothing is carried. A carried proposal keeps the name of its origin,
+  `P<n> of <report date>`.
 
 ## 1. Period and preconditions
 
@@ -64,13 +78,15 @@ Resolve today and the period with a command (`date`, Python `datetime`):
 
 Then:
 
-- `docs/nutrition/reports/` already holds a report (any `*.md`): stop. Say that a second
-  run needs the PubMed feed and the "Already proposed" section, which are not built yet
-  (Linear LB-36). This skill writes first reports only.
+- `docs/nutrition/reports/<today>.md` already exists: stop. Say that one report per day
+  is written, and that the next run can start tomorrow.
+- Find the last report, if any (list `docs/nutrition/reports/*.md` and read their `date`
+  properties; `docs/nutrition/archive/` is not a report folder).
 - `docs/nutrition/sources.md` missing: create it empty with the Write tool. The folders
   `research/` and `reports/` appear when their first file is written.
 
-Done when you have today, `period_from`, `period_to`, and no previous report.
+Done when you have today, `period_from`, `period_to`, and the last report's path or
+"first run".
 
 ## 2. Read
 
@@ -82,14 +98,19 @@ Done when you have today, `period_from`, `period_to`, and no previous report.
 - The properties (`topic`, `question`, `area`, `evidence`, `review_by`, `sources`) of
   every note in `docs/nutrition/research/`.
 - `docs/nutrition/sources.md`.
+- The last report, in full: `date`, `period_to`, `adopted`, each proposal (title and its
+  Diary numbers), its Already proposed rows, the facts in its Data used, its Open
+  questions (open facts, deferred research with any PMIDs) and its Feed line. Of the
+  report before it, only the Feed line (for the three-run rule of step 5).
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
 the supplements taken with doses, the shops where `PROFILE.md` says supplements are
 bought (none named: ask in step 4), the food rules from memories and `diet_rules`, the
 **habits** (the eating and training patterns `PROFILE.md`, `CONTEXT.md` and
 `training_rules` declare as fixed, e.g. a social dinner after rides, a cap on ride
-length), the foods the memories say are shared with others, and each existing note with
-its question and whether it is **valid** (`review_by` ≥ today).
+length), the foods the memories say are shared with others, each existing note with
+its question and whether it is **valid** (`review_by` ≥ today), and, with a last report,
+the carried proposals, its deferred research and the facts it left open.
 
 ## 3. Data of the period
 
@@ -142,7 +163,10 @@ One message, numbered, only facts that neither the diary nor the files show and 
 change the analysis: what an estimated entry roughly held when its slot matters to an
 area (a dinner out on a ride day for carbs, say), why a stretch of days is missing,
 supplements taken in the period that `supplements` does not list, where supplements are
-bought when `PROFILE.md` names no shop. No fact to ask:
+bought when `PROFILE.md` names no shop. A fact the last report's Data used records (a
+supplement dose, a blood test) is known: do not ask it again unless this period's data
+contradicts it. A fact its Open questions left open (a label not read, say) may be asked
+once more when a proposal or a carried proposal rests on it. No fact to ask:
 skip this step and say so.
 
 The answers may bring new material (a blood test, a photo of a label) that opens a fact
@@ -183,15 +207,45 @@ quoted in a note gives (fibre at 30 g/day against 25 g, say) needs no topic: mar
 **no research needed**, with the number and the target. Without such a note, it gets a
 topic like any other area.
 
+Every deferred research of the last report is a topic of this run too, with its PMIDs.
+
 For each topic: a valid note whose `question` answers it → reuse that note; otherwise it
 needs research (a new note, or an update of the expired note on the same question, at
-that note's path). Rank the research topics by how much their answer can change a proposal,
-areas without any valid note first. The first six are researched in step 6; the rest are
-**deferred research**, listed in the report for the next run.
+that note's path).
 
-Done when every fixed area has at least one topic or is marked no research needed, and
-every topic is marked reused (with its note), researched (with its note path
-`docs/nutrition/research/<slug>.md`, `slug` in kebab-case English) or deferred.
+**Feed** (only with a last report; on a first run skip it, Feed line "not run: first
+report"):
+
+1. Run `pt research new --since <last report's date> --json` and save the output in the
+   scratchpad. The range starts on the last report's own day, which its feed also
+   covered: an article seen then comes back, and the rules below handle it. When the
+   command fails with "use a shorter date range", run it again on consecutive ranges of
+   one month up to today and merge the rows by PMID. When it fails otherwise, go on
+   without the feed: the Feed line says "not run" with the error.
+2. Read the titles. A PMID is **picked** when its title bears on the question of a topic
+   of this run or of a valid note; skip a PMID already listed in any note's `sources`.
+   Judge by title only: the researcher reads the abstract.
+3. A picked PMID on a valid note sends that note to an **early recheck**: the note
+   becomes a research topic, an update at its own path, with the PMID attached. A picked
+   PMID on a topic that needs research is attached to that topic. A PMID may go to more
+   than one topic.
+4. Count, per area, the articles found (rows whose areas include it) and the PMIDs
+   picked; this is the report's Feed line.
+5. **Three-run rule**: an area whose query found 0 articles in this run and in the Feed
+   lines of the last report and of the report before it goes to Open questions: the query
+   text in `personal_trainer/pubmed/service.py` may need widening. A report without a
+   Feed line, or with "not run", ends the streak.
+
+Rank the research topics, early rechecks included, by how much their answer can change a
+proposal, areas without any valid note first. The first six are researched in step 6;
+the rest are **deferred research**, listed in the report for the next run with their
+PMIDs. A deferred early recheck still reuses its valid note in this run.
+
+Done when every fixed area has at least one topic or is marked no research needed, every
+topic is marked reused (with its note), researched (with its note path
+`docs/nutrition/research/<slug>.md`, `slug` in kebab-case English; rechecks at the note's
+own path) or deferred, and the feed has run with every picked PMID attached to a topic,
+or the Feed line says why it did not run.
 
 ## 6. Research and source list
 
@@ -201,7 +255,7 @@ they run in parallel. Each prompt carries exactly the five inputs the subagent e
 - question: the topic's question;
 - area: its key;
 - note path: `docs/nutrition/research/<slug>.md`, relative to the repo root;
-- PMIDs: none (the PubMed feed is not used on a first run);
+- PMIDs: the feed PMIDs attached to the topic in step 5, or none;
 - today: `YYYY-MM-DD`.
 
 Each researcher returns three blocks: Summary, Note, New sources. A researcher that
@@ -265,6 +319,16 @@ every cited domain (or journal) exactly once.
 
 Draft the proposals from the step 3 numbers and the notes, following these rules:
 
+- **Carried proposals first.** For each carried proposal, take the step 3 number that
+  matches its Diary line (breakfast protein, days with pecans, fatty fish days...), next
+  to the number its report gave, and judge it: **still applies**, or **no longer
+  applies** with the reason (the diary already meets it, a recheck changed the note, the
+  person stopped the habit it targeted). A draft that proposes the same change as a
+  carried proposal (same food, supplement, dose or target) is not new: it goes to Already
+  proposed, never under Proposals. A draft that changes a carried proposal (another dose,
+  another food) is a new proposal, and the carried row says "no longer applies: replaced
+  by P<n>".
+
 - Each proposal starts from what the diary shows (a number from step 3), proposes one
   change, and cites at least one note as `[[<slug>]]` with the source and evidence level
   of the claim it rests on.
@@ -307,8 +371,9 @@ result shows, not the product page, is "price not read on the page", with the li
 search price may follow as an indication, with the date of the search.
 
 Done when every proposal has its diary numbers, its change, its note link, and a source
-and level for each of its numbers, and every proposed supplement has, for each shop, a
-cost per day and per month or "price not read on the page" with the reason and the link.
+and level for each of its numbers, every proposed supplement has, for each shop, a
+cost per day and per month or "price not read on the page" with the reason and the link,
+and every carried proposal has its updated number and its judgement.
 
 ## 8. Write the report
 
@@ -328,7 +393,11 @@ adopted: false
 
 Days in the period, complete days (and the excluded ones), estimated entries left out of
 the per-meal analysis (day, slot, kcal), coverage of fibre, sugars, saturated fat and
-salt, goal changes in the period.
+salt, goal changes in the period, and the Feed line:
+
+- **Feed** (<since> → <until>): protein <found> found / <picked> picked; carbs-cycling
+  ...; frequent-foods ...; supplements ...; fibre ...; micronutrients .... Or "not run:
+  first report" / "not run: <error>".
 
 ## Picture
 
@@ -359,23 +428,32 @@ one.
 
 ## Already proposed
 
-None: first report.
+- **P<n> of <report date>**: <its title>. Now: <the step 3 number> (was <the number in
+  that report>). Still applies. | No longer applies: <reason>.
+
+One row per carried proposal, oldest report first. "None: first report." on a first run;
+"None: the last report was adopted." when nothing is carried.
 
 ## Open questions
 
 Facts not clarified in step 4, kcal problems for the monthly review, sections of the
-source list still without sources, deferred research (topic and area, one per line),
-areas marked no research needed (number and target).
+source list still without sources, feed areas caught by the three-run rule (area and
+the three ranges), deferred research (topic and area, one per line, with its feed
+PMIDs), areas marked no research needed (number and target).
 
 ## Research notes
 
-- [[<slug>]] (new | updated | reused), evidence level, one line on what it answers.
+- [[<slug>]] (new | updated | rechecked: PMID <n>, ... | reused), evidence level, one line
+  on what it answers.
 ```
 
 Close with a message in Italian: the report's path, the number of proposals, the research
-done (new and updated notes), reused and deferred, any doctor flag, and that the proposals
-take effect only once the person asks the advisor to take them on board.
+done (new, updated and rechecked notes), reused and deferred, the feed (articles found
+and picked, or why it did not run), how many proposals are carried and how many of them
+no longer apply, any doctor flag, and that the proposals take effect only once the
+person asks the advisor to take them on board.
 
 Done when the report exists with all six sections, every proposal has a note link, a
-source and a level, Expected effect, Alternatives in the note and Habits filled in, and
-the closing message is sent.
+source and a level, Expected effect, Alternatives in the note and Habits filled in, every
+carried proposal has its Already proposed row and none of them is repeated under
+Proposals, and the closing message is sent.

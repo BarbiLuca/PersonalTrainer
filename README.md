@@ -30,8 +30,11 @@ of `plan_inputs.yaml` (counted ones with a stock of packages), and the lasting
 preferences you mention as memories. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
-proposals, each with its source and evidence level, in `docs/nutrition/reports/`. It
-changes nothing else; you ask the advisor afterwards to apply the proposals you accept.
+proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
+the second run on it also checks the reviews that entered PubMed since the last report
+(`research new`), and lists the proposals you have not adopted yet under "Already
+proposed" with fresh numbers instead of proposing them again. It changes nothing else;
+you ask the advisor afterwards to apply the proposals you accept.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
