@@ -74,14 +74,17 @@ Terms used below:
   Adoption line means open.
 - **Open proposal**: a proposal the person has neither adopted nor declined: a proposal
   of the last report, or a row of its Already proposed section not marked "no longer
-  applies", whose Adoption line is missing or says open. Adopted and declined proposals
-  are not presented again. An open proposal keeps the name of its origin, `P<n> of
-  <report date>`: a proposal P3 of the last report is "P3 of <last report's date>", an
-  Already proposed row keeps the name it already has.
+  applies", whose Adoption line is missing or says open. An open proposal keeps the
+  name of its origin, `P<n> of <report date>`: a proposal P3 of the last report is "P3
+  of <last report's date>", an Already proposed row keeps the name it already has.
 - **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
   (`diet_rules`, `supplements`, `pantry`, `training_rules`), written by `/adopt-report`
-  when it turns an adopted proposal into that rule. A rule without one was written by
-  hand by the person.
+  when it turns an adopted proposal into that rule; `(P3, report 2026-10-12)` names the
+  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person.
+  The Adoption line, not the rule reference, says whether a proposal of the last report
+  is open: a rule reference to an open proposal means its adoption was left half done.
+  List that proposal under Already proposed like any open one, and say in Open
+  questions that `/adopt-report` should finish it.
 
 ## 1. Period and preconditions
 
@@ -117,9 +120,9 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
 - `docs/nutrition/sources.md`.
 - The last report, in full: `date`, `period_to`, each proposal (title, its Diary numbers
   and its Adoption line, if any), its Already proposed rows (each with its Adoption line,
-  if any), the facts in its Data used, its Open
-  questions (open facts, deferred research with any PMIDs) and its Feed line. Of the
-  report before it, only the Feed line (for the three-run rule of step 5).
+  if any), the facts in its Data used, its Open questions (open facts, deferred research
+  with any PMIDs) and its Feed line. Of the report before it, only the Feed line (for
+  the three-run rule of step 5).
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
 the supplements taken with doses, the shops where `PROFILE.md` says supplements are
@@ -470,8 +473,7 @@ one.
   applies. | No longer applies: <reason>.
 
 One row per open proposal, oldest report first. "None: first report." on a first run;
-"None: the last report has no open proposal." when every proposal of the last report
-was adopted or declined.
+"None: the last report has no open proposal." when step 2 found none.
 
 Write no Adoption line, under Proposals or here: `/adopt-report` writes them.
 
