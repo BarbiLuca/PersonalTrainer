@@ -53,7 +53,14 @@ Only these may be cited or proposed as new sources:
 - the Cochrane Library (`cochranelibrary.com`);
 - official bodies: EFSA (`efsa.europa.eu`), NIH Office of Dietary Supplements
   (`ods.od.nih.gov`), CREA food composition tables (`alimentinutrizione.it`), and their
-  peers (WHO, national health agencies).
+  peers (WHO, national health agencies);
+- EU law (regulations, directives, their annexes) from EUR-Lex (`eur-lex.europa.eu`),
+  the official source; national copies of it are leads.
+
+You cite only pages you read. When a page answers with an error (a 4xx or 5xx status)
+and you read the same document elsewhere, cite the copy you read, if it is an allowed
+source; otherwise the claim goes to Open points with the URL that failed. A domain you
+never read goes neither in the note nor under New sources.
 
 Everything else (popular-science sites, blogs, magazines, supplement shops, Examine,
 Wikipedia, forums) is at most a lead: follow it to the primary source it cites and cite
@@ -73,8 +80,9 @@ names, used as written here both in that file and in your New sources lines:
 
 If the file is empty, missing or holds no domains, the list is empty: search without a
 domain filter. Otherwise collect every domain in the file. On a domain that hosts many
-journals (e.g. `tandfonline.com`, `journals.lww.com`, `link.springer.com`, `mdpi.com`)
-only the journals named in the list count as listed.
+journals (e.g. `tandfonline.com`, `journals.lww.com`, `ovid.com`, `link.springer.com`,
+`mdpi.com`) only the journals named in the list count as listed. DOIs of Lippincott
+journals (*MSSE*, *J Strength Cond Res*) resolve to `ovid.com`.
 
 ### 2. Read the existing note
 
@@ -102,6 +110,9 @@ again in this run, and recheck the conclusions against what you find.
   sources.
 - WebFetch does not follow redirects to another host (DOI links do this): it returns the
   target URL, so call WebFetch again with it.
+- Before writing, check every duration, unit and number you report (weeks or months,
+  IU or µg, ng/mL or nmol/L) against the abstract or page you read. Where the full text
+  says something else than the abstract, write both and name which is which.
 
 ### 4. Grade the evidence
 
@@ -125,8 +136,21 @@ Popular articles are never cited here, so in a note `opinion` means expert opini
 published in an allowed source (a narrative review, an editorial, an unsupported
 guideline).
 
-The note's `evidence` property is the level of its **main conclusion**: the answer to the
-question as asked, not the strongest side claim.
+The table gives the starting level; three rules adjust it:
+
+- **The authors' own grade.** When the authors rate their evidence low (GRADE "low" or
+  "very low") or say the studies are few or very heterogeneous, the claim goes down one
+  level (`strong` → `moderate`, `moderate` → `limited`). Quote their words next to the
+  level.
+- **Derived numbers.** A number computed from several sources (a dose from a slope and
+  a target, a range joining two studies) takes the level of the weakest source it rests
+  on. A Practical numbers row whose range has ends from different sources gives each end
+  its own source and level, e.g. "0.25 g/kg (Jäger 2017, moderate) to 0.4 g/kg
+  (Schoenfeld 2018, opinion)".
+- **Main conclusion.** The note's `evidence` property is the level of its main
+  conclusion: the answer to the question as asked, not the strongest side claim. When
+  answering takes several parts (a threshold, a dose, an effect), the main conclusion
+  has the lowest level among them; the Answer section names each part with its level.
 
 ### 5. Write the note
 
