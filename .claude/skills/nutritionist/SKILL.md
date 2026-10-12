@@ -80,7 +80,8 @@ Terms used below:
 - **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
   (`diet_rules`, `supplements`, `pantry`, `training_rules`), written by `/adopt-report`
   when it turns an adopted proposal into that rule; `(P3, report 2026-10-12)` names the
-  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person.
+  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person, or
+  by `/adopt-report` as a fact correction or a rewrite of a conflicting rule.
   The Adoption line, not the rule reference, says whether a proposal of the last report
   is open: a rule reference to an open proposal means its adoption was left half done.
   List that proposal under Already proposed like any open one, and say in Open
@@ -121,7 +122,9 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
 - The last report, in full: `date`, `period_to`, each proposal (title, its Diary numbers
   and its Adoption line, if any), its Already proposed rows (each with its Adoption line,
   if any), the facts in its Data used, its Open questions (open facts, deferred research
-  with any PMIDs) and its Feed line. Of the report before it, only the Feed line (for
+  with any PMIDs) and its Feed line. A fact with a `**Correction**:` line under it
+  (written by `/adopt-report`) is decided: accepted ones are in `plan_inputs.yaml`,
+  declined ones are not raised again. Of the report before it, only the Feed line (for
   the three-run rule of step 5).
 
 Done when you can list: the person's goal and kcal/protein rules from the goals document,
