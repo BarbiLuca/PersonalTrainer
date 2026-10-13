@@ -1,7 +1,7 @@
 # Inputs for building the meal plan and the training plan.
 # Copy to plan_inputs.yaml (git-ignored) and fill in.
 # Keys stay in English; values can be written in Italian.
-# Every list item is free text: one line, one idea.
+# Items of diet_rules and training_rules are free text: one line, one idea.
 
 # Typical week. One list per day: what is done that day.
 # Empty list [] = rest day. e.g. [gym], [road_bike], [gym, road_bike]
@@ -51,6 +51,32 @@ training_rules: []
 #       counted: 2026-10-10
 pantry: []
 
-# Supplements currently taken: name, dose and when, on one line.
-# e.g. "Creatina monoidrato 6g/giorno"
+# Supplements currently taken, one entry each. /plan-menu writes the ones due on the
+# planned day to the YAZIO diary, so their kcal and macros count in the day totals.
+# name: how the person calls it.
+# yazio, yazio_id: the YAZIO product, as for pantry entries.
+# dose: one daily dose as people say it (e.g. "1 compressa (2000 UI, 50 µg)").
+# grams: what the diary shows as `amount` for that dose, the grams `diary write` gets.
+# yazio, yazio_id and grams stay empty until the person logs one dose in the app as a
+#   product (never a quick entry); then all three are filled in from the diary.
+# slot: breakfast, lunch, snack, dinner; any (the first slot the plan fills);
+#   most_fat (the slot the plan fills with the most fat).
+# months: optional, the months it is taken in (1-12). No months = all year.
+# note: optional, anything else (blood tests, when to change the dose). An entry adopted
+#   from a Nutritionist report ends its note with the reference, e.g. (P4, report 2026-10-12).
+# e.g.
+#   - name: Creatina monoidrato
+#     yazio: "Creatina monoidrato (Prozis)"
+#     yazio_id: 0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0
+#     dose: 6 g
+#     grams: 6
+#     slot: any
+#   - name: Vitamina D3 Bandini 2000 UI
+#     yazio: "Vitamina D3 2000 UI (Bandini)"
+#     yazio_id: 1a2b3c4d-5e6f-7081-92a3-b4c5d6e7f809
+#     dose: 1 compressa (2000 UI, 50 µg)
+#     grams: 0.25
+#     slot: most_fat
+#     months: [10, 11, 12, 1, 2, 3, 4]
+#     note: "25(OH)D a metà gennaio 2027 (P4, report 2026-10-12)"
 supplements: []
