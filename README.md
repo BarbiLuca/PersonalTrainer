@@ -41,6 +41,9 @@ rules in `plan_inputs.yaml`, each ending with a reference to its proposal, and r
 every decision in the report. Run it again when an open proposal becomes decidable (e.g.
 the blood test it waited for is done). This is the only way a proposal becomes a rule:
 asked to make a proposal's change by hand, the advisor points you to `/adopt-report`.
+Once adopted, a rule changes by hand: ask in a normal session (e.g. another dose), and
+the advisor rewrites the rule, keeps its reference, and records the change with its date
+in the proposal's `Adoption` line.
 
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
@@ -114,7 +117,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, counted packages that run out, supplements. Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
-| `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open |
+| `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
 `PROFILE.md` has no template. `CLAUDE.md` says that where the two disagree, `PROFILE.md`
 wins, so this is where you correct anything in the shared rules that does not fit you.

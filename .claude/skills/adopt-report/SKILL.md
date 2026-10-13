@@ -113,10 +113,11 @@ The argument (`ARGUMENTS`, possibly empty, `p` read as `P`):
 
 Stop, and say why in one sentence, when the name matches nothing in the last report
 (list the names it has), the row is marked "No longer applies", the proposal is already
-adopted or declined (quote its Adoption line), or the argument is none of the forms
-above. With an empty argument and no open proposal: say that every proposal of the last
-report is decided, read the last report and `plan_inputs.yaml` (step 2), and go to step
-5; stop there when it finds no fact correction either.
+adopted or declined (quote its Adoption line; for an adopted one, add that a change to
+its rule is asked in a normal session, `CLAUDE.md`, "Nutritionist"), or the argument is
+none of the forms above. With an empty argument and no open proposal: say that every
+proposal of the last report is decided, read the last report and `plan_inputs.yaml`
+(step 2), and go to step 5; stop there when it finds no fact correction either.
 
 Done when you have today, the last report's path and date, and the queue.
 

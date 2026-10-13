@@ -60,9 +60,10 @@ Terms used below:
   guidelines, position stands) that entered PubMed in a date range, found by one fixed
   query per area of step 5. Each row has PMID, date, journal, the areas whose query found
   it, and title; no abstract. Used from the second run on (step 5).
-- **Adoption line**: the state of one proposal, written by `/adopt-report` (never by
-  this skill) under a proposal of the last report or under a row of its Already
-  proposed section:
+- **Adoption line**: the state of one proposal, written by `/adopt-report` under a
+  proposal of the last report or under a row of its Already proposed section, never by
+  this skill. When the person later changes an adopted rule by hand, the advisor
+  rewrites the line's `changes:` part (`CLAUDE.md`, "Nutritionist"):
 
   ```
   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
@@ -85,7 +86,10 @@ Terms used below:
   The Adoption line, not the rule reference, says whether a proposal of the last report
   is open: a rule reference to an open proposal means its adoption was left half done.
   List that proposal under Already proposed like any open one, and say in Open
-  questions that `/adopt-report` should finish it.
+  questions that `/adopt-report` should finish it. A rule whose text differs from its
+  adopted proposal is the rule as it now stands (a change by the person, stated in the
+  `changes:` of its Adoption line, or a rewrite at another proposal's conflict gate):
+  adopted, with nothing left to finish.
 
 ## 1. Period and preconditions
 
@@ -362,9 +366,12 @@ Draft the proposals from the step 3 numbers and the notes, following these rules
   proposal's row already covers it. A draft that changes an open proposal (another
   dose, another food) is a new proposal, and the open proposal's row says "no longer
   applies: replaced by P<n>".
-- **Adopted and declined proposals are not presented again.** A draft that proposes the
-  same change as a rule with a rule reference (already adopted) or as a declined
-  proposal of the last report: drop it. A draft that changes a rule with a rule
+- **Adopted and declined proposals are not presented again.** Hold each draft against
+  the text of the rule with a rule reference as it stands in `plan_inputs.yaml`, never
+  against the proposal's own text: D3 adopted at 1000 IU and since moved to 2000 IU by
+  hand is a 2000 IU rule.
+  A draft that proposes the same change as such a rule (already adopted) or as a
+  declined proposal of the last report: drop it. A draft that changes a rule with a rule
   reference (another dose, another food, the rule removed) is a new proposal with the
   field `Replaces: P<n> of <date>`, `P<n>` and `<date>` taken from that rule's reference,
   so that `/adopt-report` removes or rewrites the old rule.
@@ -478,7 +485,8 @@ one.
 One row per open proposal, oldest report first. "None: first report." on a first run;
 "None: the last report has no open proposal." when step 2 found none.
 
-Write no Adoption line, under Proposals or here: `/adopt-report` writes them.
+Write no Adoption line, under Proposals or here: `/adopt-report` writes them, and the
+advisor updates their `changes:`.
 
 ## Open questions
 

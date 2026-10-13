@@ -260,12 +260,46 @@ A report changes no rule by itself. Its proposals reach `plan_inputs.yaml` and t
 macro goals only through the **adoption**: `/adopt-report`, launched by the person, goes
 through them one by one, records each decision in the report (its `Adoption` line) and
 ends every rule it writes with a **rule reference** such as `(P3, report 2026-10-12)`.
+Once adopted, a rule changes by hand in a normal session, recorded in its `Adoption`
+line (below).
 
 - When the person asks to make the change of an open proposal by hand ("metti la
   vitamina D a 2000"), leave `plan_inputs.yaml` as it is and answer with the command for
   them to run: `/adopt-report P<n>`, or `/adopt-report P<n> of <date>` for an Already
   proposed row. It also takes a different dose or food ("adotta con modifiche"). A rule
   that no report proposes is an ordinary edit.
+- When the person changes an adopted rule (a line with a rule reference whose proposal's
+  Adoption line says `adopted`) to another dose, food or time, e.g. "prendi la D3 a
+  colazione", first look for an open proposal, of the last report or one of its Already
+  proposed rows, whose `Replaces` names this rule: there, answer with its
+  `/adopt-report` command, as for any open proposal. Otherwise make the change in the
+  session, without waiting for a report:
+  1. rewrite the line in `plan_inputs.yaml`, every field the change touches (a
+     `supplements` entry: `dose` and `grams`, `slot`, `months`; `name`, `yazio` and
+     `yazio_id` too when the product changes), and keep its rule reference at the end
+     (of the `note`, for a supplement);
+  2. find the proposal's Adoption line with `grep` in `docs/nutrition/reports/`: under
+     `### P<n>.` of the report `<date>`, or, adopted from an Already proposed row, under
+     the row `- **P<n> of <date>**:` of a later report. Rewrite only its `changes:` part
+     (from `changes:` to the next labelled part, `rules changed:` or `calendar:`, or to
+     the end of the line), so it lists, joined with `, `, the differences between the
+     rule as it now stands and the proposal: a difference this change ends is removed, a
+     new or altered one ends with `(<who asked>, <today>)`, and with none left it reads
+     `none (<who asked>, <today>)`. The adoption date and the other parts stay. P4 of
+     2026-10-12, before and after moving D3 to breakfast on 2026-11-02:
+
+     ```
+     - **Adoption**: adopted 2026-10-13 → supplements; changes: 2000 IU instead of 1000 IU, Bandini tablets already at home (<name>); calendar: found 2027-01-15
+     - **Adoption**: adopted 2026-10-13 → supplements; changes: 2000 IU instead of 1000 IU, Bandini tablets already at home (<name>), breakfast instead of the meal with the most fat (<name>, 2026-11-02); calendar: found 2027-01-15
+     ```
+
+  3. when the Adoption line names a blood-test event (`calendar: found`, `created` or
+     `updated <date>`) and that event's description states the old value, quote it and
+     ask whether to update it; on a yes, change only its `description`.
+
+  A rule whose Adoption line says `open, no blood-test date yet` is in force too: do step
+  1 only, and `/adopt-report P<n>` writes its `changes:` from the line when it records
+  the date.
 - When the person drops an adopted rule (a line with a rule reference) in a normal
   session, e.g. "le mandorle non mi piacciono":
   1. remove the `diet_rules` lines and the `supplements` entries holding that reference
