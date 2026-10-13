@@ -61,7 +61,10 @@ Terms used below:
   report's date for `P<n>`, the `<date>` of `P<n> of <date>`). Rules the person wrote by
   hand, fact corrections, and conflicting lines rewritten at the conflict gate carry no
   new one.
-- **Rule line**: one item of `diet_rules` or `supplements`. Pantry entries are foods at
+- **Rule line**: one item of `diet_rules` or `supplements`. A `supplements` item is an
+  entry with fields (described in `plan_inputs.example.yaml`): everywhere in this skill
+  the whole entry counts as one line, and it holds a reference at the end of its `note`.
+  Pantry entries are foods at
   home, not rules: a rule sitting in a pantry `note` is context for the presentation, and
   the rule itself goes to `diet_rules`. `training_rules` lines and pantry notes change
   only as a replaced line or through the conflict gate of step 3.
@@ -272,8 +275,16 @@ part.
 Where an adopted proposal goes:
 
 - a food or meal rule → a line in `diet_rules`;
-- a supplement → a line in `supplements`: name, dose, when, months, like the lines
-  already there;
+- a supplement → an entry in `supplements`, fields as in `plan_inputs.example.yaml`:
+  `name` and `dose` from the proposal; `slot` from when the proposal says to take it (a
+  named slot, `most_fat` for "with the meal with the most fat", `any` when it names no
+  moment); `months` only when the proposal limits the period (October to April →
+  `[10, 11, 12, 1, 2, 3, 4]`); `note` with anything else the proposal says (a blood
+  test, when to change the dose), ending with the reference. `yazio`, `yazio_id` and
+  `grams` are kept from an overlapping entry for the same product, otherwise left
+  empty: `/plan-menu` has the person log the first dose in the app and fills them in.
+  A dose that needs another product (a 1000 IU product instead of 2000 IU tablets)
+  empties them;
 - a food the proposal adds that has no pantry entry → also a `pantry` entry, after asking
   the person whether it is at home or always bought; its `note` ends with the reference.
   Stock follows "Pantry and stock" in `CLAUDE.md`;
@@ -287,11 +298,12 @@ Where an adopted proposal goes:
 - a macro goal → no file: the values go in the Adoption line and the final message.
 
 Write each rule in Italian, in the style of its neighbours (a quoted one-liner, or a `>-`
-block when long), ending with the reference inside the text. An overlapping line is
-rewritten in place, saying what was adopted, with the reference: one line per rule. For
-P4 of 2026-10-12, with `supplements` holding D3 at 2000 UI without reference, "adotta
-così" rewrites it to 1000 UI; keeping 2000 UI is "adotta con modifiche", `changes: 2000
-IU instead of 1000 IU`.
+block when long), ending with the reference inside the text; a `supplements` entry ends
+its `note` with it. An overlapping line is rewritten in place, saying what was adopted,
+with the reference: one line per rule. For P4 of 2026-10-12, with `supplements` holding
+a D3 entry at 2000 UI without reference, "adotta così" rewrites its `dose` to 1000 UI
+(and its `note`, ending with the reference); keeping 2000 UI is "adotta con modifiche",
+`changes: 2000 IU instead of 1000 IU`.
 
 Done when the person has answered for this proposal, at the conflict gate for every
 conflicting line, and at the calendar gate for its blood test and every replaced event.
@@ -388,13 +400,18 @@ correction, one line). When the file already states it (a previous run stopped b
 correction line), write only the correction line, `accepted <today>`, and tell the
 person. For each other undecided correction, one message in Italian: what the report
 says, the line as it would be written (new, or the current line rewritten; in the style
-of its neighbours, no reference), and a yes or no question. On a yes, edit
+of its neighbours, no reference), and a yes or no question. A supplement is written as
+an entry the way step 3 says ("Where an adopted proposal goes"), without a reference.
+When the person already logs it in YAZIO, its `yazio`, `yazio_id`, `grams` and `slot`
+come from the diary: `pt meals` over the last 28 days, the product that is that
+supplement (Omegor is "Omega 3 da olio di pesce", 2 g at breakfast every day), asked of
+the person when no product or more than one could be it. On a yes, edit
 `plan_inputs.yaml` and check that it parses (step 4). Then write the correction line,
 indented under the Open questions bullet that states the fact, or under the first bullet
 that does when none of Open questions does. One of these two, for Omegor:
 
 ```
-  - **Correction**: accepted 2026-10-13 → supplements "Omegor Vitality 1000, 2 capsule/giorno (1070 mg EPA + 536 mg DHA)"
+  - **Correction**: accepted 2026-10-13 → supplements Omegor Vitality 1000, 2 capsule (1070 mg EPA + 536 mg DHA), breakfast
   - **Correction**: declined 2026-10-13, Omegor
 ```
 

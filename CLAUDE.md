@@ -15,11 +15,13 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 `plan_inputs.yaml` holds what the person fills in by hand: weekly training schedule, rules
 for the meal plan and the training plan, the foods at home (`pantry`, each with an optional
-`stock` of counted packages, see "Pantry and stock"), supplements. Rule 1 of
-"Giving diet advice" says which parts to read before any advice; read the whole file
-before building or changing a meal plan or a training plan. Its rules override defaults.
-Pantry entries give the YAZIO product (`yazio`, `yazio_id`) matching each food; fill
-those in from the diary when a new food has only a `name`. Template:
+`stock` of counted packages, see "Pantry and stock"), supplements (`supplements`, each
+with its daily dose, diary slot and months, so `/plan-menu` writes it to the diary).
+Rule 1 of "Giving diet advice" says which parts to read before any advice; read the
+whole file before building or changing a meal plan or a training plan. Its rules
+override defaults. Pantry and supplement entries give the YAZIO product (`yazio`,
+`yazio_id`) matching each food; fill those in from the diary when a new food has only a
+`name` (a supplement also takes `grams`, the diary `amount` of one dose). Template:
 `plan_inputs.example.yaml`.
 
 ## Data sources
@@ -266,7 +268,8 @@ ends every rule it writes with a **rule reference** such as `(P3, report 2026-10
   that no report proposes is an ordinary edit.
 - When the person drops an adopted rule (a line with a rule reference) in a normal
   session, e.g. "le mandorle non mi piacciono":
-  1. remove the `diet_rules` and `supplements` lines holding that reference; for a
+  1. remove the `diet_rules` lines and the `supplements` entries holding that reference
+     (a supplement holds it at the end of its `note`); for a
      `pantry` or `training_rules` line holding it, ask what to do (the food may still be
      at home);
   2. save a `feedback` memory with the proposal name, the rule and the reason:
