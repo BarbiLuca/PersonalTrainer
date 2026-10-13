@@ -67,7 +67,6 @@ Terms used below:
 
   ```
   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
-  - **Adoption**: adopted 2026-10-13 → supplements; changes: 2000 IU instead of 1000 IU (Luca); breakfast instead of the meal with the most fat (Luca, 2026-11-02)
   - **Adoption**: declined 2026-10-13
   - **Adoption**: open, no blood-test date yet
   ```
@@ -88,8 +87,9 @@ Terms used below:
   is open: a rule reference to an open proposal means its adoption was left half done.
   List that proposal under Already proposed like any open one, and say in Open
   questions that `/adopt-report` should finish it. A rule whose text differs from its
-  adopted proposal is the rule as the person chose it, the difference stated in its
-  `changes:`: adopted, with nothing left to finish.
+  adopted proposal is the rule as it now stands (a change by the person, stated in the
+  `changes:` of its Adoption line, or a rewrite at another proposal's conflict gate):
+  adopted, with nothing left to finish.
 
 ## 1. Period and preconditions
 
@@ -367,9 +367,9 @@ Draft the proposals from the step 3 numbers and the notes, following these rules
   dose, another food) is a new proposal, and the open proposal's row says "no longer
   applies: replaced by P<n>".
 - **Adopted and declined proposals are not presented again.** Hold each draft against
-  the text of the rule with a rule reference as it stands in `plan_inputs.yaml` (the
-  adopted proposal plus every change in its `changes:`), never against the proposal's
-  own text: D3 adopted at 1000 IU and since moved to 2000 IU by hand is a 2000 IU rule.
+  the text of the rule with a rule reference as it stands in `plan_inputs.yaml`, never
+  against the proposal's own text: D3 adopted at 1000 IU and since moved to 2000 IU by
+  hand is a 2000 IU rule.
   A draft that proposes the same change as such a rule (already adopted) or as a
   declined proposal of the last report: drop it. A draft that changes a rule with a rule
   reference (another dose, another food, the rule removed) is a new proposal with the
