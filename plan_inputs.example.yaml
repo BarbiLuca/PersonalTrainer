@@ -1,7 +1,7 @@
 # Inputs for building the meal plan and the training plan.
 # Copy to plan_inputs.yaml (git-ignored) and fill in.
 # Keys stay in English; values can be written in Italian.
-# Every list item is free text: one line, one idea.
+# Items of diet_rules and training_rules are free text: one line, one idea.
 
 # Typical week. One list per day: what is done that day.
 # Empty list [] = rest day. e.g. [gym], [road_bike], [gym, road_bike]
