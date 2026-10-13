@@ -28,7 +28,9 @@ clone's own files up to date (step 7).
 - A **supplement** is an entry of `supplements` in `plan_inputs.yaml` (its fields are
   described in `plan_inputs.example.yaml`). It is **due** on `D` when its `months` hold
   `D`'s month (no `months`: every month) and the diary of `D` does not already hold its
-  `yazio_id` (the person logged it by hand). A due supplement is a food of the plan: it
+  `yazio_id` (the person logged it by hand). Without a `yazio_id`, a diary entry of `D`
+  whose name is that supplement counts the same; when you cannot tell, ask in step 3.
+  A due supplement is a food of the plan: it
   is written to the diary with the rest, and its kcal and macros count in every total.
 
 ## 1. Pick the day
@@ -104,7 +106,8 @@ the unit, so take them from the entry with the largest `amount`; a pantry `note`
 values per 100 g wins over the diary. A due supplement's per-gram values come from its
 `yazio_id` the same way; when the 28 days do not hold it, read `pt meals` over 90 days for
 it. With no diary entry in 90 days, or no `yazio_id`, its values are unknown: step 4
-counts it as 0 kcal and says so, and step 6 reads the real totals.
+counts it as 0 kcal and says so, with no label question (a dose weighs a few grams), and
+step 6 reads the real totals.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its id, unit and per-unit values; every open
@@ -140,6 +143,8 @@ Then, numbered on from 6 with no gap, only the conditional items that apply:
   on a fact no file or command shows, typically what is at home today, or a rule that
   says to ask (e.g. a rule that adds an ingredient "when there is some": "is there
   some?"). A rule whose fact you can read gets no item.
+- **Supplement without id**: one item per supplement without a `yazio_id` whose dose on
+  `D` the diary does not settle (see **due**): has it already been logged on `D`?
 
 No other items. Meals out are the person's to mention when they happen. After the
 answers, go straight to step 4. Ask a second question only when an answer leaves a real
@@ -201,8 +206,9 @@ confirmed ride with neither km nor time).
   - `any`: the first planned slot by `MEAL_TIMES`;
   - `most_fat`: the planned slot with the most fat once the foods are placed.
 
-  A supplement without `yazio_id` or without `grams` is a no-id food (step 5): it enters
-  the plan at one `dose`, and the person logs that dose in the app.
+  A supplement without `yazio_id` or without `grams` cannot go in `PLAN.json`, so it is
+  handled like a no-id food (step 5): it enters the plan at one `dose`, and the person
+  logs that dose in the app.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
@@ -237,9 +243,9 @@ Present one table per planned slot (food, grams; recipes in cooked grams or in p
 as `meals` shows them), each new dish's preparation line under its table. Mark every
 no-id food in its row as one the person will add in the app, and every food with CREA
 values as such, naming the CREA food and its per-100 g kcal, protein, carbs and fat.
-A supplement's row gives its `dose` next to the grams, and says why it sits in another
-slot than its `slot` names. Under the tables, one line names the supplements not due
-on `D` and why, when there are any.
+A supplement's row gives its `dose` next to the grams; when its `slot` names a slot and
+it sits in another one, the row says why. Under the tables, one line names the
+supplements not due on `D` and why, when there are any.
 
 When the ride goal applies, show the numbers behind it before the totals:
 

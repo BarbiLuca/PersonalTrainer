@@ -64,10 +64,10 @@ Terms used below:
 - **Rule line**: one item of `diet_rules` or `supplements`. A `supplements` item is an
   entry with fields (described in `plan_inputs.example.yaml`): everywhere in this skill
   the whole entry counts as one line, and it holds a reference at the end of its `note`.
-  Pantry entries are foods at
-  home, not rules: a rule sitting in a pantry `note` is context for the presentation, and
-  the rule itself goes to `diet_rules`. `training_rules` lines and pantry notes change
-  only as a replaced line or through the conflict gate of step 3.
+  Pantry entries are foods at home, not rules: a rule sitting in a pantry `note` is
+  context for the presentation, and the rule itself goes to `diet_rules`.
+  `training_rules` lines and pantry notes change only as a replaced line or through the
+  conflict gate of step 3.
 - **Replaced line**: for a proposal with the field `Replaces: P<n> of <date>`, the line of
   `plan_inputs.yaml` holding the reference `(P<n>, report <date>)`: the rule an earlier
   adoption wrote, which this proposal changes. When it is adopted, the replaced line is
@@ -139,7 +139,7 @@ For every proposal in the queue, find its **existing rules**:
 - **replaced**: with a `Replaces` field, the replaced line. When no line holds that
   reference (the person removed it by hand), note it: there is nothing to remove;
 - **overlapping**: a rule line without a reference that states the same food, supplement
-  or dose as the proposal, e.g. a `supplements` line on vitamin D3 at another dose
+  or dose as the proposal, e.g. a `supplements` entry on vitamin D3 at another dose
   for a proposal on vitamin D3. Also note pantry `note`s and memories on the same food:
   they are shown;
 - **conflicting**: every conflict, each marked declared or not declared. Read every line
@@ -278,11 +278,14 @@ Where an adopted proposal goes:
 - a supplement → an entry in `supplements`, fields as in `plan_inputs.example.yaml`:
   `name` and `dose` from the proposal; `slot` from when the proposal says to take it (a
   named slot, `most_fat` for "with the meal with the most fat", `any` when it names no
-  moment); `months` only when the proposal limits the period (October to April →
-  `[10, 11, 12, 1, 2, 3, 4]`); `note` with anything else the proposal says (a blood
-  test, when to change the dose), ending with the reference. `yazio`, `yazio_id` and
-  `grams` are kept from an overlapping entry for the same product, otherwise left
-  empty: `/plan-menu` has the person log the first dose in the app and fills them in.
+  moment, the slot nearest by `MEAL_TIMES` in `personal_trainer/yazio/service.py` for
+  any other moment: at bedtime → `dinner`); `months` only when the proposal limits the
+  period (October to April → `[10, 11, 12, 1, 2, 3, 4]`); `note` with anything else the
+  proposal says (a blood test, when to change the dose), ending with the reference.
+  `yazio`, `yazio_id` and `grams` come from an overlapping entry for the same product,
+  or else from the diary when the person already logs that product (`pt meals` over the
+  last 28 days; ask the person when no product or more than one could be it); otherwise
+  they stay empty and `/plan-menu` fills them in once the person logs a dose in the app.
   A dose that needs another product (a 1000 IU product instead of 2000 IU tablets)
   empties them;
 - a food the proposal adds that has no pantry entry → also a `pantry` entry, after asking
@@ -401,11 +404,9 @@ correction line), write only the correction line, `accepted <today>`, and tell t
 person. For each other undecided correction, one message in Italian: what the report
 says, the line as it would be written (new, or the current line rewritten; in the style
 of its neighbours, no reference), and a yes or no question. A supplement is written as
-an entry the way step 3 says ("Where an adopted proposal goes"), without a reference.
-When the person already logs it in YAZIO, its `yazio`, `yazio_id`, `grams` and `slot`
-come from the diary: `pt meals` over the last 28 days, the product that is that
-supplement (Omegor is "Omega 3 da olio di pesce", 2 g at breakfast every day), asked of
-the person when no product or more than one could be it. On a yes, edit
+an entry the way step 3 says ("Where an adopted proposal goes"), without a reference;
+when the report gives no moment, its `slot` is the one where the diary shows it. On a
+yes, edit
 `plan_inputs.yaml` and check that it parses (step 4). Then write the correction line,
 indented under the Open questions bullet that states the fact, or under the first bullet
 that does when none of Open questions does. One of these two, for Omegor:

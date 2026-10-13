@@ -59,8 +59,8 @@ pantry: []
 # grams: what the diary shows as `amount` for that dose, the grams `diary write` gets.
 # yazio, yazio_id and grams stay empty until the person logs one dose in the app as a
 #   product (never a quick entry); then all three are filled in from the diary.
-# slot: breakfast, lunch, snack, dinner; any (the first empty slot of the plan);
-#   most_fat (the planned slot with the most fat).
+# slot: breakfast, lunch, snack, dinner; any (the first slot the plan fills);
+#   most_fat (the slot the plan fills with the most fat).
 # months: optional, the months it is taken in (1-12). No months = all year.
 # note: optional, anything else (blood tests, when to change the dose). An entry adopted
 #   from a Nutritionist report ends its note with the reference, e.g. (P4, report 2026-10-12).
