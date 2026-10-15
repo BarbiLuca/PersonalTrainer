@@ -217,6 +217,12 @@ def test_list_products_gives_the_creation_day_in_the_local_zone(instance_zone, c
     assert product.created_on == created_on
 
 
+@pytest.mark.parametrize("instance_zone", ["Mars/Olympus", None])
+def test_list_products_with_an_unknown_instance_zone_raises_api_error(instance_zone):
+    with pytest.raises(GrocyApiError, match="time zone"):
+        GrocyService(pantry(timezone=instance_zone)).list_products()
+
+
 def test_add_product_creates_it_in_grams_at_the_named_location_with_userfields_and_note():
     client = pantry()
     new_id = GrocyService(client).add_product(

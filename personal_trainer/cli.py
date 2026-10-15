@@ -874,8 +874,8 @@ def render_sync(consumptions: Sequence[Consumption], dry_run: bool) -> str:
     lines = [f"{prefix}The sync would take off:" if dry_run else "Taken off Grocy:"]
     for c in consumptions:
         line = f"{c.day}  product {c.product_id} '{c.name}': {c.grams:g} g, {c.left:g} g left"
-        if c.taken < c.grams:
-            line += f"; only {c.taken:g} g in Grocy, {c.grams - c.taken:g} g missing: recount it"
+        if c.missing > 0:
+            line += f"; only {c.taken:g} g in Grocy, {c.missing:g} g missing: recount it"
         lines.append(line)
     return "\n".join(lines)
 

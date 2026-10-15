@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import date, datetime, tzinfo
 from typing import Any
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from personal_trainer.grocy.client import GrocyClient, GrocyError
+from personal_trainer.grocy.client import GrocyApiError, GrocyClient, GrocyError
 from personal_trainer.grocy.models import NewProduct, PantryProduct, ProductChanges, SetupResult, UserfieldSpec
 
 # Every pantry quantity is in grams: products use this unit for stock and purchase.
@@ -211,22 +211,33 @@ class GrocyService:
         return str(product["name"])
 
     def list_products(self) -> list[PantryProduct]:
-        """Every product of the pantry with its userfields, grams in stock, nearest due date and location.
+        """Every product of the pantry with its userfields, grams in stock, nearest due date,
+        location and local creation day.
 
         @return: Products sorted by name, case ignored.
         @throws GrocyAuthError: If the API key is rejected.
-        @throws GrocyApiError: If Grocy refuses a read.
+        @throws GrocyApiError: If Grocy refuses a read, or names no time zone this machine knows.
         """
         locations = {int(location["id"]): location["name"] for location in self._client.get_objects(LOCATIONS)}
         stock = {int(row["product_id"]): row for row in self._client.get_stock()}
-        # Grocy stamps rows in the zone its PHP runs in (UTC on the real instance), not
-        # in the zone of the diary days: 22:30 UTC is already the next day in Italy.
-        instance_zone = ZoneInfo(self._client.get_system_time()["timezone"])
+        instance_zone = self._instance_zone()
         products = [
             self._to_pantry_product(row, stock.get(int(row["id"])), locations, self._created_on(row, instance_zone))
             for row in self._client.get_objects(PRODUCTS)
         ]
         return sorted(products, key=lambda product: product.name.casefold())
+
+    def _instance_zone(self) -> ZoneInfo:
+        """The zone Grocy stamps rows in.
+
+        It is the zone its PHP runs in (UTC on the real instance), not the zone of the
+        diary days: 22:30 UTC is already the next day in Italy.
+        """
+        name = self._client.get_system_time().get("timezone")
+        try:
+            return ZoneInfo(str(name))
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise GrocyApiError(f"Grocy reports a time zone this machine does not know: {name!r}") from exc
 
     def _created_on(self, row: dict[str, Any], instance_zone: ZoneInfo) -> date:
         """Local day of the product's ``row_created_timestamp``, which has no zone of its own."""

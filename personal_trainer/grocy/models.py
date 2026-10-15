@@ -101,5 +101,10 @@ class Consumption:
     product_id: int
     name: str  # Grocy product name
     grams: float  # amount of the diary entry
-    taken: float  # grams taken off Grocy: below ``grams`` when the stock ran short, the gap to recount
+    taken: float  # grams taken off Grocy: below ``grams`` when the stock ran short
     left: float  # grams in stock after it
+
+    @property
+    def missing(self) -> float:
+        """Grams of the entry Grocy did not hold: above 0 means the product needs a recount."""
+        return self.grams - self.taken

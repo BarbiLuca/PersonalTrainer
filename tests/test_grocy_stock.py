@@ -1,10 +1,10 @@
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 
-from personal_trainer.grocy.models import Consumption
+from personal_trainer.grocy.models import ConsumedEntry, Consumption
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.grocy.stock import GrocyStockService, StockRecordError, SyncRecordError
@@ -206,10 +206,6 @@ def test_sync_run_twice_takes_nothing_off_the_second_time(tmp_path):
 
 
 def test_sync_skips_an_entry_already_recorded(tmp_path):
-    from datetime import datetime, timezone
-
-    from personal_trainer.grocy.models import ConsumedEntry
-
     diary = FakeDiary([meal("e-0", date(2026, 10, 14), "a1", 9), meal("e-1", TODAY, "a1", 9)])
     client = pantry(userfields=MAPPED, stock=EXAMPLE_STOCK)
     service, consumed = stock_service(client, tmp_path, diary)
@@ -218,9 +214,17 @@ def test_sync_skips_an_entry_already_recorded(tmp_path):
     assert client.writes == [CONSUME_9]
 
 
-def test_sync_never_reads_past_today(tmp_path):
+class UnboundedDiary(FakeDiary):
+    """A diary that returns every entry whatever the range asked for."""
+
+    def meal_entries(self, start, end):
+        self.reads.append((start, end))
+        return list(self.entries)
+
+
+def test_sync_never_takes_off_an_entry_after_today(tmp_path):
     # Tomorrow's plan is already in the diary, written ahead with 'diary write'.
-    diary = FakeDiary([meal("e-1", TODAY, "a1", 9), meal("e-2", date(2026, 10, 16), "a1", 9)])
+    diary = UnboundedDiary([meal("e-1", TODAY, "a1", 9), meal("e-2", date(2026, 10, 16), "a1", 9)])
     client = pantry(userfields=MAPPED, stock=EXAMPLE_STOCK)
     service, consumed = stock_service(client, tmp_path, diary)
     assert [c.entry_id for c in service.sync(TODAY)] == ["e-1"]

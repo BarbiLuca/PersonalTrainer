@@ -150,43 +150,51 @@ class GrocyStockService:
         if not products:
             # Nothing can match: skip the YAZIO login.
             return []
-        counted = self._consumed.entry_ids()
-        left = {product.id: product.grams or 0 for product in products.values()}
+        already_taken = self._consumed.entry_ids()
+        grams_left = {product.id: product.grams or 0 for product in products.values()}
         consumptions: list[Consumption] = []
         start = today - timedelta(days=self._sync_lookback_days)
         for entry in self._diary().meal_entries(start, today):
             product = products.get(entry.food_id) if entry.kind == "product" and entry.food_id else None
             # Entries of days before the product reached Grocy came out of grams its first
-            # count already left out.
-            if product is None or entry.day < product.created_on or entry.entry_id in counted:
+            # count already left out; a plan written ahead for a later day waits for its day.
+            if (
+                product is None
+                or not product.created_on <= entry.day <= today
+                or entry.entry_id in already_taken
+            ):
                 continue
-            grams = entry.amount or 0
-            taken = min(grams, left[product.id])
+            consumed = _consumed_entry(entry, product.id)
+            taken = min(consumed.grams, grams_left[product.id])
             if not dry_run:
-                self._consume(product, entry.entry_id, entry.day, grams, taken)
-            left[product.id] -= taken
-            consumptions.append(Consumption(entry.day, entry.entry_id, product.id, product.name, grams, taken, left[product.id]))
+                self._consume(product, consumed, taken)
+            grams_left[product.id] -= taken
+            consumptions.append(
+                Consumption(
+                    day=entry.day, entry_id=entry.entry_id, product_id=product.id, name=product.name,
+                    grams=consumed.grams, taken=taken, left=grams_left[product.id],
+                )
+            )
         return consumptions
 
-    def _consume(self, product: PantryProduct, entry_id: str, day: date, grams: float, taken: float) -> None:
+    def _consume(self, product: PantryProduct, entry: ConsumedEntry, taken: float) -> None:
         """Take the grams off Grocy, then record the entry at once: a consumption cannot be repeated safely."""
         if taken > 0:
             # Grocy refuses an amount above the one in stock, and 0 changes nothing.
             self._client.consume_stock(product.id, {"amount": taken, "transaction_type": CONSUME, "spoiled": False})
         try:
-            self._consumed.record([ConsumedEntry(entry_id, day, product.id, grams, datetime.now(timezone.utc))])
+            self._consumed.record([entry])
         except sqlite3.Error as exc:
             raise SyncRecordError(
                 f"{taken:g} g of product {product.id} '{product.name}' were taken off in Grocy for the diary entry "
-                f"{entry_id} of {day}, but the entry could not be recorded ({exc}): the next sync will take them "
-                f"off again, so recount the product after it with 'pt grocy stock set {product.id} <grams at home>'"
+                f"{entry.entry_id} of {entry.day}, but the entry could not be recorded ({exc}): the next sync will take "
+                f"them off again, so recount the product after it with 'pt grocy stock set {product.id} <grams at home>'"
             ) from exc
 
     def _diary_entries(self, product: PantryProduct, day: date) -> list[ConsumedEntry]:
         """The day's diary entries of the product, as rows of ``grocy_consumed``."""
-        now = datetime.now(timezone.utc)
         return [
-            ConsumedEntry(entry.entry_id, entry.day, product.id, entry.amount or 0, now)
+            _consumed_entry(entry, product.id)
             for entry in self._diary().meal_entries(day, day)
             # Recipes are never taken off the stock: their ingredients are not counted.
             if entry.kind == "product" and entry.food_id == product.yazio_id
@@ -202,6 +210,11 @@ class GrocyStockService:
         if problems or product is None:
             raise InvalidProductError(problems)
         return product
+
+
+def _consumed_entry(entry: MealEntry, product_id: int) -> ConsumedEntry:
+    """A diary entry as a row of ``grocy_consumed``, recorded now."""
+    return ConsumedEntry(entry.entry_id, entry.day, product_id, entry.amount or 0, datetime.now(timezone.utc))
 
 
 def _best_before(day: date | None) -> str:
