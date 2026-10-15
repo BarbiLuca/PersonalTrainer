@@ -39,9 +39,9 @@ class FakeHttp:
         self.script = script
         self.calls = []
 
-    def get(self, url, params=None, timeout=None):
-        self.calls.append(("GET", url, params))
-        return self.script("GET", url, params)
+    def get(self, url, timeout=None):
+        self.calls.append(("GET", url, None))
+        return self.script("GET", url, None)
 
     def post(self, url, json=None, timeout=None):
         self.calls.append(("POST", url, json))

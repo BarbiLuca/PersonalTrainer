@@ -282,7 +282,7 @@ clone, commit, and `git pull` in the others.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
   they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
-  Grocy (`grocy.coine.it`) worked inside the sandbox once the host was allowed.
+  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.

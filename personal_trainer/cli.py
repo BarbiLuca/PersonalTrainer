@@ -614,8 +614,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "diary":
             return run_diary(args, _yazio_service(), date.today())
         if args.command == "grocy":
-            print(render_setup(_grocy_service().setup()))
-            return 0
+            return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
             sessions = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
             print(_to_json(sessions) if args.json else render_workouts(sessions))
@@ -645,6 +644,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(render_meals(rows))
     else:
         print(render_table(rows))
+    return 0
+
+
+def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
+    """Handle ``grocy setup``.
+
+    @param args: Parsed CLI arguments for the ``grocy`` command.
+    @param service: Grocy service.
+    @return: Process exit code, 0 on success.
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    """
+    if args.grocy_command == "setup":
+        print(render_setup(service.setup()))
     return 0
 
 

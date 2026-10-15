@@ -7,16 +7,18 @@ from personal_trainer.grocy.models import SetupResult, UserfieldSpec
 
 # Every pantry quantity is in grams: products use this unit for stock and purchase.
 GRAM_UNIT = "g"
-PRODUCTS_ENTITY = "products"
-TEXT = "text-single-line"
-CHECKBOX = "checkbox"
+PRODUCTS = "products"
+QUANTITY_UNITS = "quantity_units"
+USERFIELDS = "userfields"
+USERFIELD_TEXT = "text-single-line"
+USERFIELD_CHECKBOX = "checkbox"
 PRODUCT_USERFIELDS = (
     # The product as the YAZIO diary shows it, "Name (Brand)".
-    UserfieldSpec("yazio", "YAZIO", TEXT),
+    UserfieldSpec("yazio", "YAZIO", USERFIELD_TEXT),
     # The YAZIO product id, which ``grocy sync`` matches against diary entries.
-    UserfieldSpec("yazio_id", "ID YAZIO", TEXT),
+    UserfieldSpec("yazio_id", "ID YAZIO", USERFIELD_TEXT),
     # Always at home (always rebought, or shared with the household): no quantity is kept.
-    UserfieldSpec("always_home", "Sempre in casa", CHECKBOX),
+    UserfieldSpec("always_home", "Sempre in casa", USERFIELD_CHECKBOX),
 )
 
 
@@ -42,16 +44,16 @@ class GrocyService:
         created: list[str] = []
         existing: list[str] = []
 
-        unit_names = {unit["name"] for unit in self._client.get_objects("quantity_units")}
+        unit_names = {unit["name"] for unit in self._client.get_objects(QUANTITY_UNITS)}
         label = f"unit {GRAM_UNIT}"
         if GRAM_UNIT in unit_names:
             existing.append(label)
         else:
-            self._client.create_object("quantity_units", {"name": GRAM_UNIT, "name_plural": GRAM_UNIT})
+            self._client.create_object(QUANTITY_UNITS, {"name": GRAM_UNIT, "name_plural": GRAM_UNIT})
             created.append(label)
 
         field_names = {
-            field["name"] for field in self._client.get_objects("userfields") if field["entity"] == PRODUCTS_ENTITY
+            field["name"] for field in self._client.get_objects(USERFIELDS) if field["entity"] == PRODUCTS
         }
         for spec in PRODUCT_USERFIELDS:
             label = f"userfield {spec.name}"
@@ -59,9 +61,9 @@ class GrocyService:
                 existing.append(label)
                 continue
             self._client.create_object(
-                "userfields",
+                USERFIELDS,
                 {
-                    "entity": PRODUCTS_ENTITY,
+                    "entity": PRODUCTS,
                     "name": spec.name,
                     "caption": spec.caption,
                     "type": spec.type,
