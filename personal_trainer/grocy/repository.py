@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS grocy_consumed (
     entry_id   TEXT PRIMARY KEY,  -- YAZIO diary entry id (`entry_id` of `meals --json`): never taken off twice
     day        TEXT NOT NULL,     -- ISO date of the diary entry
     product_id INTEGER NOT NULL,  -- Grocy product the grams belong to
-    grams      REAL NOT NULL,     -- amount of the diary entry
+    grams      REAL NOT NULL,     -- amount of the diary entry in the food's YAZIO unit (g, or ml for
+                                  -- a drink), counted as grams: the pantry keeps everything in grams
     synced_at  TEXT NOT NULL      -- ISO timestamp with UTC offset of when the row was recorded
 )
 """
