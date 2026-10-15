@@ -56,7 +56,7 @@ git-ignored files that you create (see "Your personal files").
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
-| Grocy | The household pantry: products, grams in stock, best-before dates (being set up: no diary sync yet) | Official REST API of a self-hosted instance |
+| Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
 | Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`) | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
@@ -206,6 +206,14 @@ pt() {
 # today's diary entries of the product in `grocy_consumed`, as the count already left them out.
 .venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
 .venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
+
+# Grocy sync: take off the stock the diary entries of the last GROCY_SYNC_LOOKBACK_DAYS
+# days up to today (never later days, so plans written ahead wait for their day). Only
+# product entries whose food_id is the yazio_id of a product not always at home, of a day
+# not before the product was created in Grocy (`created_on` of `grocy list`), not already
+# in `grocy_consumed`. Short stock: takes off what is there, prints the missing grams
+# (recount the product) and records the entry anyway. --dry-run writes nothing.
+.venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -313,7 +321,7 @@ personal_trainer/
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
   grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
-                    stock service (purchase, recount) and SQLite repository of the diary entries counted
+                    stock service (purchase, recount, diary sync) and SQLite repository of the diary entries counted
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
