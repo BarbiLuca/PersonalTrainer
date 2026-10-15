@@ -716,7 +716,7 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
 
     @param args: Parsed CLI arguments for the ``grocy`` command.
     @param service: Grocy service.
-    @return: Process exit code: 0 on success, 2 on invalid product input (nothing written).
+    @return: Process exit code: 0 on success, 2 on invalid product input (nothing changed).
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     """
     if args.grocy_command == "setup":
@@ -728,7 +728,7 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
         try:
             print(_run_grocy_product(args, service))
         except InvalidProductError as exc:
-            print(f"Nothing written, {exc}", file=sys.stderr)
+            print(f"Nothing changed, {exc}", file=sys.stderr)
             return 2
     return 0
 

@@ -947,7 +947,7 @@ def test_main_grocy_product_invalid_input_exits_2_with_the_problems(monkeypatch,
     error = InvalidProductError(["location 'Cantina' not found in Grocy; existing: Dispensa"])
     assert run_grocy_cli(monkeypatch, argv, FakeGrocyService(error=error)) == 2
     err = capsys.readouterr().err
-    assert "Nothing written" in err
+    assert "Nothing changed" in err
     assert "location 'Cantina' not found" in err
 
 
