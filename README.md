@@ -56,6 +56,7 @@ git-ignored files that you create (see "Your personal files").
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
+| Grocy | The household pantry (being set up: only `grocy setup` so far) | Official REST API of a self-hosted instance |
 | Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
@@ -89,6 +90,8 @@ command from. Values are stored in plain text: keep the file private.
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
+| `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
+| `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
@@ -188,6 +191,9 @@ pt() {
 
 # PubMed: reviews and position stands that entered PubMed since a day, by research area
 .venv/bin/python -m personal_trainer.cli research new --since 2026-09-12 [--until 2026-10-12] [--json]
+
+# Grocy pantry: create the unit "g" and the product userfields yazio, yazio_id, always_home (only what is missing)
+.venv/bin/python -m personal_trainer.cli grocy setup
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -275,8 +281,8 @@ clone, commit, and `git pull` in the others.
 - **One person per clone**, credentials in plain text in `.env`.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
-  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) worked
-  inside the sandbox once the host was allowed.
+  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
+  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
@@ -294,6 +300,7 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
+  grocy/            Grocy pantry client, models, service (instance setup)
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")

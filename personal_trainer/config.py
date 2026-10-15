@@ -135,6 +135,40 @@ class HevySettings:
 
 
 @dataclass(frozen=True)
+class GrocySettings:
+    """Instance and API key of the Grocy household pantry, plus how far back ``grocy sync`` reads the diary."""
+
+    url: str
+    api_key: str
+    sync_lookback_days: int
+
+    DEFAULT_SYNC_LOOKBACK_DAYS = 7
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "GrocySettings":
+        """Build settings from environment variables.
+
+        @param env: Mapping of environment variables (usually ``os.environ``).
+        @return: Validated settings; ``url`` has no trailing slash.
+        @throws ConfigError: If ``GROCY_URL`` or ``GROCY_API_KEY`` is missing or blank, or
+            ``GROCY_SYNC_LOOKBACK_DAYS`` is not a positive integer.
+        """
+        url = (env.get("GROCY_URL") or "").strip().rstrip("/")
+        api_key = (env.get("GROCY_API_KEY") or "").strip()
+        if not url or not api_key:
+            raise ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env")
+
+        raw_days = (env.get("GROCY_SYNC_LOOKBACK_DAYS") or "").strip() or str(cls.DEFAULT_SYNC_LOOKBACK_DAYS)
+        try:
+            days = int(raw_days)
+        except ValueError as exc:
+            raise ConfigError(f"GROCY_SYNC_LOOKBACK_DAYS must be an integer, got {raw_days!r}") from exc
+        if days <= 0:
+            raise ConfigError(f"GROCY_SYNC_LOOKBACK_DAYS must be above 0, got {days}")
+        return cls(url=url, api_key=api_key, sync_lookback_days=days)
+
+
+@dataclass(frozen=True)
 class PubMedSettings:
     """Optional API key for NCBI E-utilities (PubMed).
 
@@ -264,6 +298,17 @@ def load_hevy_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> HevySetting
     """
     load_dotenv(dotenv_path)
     return HevySettings.from_env(os.environ)
+
+
+def load_grocy_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> GrocySettings:
+    """Load ``.env`` from disk and return the Grocy settings.
+
+    @param dotenv_path: Path of the ``.env`` file to read.
+    @return: Validated Grocy settings.
+    @throws ConfigError: If a ``GROCY_*`` variable is missing or invalid.
+    """
+    load_dotenv(dotenv_path)
+    return GrocySettings.from_env(os.environ)
 
 
 def load_pubmed_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> PubMedSettings:

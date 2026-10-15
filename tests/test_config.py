@@ -116,3 +116,37 @@ def test_pubmed_from_env_treats_missing_or_blank_key_as_none():
 
     assert PubMedSettings.from_env({}).api_key is None
     assert PubMedSettings.from_env({"NCBI_API_KEY": "  "}).api_key is None
+
+
+def test_grocy_from_env_reads_url_key_and_default_lookback():
+    from personal_trainer.config import GrocySettings
+
+    settings = GrocySettings.from_env({"GROCY_URL": " https://grocy.example.test/ ", "GROCY_API_KEY": " k "})
+    assert settings == GrocySettings(url="https://grocy.example.test", api_key="k", sync_lookback_days=7)
+
+
+def test_grocy_from_env_reads_lookback_override():
+    from personal_trainer.config import GrocySettings
+
+    env = {"GROCY_URL": "https://g.test", "GROCY_API_KEY": "k", "GROCY_SYNC_LOOKBACK_DAYS": "14"}
+    assert GrocySettings.from_env(env).sync_lookback_days == 14
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{}, {"GROCY_URL": "https://g.test"}, {"GROCY_API_KEY": "k"}, {"GROCY_URL": " ", "GROCY_API_KEY": "k"}],
+)
+def test_grocy_from_env_requires_url_and_api_key(env):
+    from personal_trainer.config import GrocySettings
+
+    with pytest.raises(ConfigError, match="GROCY_URL and GROCY_API_KEY"):
+        GrocySettings.from_env(env)
+
+
+@pytest.mark.parametrize("days", ["abc", "1.5", "0", "-3"])
+def test_grocy_from_env_rejects_non_positive_or_non_integer_lookback(days):
+    from personal_trainer.config import GrocySettings
+
+    env = {"GROCY_URL": "https://g.test", "GROCY_API_KEY": "k", "GROCY_SYNC_LOOKBACK_DAYS": days}
+    with pytest.raises(ConfigError, match="GROCY_SYNC_LOOKBACK_DAYS"):
+        GrocySettings.from_env(env)

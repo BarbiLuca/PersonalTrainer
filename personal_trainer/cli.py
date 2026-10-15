@@ -22,6 +22,7 @@ from personal_trainer.config import (
     load_database_path,
     load_easycoop_settings,
     load_garmin_settings,
+    load_grocy_settings,
     load_hevy_settings,
     load_pubmed_settings,
     load_technogym_settings,
@@ -42,6 +43,9 @@ from personal_trainer.easycoop.service import (
 )
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
+from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
+from personal_trainer.grocy.models import SetupResult
+from personal_trainer.grocy.service import GrocyService
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -130,6 +134,7 @@ EXAMPLES = {
     "sync": "pt catalog sync\n  pt catalog sync --prices-only",
     "reparse": "pt catalog reparse",
     "new": "pt research new --since 2026-09-12\n  pt research new --since 2026-09-01 --until 2026-09-30 --json",
+    "setup": "pt grocy setup",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -143,7 +148,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=PROG,
         description=(
-            "Query Garmin, Hevy, Technogym, YAZIO, the EasyCoop catalogue and PubMed. "
+            "Query Garmin, Hevy, Technogym, YAZIO, the EasyCoop catalogue, PubMed and the Grocy pantry. "
             "Run 'pt <command> --help' for a command's options."
         ),
     )
@@ -298,6 +303,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     new.add_argument("--until", type=date.fromisoformat, help="Last day, YYYY-MM-DD, included. Default: today.")
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+
+    grocy = _add_command(sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup.")
+    grocy_sub = grocy.add_subparsers(
+        dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
+    )
+    _add_command(
+        grocy_sub,
+        "setup",
+        "Prepare the instance for the pantry: create the unit 'g' and the product userfields yazio (text), "
+        "yazio_id (text) and always_home (checkbox, 'Sempre in casa'). Creates only what is missing; "
+        "locations are not created, add them in Grocy.",
+    )
 
     return parser
 
@@ -486,6 +503,10 @@ def _pubmed_service() -> PubMedService:
     return PubMedService(PubMedClient(load_pubmed_settings()))
 
 
+def _grocy_service() -> GrocyService:
+    return GrocyService(GrocyClient(load_grocy_settings()))
+
+
 def _yazio_service() -> YazioService:
     client = YazioClient(load_yazio_settings())
     client.login()
@@ -592,6 +613,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_goals(args, _yazio_service())
         if args.command == "diary":
             return run_diary(args, _yazio_service(), date.today())
+        if args.command == "grocy":
+            return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
             sessions = _run_hevy(start, end) if args.source == "hevy" else _run_technogym(start, end)
             print(_to_json(sessions) if args.json else render_workouts(sessions))
@@ -605,13 +628,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
-    except (GarminConnectAuthenticationError, TechnogymAuthError, YazioAuthError, HevyAuthError) as exc:
+    except (GarminConnectAuthenticationError, TechnogymAuthError, YazioAuthError, HevyAuthError, GrocyAuthError) as exc:
         print(f"Authentication failed: {exc}", file=sys.stderr)
         return 3
     except GarminConnectTooManyRequestsError:
         print("Garmin rate limit hit, retry later.", file=sys.stderr)
         return 4
-    except (GarminConnectConnectionError, TechnogymError, YazioError, HevyError, requests.RequestException) as exc:
+    except (GarminConnectConnectionError, TechnogymError, YazioError, HevyError, GrocyError, requests.RequestException) as exc:
         print(f"Remote service error: {exc}", file=sys.stderr)
         return 5
 
@@ -622,6 +645,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(render_table(rows))
     return 0
+
+
+def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
+    """Handle ``grocy setup``.
+
+    @param args: Parsed CLI arguments for the ``grocy`` command.
+    @param service: Grocy service.
+    @return: Process exit code, 0 on success.
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    """
+    if args.grocy_command == "setup":
+        print(render_setup(service.setup()))
+    return 0
+
+
+def render_setup(result: SetupResult) -> str:
+    """Describe what ``grocy setup`` created and what was already on the instance.
+
+    @param result: Outcome of ``GrocyService.setup``.
+    @return: One line for the created objects, one for those already present (omitted when none).
+    """
+    lines = [f"Created: {', '.join(result.created)}" if result.created else "Nothing to create: the instance is already set up."]
+    if result.existing:
+        lines.append(f"Already present: {', '.join(result.existing)}")
+    return "\n".join(lines)
 
 
 def run_measure(args: argparse.Namespace, repo: MeasurementRepository) -> int:
