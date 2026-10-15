@@ -62,6 +62,25 @@ class FakeClient:
         self._record("set_userfields", entity, object_id, values)
         self.userfields.setdefault(object_id, {}).update(values)
 
+    def add_stock(self, product_id, payload):
+        self._record("add_stock", product_id, payload)
+        self._set_amount(product_id, self._amount(product_id) + payload["amount"])
+        return [{"product_id": product_id, "amount": payload["amount"]}]
+
+    def inventory_stock(self, product_id, payload):
+        self._record("inventory_stock", product_id, payload)
+        self._set_amount(product_id, payload["new_amount"])
+        return [{"product_id": product_id}]
+
+    def _amount(self, product_id):
+        return next((row["amount"] for row in self.stock if row["product_id"] == product_id), 0)
+
+    def _set_amount(self, product_id, amount):
+        # /stock lists only the products in stock.
+        self.stock = [row for row in self.stock if row["product_id"] != product_id]
+        if amount:
+            self.stock.append({"product_id": product_id, "amount": amount, "best_before_date": None})
+
     def _record(self, method, *args):
         if method in self.fail_on:
             raise GrocyApiError(f"Grocy API error (HTTP 500): {method} failed")

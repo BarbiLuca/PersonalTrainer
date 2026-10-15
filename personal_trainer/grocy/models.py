@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 
 @dataclass(frozen=True)
@@ -66,3 +66,24 @@ class ProductChanges:
     yazio_id: str | None = None
     always_home: bool | None = None
     note: str | None = None
+
+
+@dataclass(frozen=True)
+class ConsumedEntry:
+    """A YAZIO diary entry already taken off the Grocy stock, one row of ``grocy_consumed``."""
+
+    entry_id: str  # YAZIO diary entry id, the ``entry_id`` of ``meals --json``
+    day: date  # day of the diary entry
+    product_id: int  # Grocy product
+    grams: float
+    synced_at: datetime  # when it was recorded, with UTC offset
+
+
+@dataclass(frozen=True)
+class StockChange:
+    """Outcome of ``grocy stock add`` or ``grocy stock set``."""
+
+    product_id: int
+    name: str
+    grams: float  # grams in stock after the change
+    marked: int  # diary entries of the day newly recorded as already counted (``stock set`` only)

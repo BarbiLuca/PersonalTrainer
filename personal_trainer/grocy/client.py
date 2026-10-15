@@ -110,6 +110,31 @@ class GrocyClient:
         """
         return self._get("/stock")
 
+    def add_stock(self, product_id: int, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Add an amount of a product to its stock (``POST /stock/products/{productId}/add``).
+
+        @param product_id: Id of the product.
+        @param payload: ``amount`` in the product's stock unit, ``best_before_date`` (Grocy
+            uses today when it is left out), ``transaction_type``.
+        @return: Raw stock log rows created by the addition.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown product.
+        """
+        return self._post(f"/stock/products/{product_id}/add", payload)
+
+    def inventory_stock(self, product_id: int, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Bring a product's stock to a new amount, adding or consuming the difference
+        (``POST /stock/products/{productId}/inventory``).
+
+        @param product_id: Id of the product.
+        @param payload: ``new_amount`` in the product's stock unit; ``best_before_date``
+            applies only to an amount added.
+        @return: Raw stock log rows created by the inventory.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown product.
+        """
+        return self._post(f"/stock/products/{product_id}/inventory", payload)
+
     def _get(self, path: str) -> Any:
         response = self._http.get(f"{self._base_url}{path}", timeout=REQUEST_TIMEOUT_S)
         return self._unwrap(response)

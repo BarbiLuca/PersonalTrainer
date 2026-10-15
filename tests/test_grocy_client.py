@@ -133,3 +133,21 @@ def test_non_json_success_body_raises_api_error():
     client, _ = make_client(lambda *a: FakeTextResponse("<html>Login</html>", 200))
     with pytest.raises(GrocyApiError, match="not JSON"):
         client.get_objects("userfields")
+
+
+# Both stock writes answer with the stock log rows they created.
+STOCK_LOG = [{"id": 31, "product_id": 7, "amount": 355, "transaction_type": "purchase"}]
+
+
+def test_add_stock_posts_the_payload_to_the_product_add_path():
+    payload = {"amount": 355, "best_before_date": "2999-12-31", "transaction_type": "purchase"}
+    client, http = make_client(lambda *a: FakeResponse(STOCK_LOG))
+    assert client.add_stock(7, payload) == STOCK_LOG
+    assert http.calls == [("POST", f"{API}/stock/products/7/add", payload)]
+
+
+def test_inventory_stock_posts_the_new_amount_to_the_product_inventory_path():
+    payload = {"new_amount": 0, "best_before_date": "2999-12-31"}
+    client, http = make_client(lambda *a: FakeResponse(STOCK_LOG))
+    assert client.inventory_stock(7, payload) == STOCK_LOG
+    assert http.calls == [("POST", f"{API}/stock/products/7/inventory", payload)]

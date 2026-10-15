@@ -965,3 +965,89 @@ def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monk
         run_grocy_cli(monkeypatch, argv, service)
     assert exit_info.value.code == 2
     assert service.calls == []
+
+
+def run_grocy_stock_cli(monkeypatch, tmp_path, argv, diary_entries=()):
+    """Run ``grocy stock`` on the real stock service over the in-memory Grocy of the service tests."""
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.repository import ConsumedRepository
+    from personal_trainer.grocy.service import GrocyService
+    from personal_trainer.grocy.stock import GrocyStockService
+    from tests.test_grocy_service import MAPPED, pantry
+    from tests.test_grocy_stock import FakeDiary, SYRUP_STOCK
+
+    client = pantry(userfields=MAPPED, stock=SYRUP_STOCK)
+    consumed = ConsumedRepository(tmp_path / "personal_trainer.db")
+    service = GrocyStockService(client, GrocyService(client), consumed, lambda: FakeDiary(diary_entries))
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: service)
+    return cli_module.main(argv), client, consumed
+
+
+def test_main_grocy_stock_add_prints_the_grams_now_in_stock(monkeypatch, capsys, tmp_path):
+    argv = ["grocy", "stock", "add", "7", "355", "--best-before", "2027-04-30"]
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == [
+        ("add_stock", 7, {"amount": 355, "best_before_date": "2027-04-30", "transaction_type": "purchase"})
+    ]
+    assert "Added 355 g to product 7 'Sciroppo Zero': 683 g in stock." in capsys.readouterr().out
+
+
+def test_main_grocy_stock_set_prints_the_grams_and_the_entries_recorded(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    code, client, consumed = run_grocy_stock_cli(
+        monkeypatch, tmp_path, ["grocy", "stock", "set", "7", "319"], [meal("e-1", date.today(), "a1", 9)]
+    )
+    assert code == 0
+    assert client.writes == [("inventory_stock", 7, {"new_amount": 319, "best_before_date": "2999-12-31"})]
+    assert consumed.entry_ids() == {"e-1"}
+    out = capsys.readouterr().out
+    assert "Product 7 'Sciroppo Zero' set to 319 g." in out
+    assert f"1 diary entry of {date.today()} recorded as already counted" in out
+
+
+@pytest.mark.parametrize(
+    "argv, problem",
+    [
+        (["grocy", "stock", "add", "7", "-5"], "grams must be above 0, got -5"),
+        (["grocy", "stock", "set", "7", "-5"], "grams must be 0 or above, got -5"),
+        (["grocy", "stock", "add", "99", "100"], "no product with id 99"),
+        (["grocy", "stock", "set", "99", "100"], "no product with id 99"),
+    ],
+)
+def test_main_grocy_stock_invalid_input_exits_2_without_writing(monkeypatch, capsys, tmp_path, argv, problem):
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing changed" in err
+    assert problem in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "stock", "add", "7", "100", "--best-before", "2027-02-30"],
+        ["grocy", "stock", "set", "7", "100", "--best-before", "31/12/2027"],
+        ["grocy", "stock", "add", "7", "tanti"],
+        ["grocy", "stock", "set", "sciroppo", "100"],
+    ],
+)
+def test_main_grocy_stock_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, tmp_path, argv):
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert exit_info.value.code == 2
+
+
+def test_main_grocy_stock_set_names_the_rerun_command_when_recording_fails(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.stock import StockRecordError
+
+    class FailingStock:
+        def set_stock(self, product_id, grams, today, best_before=None):
+            raise StockRecordError("could not be recorded: run 'pt grocy stock set 7 319' again")
+
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingStock())
+    assert cli_module.main(["grocy", "stock", "set", "7", "319"]) == 5
+    assert "pt grocy stock set 7 319" in capsys.readouterr().err
