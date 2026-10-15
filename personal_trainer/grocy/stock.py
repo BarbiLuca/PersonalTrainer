@@ -26,7 +26,15 @@ class StockRecordError(RuntimeError):
 class DiaryReader(Protocol):
     """The part of the YAZIO diary the stock needs; ``YazioService`` provides it."""
 
-    def meal_entries(self, start: date, end: date) -> list[MealEntry]: ...
+    def meal_entries(self, start: date, end: date) -> list[MealEntry]:
+        """Every food logged in the range.
+
+        @param start: First day.
+        @param end: Last day.
+        @return: Entries of the range, products, recipes and quick entries alike.
+        @throws YazioError: If the diary cannot be read.
+        """
+        ...
 
 
 class GrocyStockService:

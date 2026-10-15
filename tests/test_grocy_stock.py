@@ -41,7 +41,7 @@ def stock_service(client, tmp_path: Path, diary=None):
 
 
 def test_add_stock_without_a_date_passes_the_grocy_never_expires_date(tmp_path):
-    client = pantry(userfields=MAPPED, stock=[{"product_id": 7, "amount": 328, "best_before_date": "2027-03-01"}])
+    client = pantry(userfields=MAPPED, stock=SYRUP_STOCK)
     service, _ = stock_service(client, tmp_path)
     change = service.add_stock(7, 355)
     assert client.writes == [

@@ -47,7 +47,7 @@ from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyErro
 from personal_trainer.grocy.models import NewProduct, ProductChanges, SetupResult, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
-from personal_trainer.grocy.stock import GrocyStockService, StockRecordError
+from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -404,7 +404,7 @@ def _add_stock_arguments(cmd: argparse.ArgumentParser, grams_help: str, date_hel
     cmd.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
     cmd.add_argument("grams", type=float, metavar="GRAMS", help=grams_help)
     cmd.add_argument(
-        "--best-before", type=date.fromisoformat, help=f"{date_help}, YYYY-MM-DD. Default: never expires (2999-12-31)."
+        "--best-before", type=date.fromisoformat, help=f"{date_help}, YYYY-MM-DD. Default: never expires ({NEVER_EXPIRES})."
     )
 
 
