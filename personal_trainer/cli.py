@@ -44,8 +44,8 @@ from personal_trainer.easycoop.service import (
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
-from personal_trainer.grocy.models import SetupResult
-from personal_trainer.grocy.service import GrocyService
+from personal_trainer.grocy.models import NewProduct, ProductChanges, SetupResult
+from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -135,6 +135,11 @@ EXAMPLES = {
     "reparse": "pt catalog reparse",
     "new": "pt research new --since 2026-09-12\n  pt research new --since 2026-09-01 --until 2026-09-30 --json",
     "setup": "pt grocy setup",
+    "grocy list": "pt grocy list --json",
+    "grocy product add": 'pt grocy product add "Skyr" --location Fridge --yazio "Skyr (Milbona)" --yazio-id <YAZIO product id> '
+    "--always-home",
+    "grocy product update": 'pt grocy product update 7 --location Dispensa --note "(P2, report 2026-10-12)"',
+    "grocy product delete": "pt grocy product delete 7",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -304,7 +309,9 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--until", type=date.fromisoformat, help="Last day, YYYY-MM-DD, included. Default: today.")
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
-    grocy = _add_command(sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup.")
+    grocy = _add_command(
+        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product."
+    )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
     )
@@ -315,12 +322,69 @@ def build_parser() -> argparse.ArgumentParser:
         "yazio_id (text) and always_home (checkbox, 'Sempre in casa'). Creates only what is missing; "
         "locations are not created, add them in Grocy.",
     )
+    grocy_list = _add_command(
+        grocy_sub,
+        "list",
+        "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
+        "yazio_id, location. An always_home product shows no grams; any other product out of stock shows 0.",
+        example_key="grocy list",
+    )
+    grocy_list.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    product = _add_command(grocy_sub, "product", "Create, change or delete pantry products. Subcommands: add, update, delete.")
+    product_sub = product.add_subparsers(
+        dest="product_command", required=True, metavar="<subcommand>", help="Run 'pt grocy product <subcommand> --help' for its options."
+    )
+    product_add = _add_command(
+        product_sub,
+        "add",
+        "Create a product in grams (stock and purchase unit 'g'), with no quantity. Checked first: the name "
+        "is not empty and no product has it (case ignored), the location exists, --yazio and --yazio-id come "
+        "together. Invalid input writes nothing and exits with code 2.",
+        example_key="grocy product add",
+    )
+    product_add.add_argument("name", metavar="NAME", help="Product name, unique in Grocy.")
+    product_add.add_argument("--location", required=True, help="Name of an existing Grocy location. Required.")
+    _add_product_fields(product_add)
+    product_add.add_argument(
+        "--always-home", action="store_true", help="Always at home (always rebought, or shared): no quantity is kept."
+    )
+    product_update = _add_command(
+        product_sub,
+        "update",
+        "Change only the fields passed; the others keep their value. Checked first: the id exists, a new "
+        "name is not empty nor another product's, the location exists, the product ends up with both "
+        "yazio and yazio_id or neither. Invalid input writes nothing and exits with code 2.",
+        example_key="grocy product update",
+    )
+    product_update.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
+    product_update.add_argument("--name", help="New name.")
+    product_update.add_argument("--location", help="Name of an existing Grocy location.")
+    _add_product_fields(product_update, clearable=True)
+    product_update.add_argument(
+        "--always-home",
+        action=argparse.BooleanOptionalAction,
+        help="Mark as always at home, or with --no-always-home as a product with a counted quantity.",
+    )
+    product_delete = _add_command(
+        product_sub, "delete", "Delete a product. An unknown id deletes nothing and exits with code 2.", example_key="grocy product delete"
+    )
+    product_delete.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
 
     return parser
 
 
-def _add_command(sub: argparse._SubParsersAction, name: str, help_text: str) -> argparse.ArgumentParser:
-    example = EXAMPLES.get(name)
+def _add_product_fields(cmd: argparse.ArgumentParser, clearable: bool = False) -> None:
+    clear = ' An empty value ("") clears it.' if clearable else ""
+    cmd.add_argument("--yazio", help=f"The product as the YAZIO diary shows it, 'Name (Brand)'.{clear}")
+    cmd.add_argument("--yazio-id", help=f"YAZIO product id, the 'food_id' of 'meals --json'.{clear}")
+    cmd.add_argument("--note", help=f"Free text stored as the product description.{clear}")
+
+
+def _add_command(
+    sub: argparse._SubParsersAction, name: str, help_text: str, example_key: str | None = None
+) -> argparse.ArgumentParser:
+    # example_key tells apart subcommands that share a name, e.g. 'measure list' and 'grocy list'.
+    example = EXAMPLES.get(example_key or name)
     return sub.add_parser(
         name,
         help=help_text,
@@ -648,16 +712,42 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
-    """Handle ``grocy setup``.
+    """Handle ``grocy setup``, ``grocy list`` and ``grocy product add/update/delete``.
 
     @param args: Parsed CLI arguments for the ``grocy`` command.
     @param service: Grocy service.
-    @return: Process exit code, 0 on success.
+    @return: Process exit code: 0 on success, 2 on invalid product input (nothing changed).
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     """
     if args.grocy_command == "setup":
         print(render_setup(service.setup()))
+    elif args.grocy_command == "list":
+        products = service.list_products()
+        print(_to_json(products) if args.json else render_table(products))
+    else:
+        try:
+            print(_run_grocy_product(args, service))
+        except InvalidProductError as exc:
+            print(f"Nothing changed, {exc}", file=sys.stderr)
+            return 2
     return 0
+
+
+def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:
+    if args.product_command == "add":
+        new = NewProduct(
+            name=args.name, location=args.location, yazio=args.yazio, yazio_id=args.yazio_id,
+            always_home=args.always_home, note=args.note,
+        )
+        return f"Created product {service.add_product(new)} '{args.name.strip()}'."
+    if args.product_command == "update":
+        changes = ProductChanges(
+            name=args.name, location=args.location, yazio=args.yazio, yazio_id=args.yazio_id,
+            always_home=args.always_home, note=args.note,
+        )
+        service.update_product(args.product_id, changes)
+        return f"Updated product {args.product_id}."
+    return f"Deleted product {args.product_id} '{service.delete_product(args.product_id)}'."
 
 
 def render_setup(result: SetupResult) -> str:
