@@ -64,12 +64,66 @@ class GrocyClient:
         """
         return self._post(f"/objects/{entity}", payload)
 
+    def update_object(self, entity: str, object_id: int, payload: dict[str, Any]) -> None:
+        """Change fields of one object (``PUT /objects/{entity}/{objectId}``); fields left out keep their value.
+
+        @param entity: An editable entity Grocy exposes, e.g. ``products``.
+        @param object_id: Id of the object.
+        @param payload: Only the fields to change.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown id.
+        """
+        self._put(f"/objects/{entity}/{object_id}", payload)
+
+    def delete_object(self, entity: str, object_id: int) -> None:
+        """Delete one object (``DELETE /objects/{entity}/{objectId}``).
+
+        @param entity: A deletable entity Grocy exposes, e.g. ``products``.
+        @param object_id: Id of the object.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown id.
+        """
+        self._delete(f"/objects/{entity}/{object_id}")
+
+    def set_userfields(self, entity: str, object_id: int, values: dict[str, Any]) -> None:
+        """Set userfield values of one object (``PUT /userfields/{entity}/{objectId}``).
+
+        Userfields left out keep their value. Grocy does not check that the object
+        exists: values sent for an unknown id are stored anyway.
+
+        @param entity: The entity the userfields belong to, e.g. ``products``.
+        @param object_id: Id of the object.
+        @param values: Userfield name to value; a checkbox takes ``"1"`` or ``"0"``.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error.
+        """
+        self._put(f"/userfields/{entity}/{object_id}", values)
+
+    def get_stock(self) -> list[dict[str, Any]]:
+        """Every product currently in stock, with its amount and nearest due date (``GET /stock``).
+
+        Products with no stock are absent from the response.
+
+        @return: Raw stock rows (``product_id``, ``amount``, ``best_before_date``, ...).
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error or answers with a body that is not JSON.
+        """
+        return self._get("/stock")
+
     def _get(self, path: str) -> Any:
         response = self._http.get(f"{self._base_url}{path}", timeout=REQUEST_TIMEOUT_S)
         return self._unwrap(response)
 
     def _post(self, path: str, payload: dict[str, Any]) -> Any:
         response = self._http.post(f"{self._base_url}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
+        return self._unwrap(response)
+
+    def _put(self, path: str, payload: dict[str, Any]) -> Any:
+        response = self._http.put(f"{self._base_url}{path}", json=payload, timeout=REQUEST_TIMEOUT_S)
+        return self._unwrap(response)
+
+    def _delete(self, path: str) -> Any:
+        response = self._http.delete(f"{self._base_url}{path}", timeout=REQUEST_TIMEOUT_S)
         return self._unwrap(response)
 
     @staticmethod
@@ -81,6 +135,9 @@ class GrocyClient:
             # gateway timeout) is not JSON, and decoding it here would raise
             # and hide the status code that matters most for diagnosis.
             raise GrocyApiError(f"Grocy API error (HTTP {response.status_code}): {response.text[:200]}")
+        if response.status_code == 204:
+            # Edits and deletions succeed with an empty body.
+            return None
         try:
             return response.json()
         except ValueError as exc:

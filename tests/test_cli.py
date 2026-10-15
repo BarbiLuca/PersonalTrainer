@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 import pytest
@@ -762,13 +763,35 @@ def test_main_routes_research_to_the_pubmed_service(monkeypatch, capsys):
 
 
 class FakeGrocyService:
-    def __init__(self, result=None, error=None):
+    """Records the product calls; ``error`` is raised by every method."""
+
+    def __init__(self, result=None, error=None, products=()):
         self._result, self._error = result, error
+        self._products = list(products)
+        self.calls = []
 
     def setup(self):
         if self._error:
             raise self._error
         return self._result
+
+    def list_products(self):
+        return self._call("list", None) or self._products
+
+    def add_product(self, product):
+        return self._call("add", product) or 10
+
+    def update_product(self, product_id, changes):
+        self._call("update", product_id, changes)
+
+    def delete_product(self, product_id):
+        return self._call("delete", product_id) or "Skyr"
+
+    def _call(self, *call):
+        self.calls.append(call)
+        if self._error:
+            raise self._error
+        return None
 
 
 def test_main_grocy_setup_lists_what_it_created_and_what_existed(monkeypatch, capsys):
@@ -820,3 +843,125 @@ def test_main_grocy_maps_errors_to_exit_codes(monkeypatch, capsys, error, code, 
     monkeypatch.setattr(cli_module, "_grocy_service", factory)
     assert cli_module.main(["grocy", "setup"]) == code
     assert message in capsys.readouterr().err
+
+
+def grocy_products():
+    from personal_trainer.grocy.models import PantryProduct
+
+    return [
+        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa"),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge"),
+    ]
+
+
+def run_grocy_cli(monkeypatch, argv, service):
+    import personal_trainer.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: service)
+    return cli_module.main(argv)
+
+
+def test_main_grocy_list_prints_one_row_per_product(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
+    header, _, syrup, skyr = capsys.readouterr().out.splitlines()
+    assert header.split() == ["id", "name", "always_home", "grams", "best_before", "yazio", "yazio_id", "location"]
+    assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa"]
+    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge"]
+
+
+def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--json"], FakeGrocyService(products=grocy_products())) == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "id": 7,
+            "name": "Sciroppo Zero",
+            "always_home": False,
+            "grams": 683,
+            "best_before": "2027-03-01",
+            "yazio": "Sciroppo Zero (Prozis)",
+            "yazio_id": "a1",
+            "location": "Dispensa",
+        },
+        {
+            "id": 8,
+            "name": "Skyr",
+            "always_home": True,
+            "grams": None,
+            "best_before": None,
+            "yazio": "Skyr (Milbona)",
+            "yazio_id": "b2",
+            "location": "Fridge",
+        },
+    ]
+
+
+def test_main_grocy_product_add_passes_every_flag_and_prints_the_new_id(monkeypatch, capsys):
+    from personal_trainer.grocy.models import NewProduct
+
+    service = FakeGrocyService()
+    argv = ["grocy", "product", "add", "Olio EVO", "--location", "Dispensa", "--yazio", "Olio (Coop)",
+            "--yazio-id", "o1", "--always-home", "--note", "(P2, report 2026-10-12)"]
+    assert run_grocy_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [
+        ("add", NewProduct("Olio EVO", "Dispensa", "Olio (Coop)", "o1", True, "(P2, report 2026-10-12)"))
+    ]
+    assert "Created product 10 'Olio EVO'" in capsys.readouterr().out
+
+
+def test_main_grocy_product_add_defaults_to_a_counted_product_without_mapping(monkeypatch):
+    from personal_trainer.grocy.models import NewProduct
+
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "product", "add", "Ceci", "--location", "Dispensa"], service) == 0
+    assert service.calls == [("add", NewProduct("Ceci", "Dispensa"))]
+
+
+def test_main_grocy_product_update_passes_only_the_given_fields(monkeypatch, capsys):
+    from personal_trainer.grocy.models import ProductChanges
+
+    service = FakeGrocyService()
+    argv = ["grocy", "product", "update", "8", "--note", "", "--no-always-home"]
+    assert run_grocy_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("update", 8, ProductChanges(note="", always_home=False))]
+    assert "Updated product 8" in capsys.readouterr().out
+
+
+def test_main_grocy_product_delete_prints_the_deleted_name(monkeypatch, capsys):
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "product", "delete", "8"], service) == 0
+    assert service.calls == [("delete", 8)]
+    assert "Deleted product 8 'Skyr'" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "Ceci", "--location", "Cantina"],
+        ["grocy", "product", "update", "99", "--note", "x"],
+        ["grocy", "product", "delete", "99"],
+    ],
+)
+def test_main_grocy_product_invalid_input_exits_2_with_the_problems(monkeypatch, capsys, argv):
+    from personal_trainer.grocy.service import InvalidProductError
+
+    error = InvalidProductError(["location 'Cantina' not found in Grocy; existing: Dispensa"])
+    assert run_grocy_cli(monkeypatch, argv, FakeGrocyService(error=error)) == 2
+    err = capsys.readouterr().err
+    assert "Nothing written" in err
+    assert "location 'Cantina' not found" in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "Ceci"],
+        ["grocy", "product", "delete", "skyr"],
+        ["grocy", "product", "update", "eight", "--note", "x"],
+    ],
+)
+def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, argv):
+    service = FakeGrocyService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_cli(monkeypatch, argv, service)
+    assert exit_info.value.code == 2
+    assert service.calls == []
