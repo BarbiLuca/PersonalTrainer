@@ -29,6 +29,8 @@ class PantryProduct:
 
     ``grams`` and ``best_before_date`` are ``None`` for an ``always_home`` product, which
     keeps no quantity. Any other product out of stock has 0 g and no date.
+    ``created_on`` is the local day the product was created in Grocy: ``grocy sync``
+    takes off no diary entry of an earlier day.
     """
 
     id: int
@@ -39,6 +41,7 @@ class PantryProduct:
     yazio: str | None
     yazio_id: str | None
     location: str | None
+    created_on: date
 
 
 @dataclass(frozen=True)
@@ -87,3 +90,21 @@ class StockChange:
     name: str
     grams: float  # grams in stock after the change
     marked: int  # diary entries of the day newly recorded as already counted (``stock set`` only)
+
+
+@dataclass(frozen=True)
+class Consumption:
+    """A diary entry taken off the Grocy stock by ``grocy sync``, or that a dry run would take off."""
+
+    day: date  # day of the diary entry
+    entry_id: str  # YAZIO diary entry id
+    product_id: int
+    name: str  # Grocy product name
+    grams: float  # amount of the diary entry
+    taken: float  # grams taken off Grocy: below ``grams`` when the stock ran short
+    left: float  # grams in stock after it
+
+    @property
+    def missing(self) -> float:
+        """Grams of the entry Grocy did not hold: above 0 means the product needs a recount."""
+        return self.grams - self.taken

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from personal_trainer.grocy.client import GrocyClient, GrocyError
+from personal_trainer.grocy.client import GrocyApiError, GrocyClient, GrocyError
 from personal_trainer.grocy.models import NewProduct, PantryProduct, ProductChanges, SetupResult, UserfieldSpec
 
 # Every pantry quantity is in grams: products use this unit for stock and purchase.
@@ -51,11 +52,14 @@ class ProductWriteError(GrocyError):
 class GrocyService:
     """Pantry operations on top of the raw Grocy client."""
 
-    def __init__(self, client: GrocyClient) -> None:
+    def __init__(self, client: GrocyClient, local_zone: tzinfo | None = None) -> None:
         """
         @param client: Grocy client.
+        @param local_zone: Zone of the diary days, in which creation days are given;
+            ``None`` means the system's local zone.
         """
         self._client = client
+        self._local_zone = local_zone
 
     def setup(self) -> SetupResult:
         """Create the gram unit and the product userfields the pantry needs, skipping those already there.
@@ -207,16 +211,38 @@ class GrocyService:
         return str(product["name"])
 
     def list_products(self) -> list[PantryProduct]:
-        """Every product of the pantry with its userfields, grams in stock, nearest due date and location.
+        """Every product of the pantry with its userfields, grams in stock, nearest due date,
+        location and local creation day.
 
         @return: Products sorted by name, case ignored.
         @throws GrocyAuthError: If the API key is rejected.
-        @throws GrocyApiError: If Grocy refuses a read.
+        @throws GrocyApiError: If Grocy refuses a read, or names no time zone this machine knows.
         """
         locations = {int(location["id"]): location["name"] for location in self._client.get_objects(LOCATIONS)}
         stock = {int(row["product_id"]): row for row in self._client.get_stock()}
-        products = [self._to_pantry_product(row, stock.get(int(row["id"])), locations) for row in self._client.get_objects(PRODUCTS)]
+        instance_zone = self._instance_zone()
+        products = [
+            self._to_pantry_product(row, stock.get(int(row["id"])), locations, self._created_on(row, instance_zone))
+            for row in self._client.get_objects(PRODUCTS)
+        ]
         return sorted(products, key=lambda product: product.name.casefold())
+
+    def _instance_zone(self) -> ZoneInfo:
+        """The zone Grocy stamps rows in.
+
+        It is the zone its PHP runs in (UTC on the real instance), not the zone of the
+        diary days: 22:30 UTC is already the next day in Italy.
+        """
+        name = self._client.get_system_time().get("timezone")
+        try:
+            return ZoneInfo(str(name))
+        except (ZoneInfoNotFoundError, ValueError) as exc:
+            raise GrocyApiError(f"Grocy reports a time zone this machine does not know: {name!r}") from exc
+
+    def _created_on(self, row: dict[str, Any], instance_zone: ZoneInfo) -> date:
+        """Local day of the product's ``row_created_timestamp``, which has no zone of its own."""
+        created = datetime.fromisoformat(row["row_created_timestamp"]).replace(tzinfo=instance_zone)
+        return created.astimezone(self._local_zone).date()
 
     @staticmethod
     def _checked_name(name: str, products: list[dict[str, Any]], problems: list[str], own_id: int | None = None) -> str:
@@ -246,7 +272,9 @@ class GrocyService:
         return None
 
     @staticmethod
-    def _to_pantry_product(row: dict[str, Any], stock: dict[str, Any] | None, locations: dict[int, str]) -> PantryProduct:
+    def _to_pantry_product(
+        row: dict[str, Any], stock: dict[str, Any] | None, locations: dict[int, str], created_on: date
+    ) -> PantryProduct:
         # The userfields of a product never edited since its creation can be null.
         userfields = row.get("userfields") or {}
         always_home = userfields.get(ALWAYS_HOME) == CHECKED
@@ -266,6 +294,7 @@ class GrocyService:
             yazio_id=userfields.get(YAZIO_ID) or None,
             # Grocy requires a location, but a null one must not break every pantry read.
             location=locations.get(int(row["location_id"])) if row.get("location_id") is not None else None,
+            created_on=created_on,
         )
 
 

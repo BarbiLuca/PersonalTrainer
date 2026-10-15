@@ -1,14 +1,15 @@
-"""Stock of the Grocy pantry: a purchase (``grocy stock add``) and a recount (``grocy stock set``)."""
+"""Stock of the Grocy pantry: a purchase (``grocy stock add``), a recount (``grocy stock set``)
+and the diary sync (``grocy sync``)."""
 
 from __future__ import annotations
 
 import math
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Protocol
 
 from personal_trainer.grocy.client import GrocyClient
-from personal_trainer.grocy.models import ConsumedEntry, PantryProduct, StockChange
+from personal_trainer.grocy.models import ConsumedEntry, Consumption, PantryProduct, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.yazio.models import MealEntry
@@ -17,10 +18,15 @@ from personal_trainer.yazio.models import MealEntry
 # and the product would show as expired at once.
 NEVER_EXPIRES = date(2999, 12, 31)
 PURCHASE = "purchase"
+CONSUME = "consume"
 
 
 class StockRecordError(RuntimeError):
     """Grocy holds the recounted grams, but the diary entries they account for could not be recorded."""
+
+
+class SyncRecordError(RuntimeError):
+    """Grocy took a diary entry off the stock, but the entry could not be recorded as counted."""
 
 
 class DiaryReader(Protocol):
@@ -46,18 +52,21 @@ class GrocyStockService:
         pantry: GrocyService,
         consumed: ConsumedRepository,
         diary: Callable[[], DiaryReader],
+        sync_lookback_days: int,
     ) -> None:
         """
         @param client: Grocy client.
         @param pantry: Reads the products with their userfields and grams.
         @param consumed: Record of the diary entries already counted in Grocy.
-        @param diary: Builds the diary reader; called only when a recount needs it,
-            because building it logs in to YAZIO.
+        @param diary: Builds the diary reader; called only when a recount or a sync needs
+            it, because building it logs in to YAZIO.
+        @param sync_lookback_days: How many days before today the sync reads the diary from.
         """
         self._client = client
         self._pantry = pantry
         self._consumed = consumed
         self._diary = diary
+        self._sync_lookback_days = sync_lookback_days
 
     def add_stock(self, product_id: int, grams: float, best_before: date | None = None) -> StockChange:
         """Add a purchase to a product's stock.
@@ -118,11 +127,74 @@ class GrocyStockService:
             ) from exc
         return StockChange(product_id, product.name, grams, marked)
 
+    def sync(self, today: date, dry_run: bool = False) -> list[Consumption]:
+        """Take off the Grocy stock the diary entries of pantry products not counted yet.
+
+        An entry counts when it is a product (recipes and quick entries are never taken
+        off), its ``food_id`` is the ``yazio_id`` of a product that is not always at home,
+        its day is not before the day the product was created in Grocy, and it is not in
+        ``grocy_consumed``. When the stock runs short the grams left are taken off and the
+        entry is recorded anyway: the gap tells that the product needs a recount.
+
+        @param today: Last diary day read, the first being ``sync_lookback_days`` before it:
+            a plan written ahead for a later day waits for its day.
+        @param dry_run: Compute the same consumptions without writing to Grocy or to ``grocy_consumed``.
+        @return: The consumptions, in diary order (day, then meal).
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read or a consumption; the entries taken
+            off before it are recorded, so a new sync goes on from there.
+        @throws YazioError: If the diary cannot be read; nothing is written then.
+        @throws SyncRecordError: If an entry was taken off in Grocy but could not be recorded.
+        """
+        products = {p.yazio_id: p for p in self._pantry.list_products() if not p.always_home and p.yazio_id}
+        if not products:
+            # Nothing can match: skip the YAZIO login.
+            return []
+        already_taken = self._consumed.entry_ids()
+        grams_left = {product.id: product.grams or 0 for product in products.values()}
+        consumptions: list[Consumption] = []
+        start = today - timedelta(days=self._sync_lookback_days)
+        for entry in self._diary().meal_entries(start, today):
+            product = products.get(entry.food_id) if entry.kind == "product" and entry.food_id else None
+            # Entries of days before the product reached Grocy came out of grams its first
+            # count already left out; a plan written ahead for a later day waits for its day.
+            if (
+                product is None
+                or not product.created_on <= entry.day <= today
+                or entry.entry_id in already_taken
+            ):
+                continue
+            consumed = _consumed_entry(entry, product.id)
+            taken = min(consumed.grams, grams_left[product.id])
+            if not dry_run:
+                self._consume(product, consumed, taken)
+            grams_left[product.id] -= taken
+            consumptions.append(
+                Consumption(
+                    day=entry.day, entry_id=entry.entry_id, product_id=product.id, name=product.name,
+                    grams=consumed.grams, taken=taken, left=grams_left[product.id],
+                )
+            )
+        return consumptions
+
+    def _consume(self, product: PantryProduct, entry: ConsumedEntry, taken: float) -> None:
+        """Take the grams off Grocy, then record the entry at once: a consumption cannot be repeated safely."""
+        if taken > 0:
+            # Grocy refuses an amount above the one in stock, and 0 changes nothing.
+            self._client.consume_stock(product.id, {"amount": taken, "transaction_type": CONSUME, "spoiled": False})
+        try:
+            self._consumed.record([entry])
+        except sqlite3.Error as exc:
+            raise SyncRecordError(
+                f"{taken:g} g of product {product.id} '{product.name}' were taken off in Grocy for the diary entry "
+                f"{entry.entry_id} of {entry.day}, but the entry could not be recorded ({exc}): the next sync will take "
+                f"them off again, so recount the product after it with 'pt grocy stock set {product.id} <grams at home>'"
+            ) from exc
+
     def _diary_entries(self, product: PantryProduct, day: date) -> list[ConsumedEntry]:
         """The day's diary entries of the product, as rows of ``grocy_consumed``."""
-        now = datetime.now(timezone.utc)
         return [
-            ConsumedEntry(entry.entry_id, entry.day, product.id, entry.amount or 0, now)
+            _consumed_entry(entry, product.id)
             for entry in self._diary().meal_entries(day, day)
             # Recipes are never taken off the stock: their ingredients are not counted.
             if entry.kind == "product" and entry.food_id == product.yazio_id
@@ -138,6 +210,11 @@ class GrocyStockService:
         if problems or product is None:
             raise InvalidProductError(problems)
         return product
+
+
+def _consumed_entry(entry: MealEntry, product_id: int) -> ConsumedEntry:
+    """A diary entry as a row of ``grocy_consumed``, recorded now."""
+    return ConsumedEntry(entry.entry_id, entry.day, product_id, entry.amount or 0, datetime.now(timezone.utc))
 
 
 def _best_before(day: date | None) -> str:

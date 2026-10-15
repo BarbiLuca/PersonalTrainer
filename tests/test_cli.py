@@ -849,8 +849,8 @@ def grocy_products():
     from personal_trainer.grocy.models import PantryProduct
 
     return [
-        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa"),
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge"),
+        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13)),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13)),
     ]
 
 
@@ -864,9 +864,9 @@ def run_grocy_cli(monkeypatch, argv, service):
 def test_main_grocy_list_prints_one_row_per_product(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
     header, _, syrup, skyr = capsys.readouterr().out.splitlines()
-    assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location"]
-    assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa"]
-    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge"]
+    assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location", "created_on"]
+    assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa", "2026-10-13"]
+    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
 
 
 def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
@@ -881,6 +881,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "yazio": "Sciroppo Zero (Prozis)",
             "yazio_id": "a1",
             "location": "Dispensa",
+            "created_on": "2026-10-13",
         },
         {
             "id": 8,
@@ -891,6 +892,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "yazio": "Skyr (Milbona)",
             "yazio_id": "b2",
             "location": "Fridge",
+            "created_on": "2026-10-13",
         },
     ]
 
@@ -978,7 +980,7 @@ def run_grocy_stock_cli(monkeypatch, tmp_path, argv, diary_entries=()):
 
     client = pantry(userfields=MAPPED, stock=SYRUP_STOCK)
     consumed = ConsumedRepository(tmp_path / "personal_trainer.db")
-    service = GrocyStockService(client, GrocyService(client), consumed, lambda: FakeDiary(diary_entries))
+    service = GrocyStockService(client, GrocyService(client), consumed, lambda: FakeDiary(diary_entries), 7)
     monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: service)
     return cli_module.main(argv), client, consumed
 
@@ -1051,3 +1053,70 @@ def test_main_grocy_stock_set_names_the_rerun_command_when_recording_fails(monke
     monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingStock())
     assert cli_module.main(["grocy", "stock", "set", "7", "319"]) == 5
     assert "pt grocy stock set 7 319" in capsys.readouterr().err
+
+
+def test_main_grocy_sync_prints_one_line_per_consumption(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync"], entries)
+    assert code == 0
+    assert client.writes == [("consume_stock", 7, {"amount": 9, "transaction_type": "consume", "spoiled": False})]
+    assert consumed.entry_ids() == {"e-1"}
+    assert capsys.readouterr().out.splitlines() == [
+        "Taken off Grocy:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+def test_main_grocy_sync_flags_the_grams_missing_from_grocy(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 300), meal("e-2", date.today(), "a1", 40, meal_slot="snack")]
+    code, _, _ = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync"], entries)
+    assert code == 0
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        f"{date.today()}  product 7 'Sciroppo Zero': 300 g, 28 g left",
+        f"{date.today()}  product 7 'Sciroppo Zero': 40 g, 0 g left; only 28 g in Grocy, 12 g missing: recount it",
+    ]
+
+
+def test_main_grocy_sync_dry_run_writes_nothing_and_says_so(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync", "--dry-run"], entries)
+    assert code == 0
+    assert client.writes == []
+    assert consumed.entry_ids() == set()
+    assert capsys.readouterr().out.splitlines() == [
+        "Dry run, nothing written. The sync would take off:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["grocy", "sync"], "Nothing to take off: no new diary entry of a counted pantry product."),
+        (["grocy", "sync", "--dry-run"], "Dry run, nothing written. Nothing to take off: no new diary entry of a counted pantry product."),
+    ],
+)
+def test_main_grocy_sync_says_when_there_is_nothing_to_take_off(monkeypatch, capsys, tmp_path, argv, message):
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == []
+    assert capsys.readouterr().out.strip() == message
+
+
+def test_main_grocy_sync_exits_5_naming_the_recount_when_an_entry_cannot_be_recorded(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.stock import SyncRecordError
+
+    class FailingSync:
+        def sync(self, today, dry_run=False):
+            raise SyncRecordError("the next sync will take them off again: 'pt grocy stock set 7 <grams at home>'")
+
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingSync())
+    assert cli_module.main(["grocy", "sync"]) == 5
+    assert "pt grocy stock set 7" in capsys.readouterr().err

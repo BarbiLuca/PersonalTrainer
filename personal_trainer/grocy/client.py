@@ -135,6 +135,29 @@ class GrocyClient:
         """
         return self._post(f"/stock/products/{product_id}/inventory", payload)
 
+    def consume_stock(self, product_id: int, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Take an amount of a product off its stock, nearest due date first
+        (``POST /stock/products/{productId}/consume``).
+
+        @param product_id: Id of the product.
+        @param payload: ``amount`` in the product's stock unit, ``transaction_type``, ``spoiled``.
+        @return: Raw stock log rows created by the consumption.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown product
+            or an amount above the one in stock (HTTP 400).
+        """
+        return self._post(f"/stock/products/{product_id}/consume", payload)
+
+    def get_system_time(self) -> dict[str, Any]:
+        """The instance's clock and time zone (``GET /system/time``).
+
+        @return: Raw ``timezone`` (zone name the instance stores its timestamps in),
+            ``time_local``, ``time_utc``, ``offset`` (seconds), ...
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error or answers with a body that is not JSON.
+        """
+        return self._get("/system/time")
+
     def _get(self, path: str) -> Any:
         response = self._http.get(f"{self._base_url}{path}", timeout=REQUEST_TIMEOUT_S)
         return self._unwrap(response)
