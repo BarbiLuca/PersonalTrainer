@@ -56,8 +56,8 @@ git-ignored files that you create (see "Your personal files").
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
-| Grocy | The household pantry: products, grams in stock, best-before dates (being set up: no stock commands yet) | Official REST API of a self-hosted instance |
-| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
+| Grocy | The household pantry: products, grams in stock, best-before dates (being set up: no diary sync yet) | Official REST API of a self-hosted instance |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`) | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
 with only Garmin and YAZIO set, `weight`, `activities` and `intake` work and `workouts`
@@ -200,6 +200,12 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
 .venv/bin/python -m personal_trainer.cli grocy product update 7 [--name ...] [--location ...] [--yazio ...] [--yazio-id ...] [--always-home/--no-always-home] [--note ...]
 .venv/bin/python -m personal_trainer.cli grocy product delete 7
+
+# Grocy stock, in grams: add a purchase; set the grams counted at home (0 empties it).
+# Without --best-before the grams never expire (2999-12-31). `stock set` also records
+# today's diary entries of the product in `grocy_consumed`, as the count already left them out.
+.venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
+.venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -306,7 +312,8 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
-  grocy/            Grocy pantry client, models, service (instance setup, product list and edits)
+  grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
+                    stock service (purchase, recount) and SQLite repository of the diary entries counted
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")

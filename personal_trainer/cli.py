@@ -44,8 +44,10 @@ from personal_trainer.easycoop.service import (
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
-from personal_trainer.grocy.models import NewProduct, ProductChanges, SetupResult
+from personal_trainer.grocy.models import NewProduct, ProductChanges, SetupResult, StockChange
+from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
+from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -140,6 +142,8 @@ EXAMPLES = {
     "--always-home",
     "grocy product update": 'pt grocy product update 7 --location Dispensa --note "(P2, report 2026-10-12)"',
     "grocy product delete": "pt grocy product delete 7",
+    "grocy stock add": "pt grocy stock add 7 355 --best-before 2027-03-01",
+    "grocy stock set": "pt grocy stock set 7 319",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -310,7 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     grocy = _add_command(
-        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product."
+        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock."
     )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
@@ -370,7 +374,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     product_delete.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
 
+    stock = _add_command(grocy_sub, "stock", "Change the grams in stock of a product. Subcommands: add, set.")
+    stock_sub = stock.add_subparsers(
+        dest="stock_command", required=True, metavar="<subcommand>", help="Run 'pt grocy stock <subcommand> --help' for its options."
+    )
+    stock_add = _add_command(
+        stock_sub,
+        "add",
+        "Add a purchase, in grams. Checked first: grams above 0, the id exists, the product is not always at "
+        "home. Invalid input writes nothing and exits with code 2.",
+        example_key="grocy stock add",
+    )
+    _add_stock_arguments(stock_add, "Grams bought, above 0.", "Printed date of the purchase")
+    stock_set = _add_command(
+        stock_sub,
+        "set",
+        "Set the grams counted at home after a check; 0 empties the product. Today's diary entries of the "
+        "product are recorded as already counted, so 'grocy sync' does not take them off again. Checked "
+        "first: grams 0 or above, the id exists, the product is not always at home. Invalid input writes "
+        "nothing and exits with code 2.",
+        example_key="grocy stock set",
+    )
+    _add_stock_arguments(stock_set, "Grams counted, 0 or above.", "Printed date of any grams the count adds")
+
     return parser
+
+
+def _add_stock_arguments(cmd: argparse.ArgumentParser, grams_help: str, date_help: str) -> None:
+    cmd.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
+    cmd.add_argument("grams", type=float, metavar="GRAMS", help=grams_help)
+    cmd.add_argument(
+        "--best-before", type=date.fromisoformat, help=f"{date_help}, YYYY-MM-DD. Default: never expires ({NEVER_EXPIRES})."
+    )
 
 
 def _add_product_fields(cmd: argparse.ArgumentParser, clearable: bool = False) -> None:
@@ -571,6 +606,12 @@ def _grocy_service() -> GrocyService:
     return GrocyService(GrocyClient(load_grocy_settings()))
 
 
+def _grocy_stock_service() -> GrocyStockService:
+    client = GrocyClient(load_grocy_settings())
+    # The diary is built only by a recount, so a purchase needs no YAZIO login.
+    return GrocyStockService(client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service)
+
+
 def _yazio_service() -> YazioService:
     client = YazioClient(load_yazio_settings())
     client.login()
@@ -677,6 +718,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_goals(args, _yazio_service())
         if args.command == "diary":
             return run_diary(args, _yazio_service(), date.today())
+        if args.command == "grocy" and args.grocy_command == "stock":
+            return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy":
             return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
@@ -748,6 +791,56 @@ def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:
         service.update_product(args.product_id, changes)
         return f"Updated product {args.product_id}."
     return f"Deleted product {args.product_id} '{service.delete_product(args.product_id)}'."
+
+
+def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today: date) -> int:
+    """Handle ``grocy stock add`` and ``grocy stock set``.
+
+    @param args: Parsed CLI arguments for the ``grocy stock`` command.
+    @param service: Grocy stock service.
+    @param today: Day of a recount; ``stock set`` records that day's diary entries.
+    @return: Process exit code: 0 on success, 2 on invalid input (nothing changed), 5 if
+        Grocy was changed but the diary entries could not be recorded (the command to run
+        again is printed).
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        if args.stock_command == "add":
+            print(render_stock_added(service.add_stock(args.product_id, args.grams, args.best_before), args.grams))
+        else:
+            print(render_stock_set(service.set_stock(args.product_id, args.grams, today, args.best_before), today))
+    except InvalidProductError as exc:
+        print(f"Nothing changed, {exc}", file=sys.stderr)
+        return 2
+    except StockRecordError as exc:
+        print(f"Recount only half done: {exc}", file=sys.stderr)
+        return 5
+    return 0
+
+
+def render_stock_added(change: StockChange, grams: float) -> str:
+    """Describe a purchase added with ``grocy stock add``.
+
+    @param change: Outcome of ``GrocyStockService.add_stock``.
+    @param grams: Grams added.
+    @return: One line with the grams added and those now in stock.
+    """
+    return f"Added {grams:g} g to product {change.product_id} '{change.name}': {change.grams:g} g in stock."
+
+
+def render_stock_set(change: StockChange, day: date) -> str:
+    """Describe a recount made with ``grocy stock set``.
+
+    @param change: Outcome of ``GrocyStockService.set_stock``.
+    @param day: Day of the recount.
+    @return: One line with the grams set, one with the diary entries recorded.
+    """
+    entries = "entry" if change.marked == 1 else "entries"
+    return (
+        f"Product {change.product_id} '{change.name}' set to {change.grams:g} g.\n"
+        f"{change.marked} diary {entries} of {day} recorded as already counted."
+    )
 
 
 def render_setup(result: SetupResult) -> str:
