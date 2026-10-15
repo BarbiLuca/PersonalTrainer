@@ -759,3 +759,64 @@ def test_main_routes_research_to_the_pubmed_service(monkeypatch, capsys):
 
     assert cli_module.main(["research", "new", "--since", "2026-09-01", "--until", "2026-09-30"]) == 0
     assert service.calls == [(date(2026, 9, 1), date(2026, 9, 30))]
+
+
+class FakeGrocyService:
+    def __init__(self, result=None, error=None):
+        self._result, self._error = result, error
+
+    def setup(self):
+        if self._error:
+            raise self._error
+        return self._result
+
+
+def test_main_grocy_setup_lists_what_it_created_and_what_existed(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.models import SetupResult
+
+    result = SetupResult(created=["userfield always_home"], existing=["unit g", "userfield yazio", "userfield yazio_id"])
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: FakeGrocyService(result))
+    assert cli_module.main(["grocy", "setup"]) == 0
+    out = capsys.readouterr().out
+    assert "Created: userfield always_home" in out
+    assert "Already present: unit g, userfield yazio, userfield yazio_id" in out
+
+
+def test_main_grocy_setup_says_nothing_was_created_on_a_configured_instance(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.models import SetupResult
+
+    result = SetupResult(created=[], existing=["unit g", "userfield yazio"])
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: FakeGrocyService(result))
+    assert cli_module.main(["grocy", "setup"]) == 0
+    assert "Nothing to create" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        ("config", 2, "Configuration error"),
+        ("auth", 3, "Authentication failed"),
+        ("api", 5, "Remote service error"),
+    ],
+)
+def test_main_grocy_maps_errors_to_exit_codes(monkeypatch, capsys, error, code, message):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.config import ConfigError
+    from personal_trainer.grocy.client import GrocyApiError, GrocyAuthError
+
+    errors = {
+        "config": ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env"),
+        "auth": GrocyAuthError("Grocy rejected the API key (HTTP 401)"),
+        "api": GrocyApiError("Grocy API error (HTTP 400): bad"),
+    }
+
+    def factory():
+        if error == "config":
+            raise errors[error]
+        return FakeGrocyService(error=errors[error])
+
+    monkeypatch.setattr(cli_module, "_grocy_service", factory)
+    assert cli_module.main(["grocy", "setup"]) == code
+    assert message in capsys.readouterr().err
