@@ -1,4 +1,5 @@
 from datetime import date
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -22,8 +23,9 @@ class FakeClient:
     Every write is recorded in ``writes``; ``fail_on`` makes the named method raise.
     """
 
-    def __init__(self, objects, userfields=None, stock=None, fail_on=()):
+    def __init__(self, objects, userfields=None, stock=None, fail_on=(), timezone="UTC"):
         self.objects = {entity: [dict(row) for row in rows] for entity, rows in objects.items()}
+        self.timezone = timezone
         self.userfields = {pid: dict(values) for pid, values in (userfields or {}).items()}
         self.stock = list(stock or [])
         self.fail_on = set(fail_on)
@@ -40,12 +42,16 @@ class FakeClient:
     def get_stock(self):
         return list(self.stock)
 
+    def get_system_time(self):
+        return {"timezone": self.timezone}
+
     def create_object(self, entity, payload):
         self._record("create_object", entity, payload)
         self.created.append((entity, payload))
         rows = self.objects.setdefault(entity, [])
         new_id = max((row.get("id", 0) for row in rows), default=0) + 1
-        rows.append({"id": new_id, **payload})
+        # Grocy stamps every new row with its creation time, in the instance's zone.
+        rows.append({"id": new_id, "row_created_timestamp": CREATED_TODAY, **payload})
         # The real instance returns the id as a string.
         return {"created_object_id": str(new_id)}
 
@@ -71,6 +77,14 @@ class FakeClient:
         self._record("inventory_stock", product_id, payload)
         self._set_amount(product_id, payload["new_amount"])
         return [{"product_id": product_id}]
+
+    def consume_stock(self, product_id, payload):
+        self._record("consume_stock", product_id, payload)
+        amount = self._amount(product_id)
+        if payload["amount"] > amount:
+            raise GrocyApiError("Grocy API error (HTTP 400): Amount to be consumed cannot be > current stock amount")
+        self._set_amount(product_id, amount - payload["amount"])
+        return [{"product_id": product_id, "amount": -payload["amount"]}]
 
     def _amount(self, product_id):
         return next((row["amount"] for row in self.stock if row["product_id"] == product_id), 0)
@@ -145,18 +159,24 @@ def test_setup_on_a_partial_instance_creates_only_what_is_missing():
 # A configured instance: the gram unit and two locations, as Luca would set it up.
 UNITS = [*STOCK_UNITS, {"id": 4, **GRAM_UNIT}]
 LOCATIONS = [{"id": 2, "name": "Fridge"}, {"id": 5, "name": "Dispensa"}]
-SYRUP = {"id": 7, "name": "Sciroppo Zero", "description": None, "location_id": 5, "qu_id_stock": 4}
-SKYR = {"id": 8, "name": "Skyr", "description": "plain", "location_id": 2, "qu_id_stock": 4}
+# Products are created in the morning of 2026-10-13, UTC, the zone of the real instance.
+CREATED = "2026-10-13 08:00:00"
+CREATED_ON = date(2026, 10, 13)
+CREATED_TODAY = "2026-10-15 08:00:00"
+SYRUP = {"id": 7, "name": "Sciroppo Zero", "description": None, "location_id": 5, "qu_id_stock": 4, "row_created_timestamp": CREATED}
+SKYR = {"id": 8, "name": "Skyr", "description": "plain", "location_id": 2, "qu_id_stock": 4, "row_created_timestamp": CREATED}
 PAIR_PROBLEM = "yazio and yazio_id go together: give both or neither"
-PEAS = {"id": 9, "name": "Piselli", "description": None, "location_id": 5, "qu_id_stock": 4}
+PEAS = {"id": 9, "name": "Piselli", "description": None, "location_id": 5, "qu_id_stock": 4, "row_created_timestamp": CREATED}
+ROME = ZoneInfo("Europe/Rome")
 
 
-def pantry(products=(SYRUP, SKYR, PEAS), userfields=None, stock=None, fail_on=()):
+def pantry(products=(SYRUP, SKYR, PEAS), userfields=None, stock=None, fail_on=(), timezone="UTC"):
     return FakeClient(
         {"quantity_units": UNITS, "locations": LOCATIONS, "products": list(products)},
         userfields=userfields,
         stock=stock,
         fail_on=fail_on,
+        timezone=timezone,
     )
 
 
@@ -175,11 +195,26 @@ def test_list_products_reads_userfields_grams_nearest_date_and_location():
     )
     assert GrocyService(client).list_products() == [
         # Out of stock: listed with 0 g and no date.
-        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa"),
-        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa"),
+        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa", CREATED_ON),
+        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON),
         # Always at home: no grams and no date, whatever Grocy holds.
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge"),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON),
     ]
+
+
+@pytest.mark.parametrize(
+    "instance_zone, created_on",
+    [
+        # 22:30 UTC is already 00:30 of the next day in Italy, where the diary days are.
+        ("UTC", date(2026, 10, 16)),
+        ("Europe/Rome", date(2026, 10, 15)),
+    ],
+)
+def test_list_products_gives_the_creation_day_in_the_local_zone(instance_zone, created_on):
+    late = {**PEAS, "row_created_timestamp": "2026-10-15 22:30:00"}
+    client = pantry(products=[late], timezone=instance_zone)
+    [product] = GrocyService(client, local_zone=ROME).list_products()
+    assert product.created_on == created_on
 
 
 def test_add_product_creates_it_in_grams_at_the_named_location_with_userfields_and_note():
@@ -203,7 +238,7 @@ def test_add_product_always_at_home_without_yazio_fields():
     client = pantry()
     GrocyService(client).add_product(NewProduct(name="Olio EVO", location="Dispensa", always_home=True))
     product = next(p for p in GrocyService(client).list_products() if p.name == "Olio EVO")
-    assert product == PantryProduct(10, "Olio EVO", True, None, None, None, None, "Dispensa")
+    assert product == PantryProduct(10, "Olio EVO", True, None, None, None, None, "Dispensa", date(2026, 10, 15))
 
 
 @pytest.mark.parametrize(
@@ -273,7 +308,7 @@ def test_update_product_changes_only_the_fields_passed():
     GrocyService(client).update_product(7, ProductChanges(note="(P4, report 2026-10-12)"))
     assert client.writes == [("update_object", "products", 7, {"description": "(P4, report 2026-10-12)"})]
     syrup = next(p for p in GrocyService(client).list_products() if p.id == 7)
-    assert syrup == PantryProduct(7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa")
+    assert syrup == PantryProduct(7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON)
 
 
 def test_update_product_writes_userfields_without_touching_the_product_fields():

@@ -151,3 +151,26 @@ def test_inventory_stock_posts_the_new_amount_to_the_product_inventory_path():
     client, http = make_client(lambda *a: FakeResponse(STOCK_LOG))
     assert client.inventory_stock(7, payload) == STOCK_LOG
     assert http.calls == [("POST", f"{API}/stock/products/7/inventory", payload)]
+
+
+def test_consume_stock_posts_the_payload_to_the_product_consume_path():
+    payload = {"amount": 9, "transaction_type": "consume", "spoiled": False}
+    log = [{"id": 32, "product_id": 7, "amount": -9, "transaction_type": "consume"}]
+    client, http = make_client(lambda *a: FakeResponse(log))
+    assert client.consume_stock(7, payload) == log
+    assert http.calls == [("POST", f"{API}/stock/products/7/consume", payload)]
+
+
+def test_consume_stock_above_the_amount_in_stock_raises_api_error():
+    error = {"error_message": "Amount to be consumed cannot be > current stock amount (if supplied, at the desired location)"}
+    client, _ = make_client(lambda *a: FakeResponse(error, status=400))
+    with pytest.raises(GrocyApiError, match="400.*cannot be > current stock amount"):
+        client.consume_stock(7, {"amount": 900, "transaction_type": "consume", "spoiled": False})
+
+
+def test_get_system_time_reads_the_instance_time_zone():
+    # The instance as found on 2026-10-15: PHP runs in UTC.
+    time = {"timezone": "UTC", "time_local": "2026-10-15 19:34:32", "offset": 0}
+    client, http = make_client(lambda *a: FakeResponse(time))
+    assert client.get_system_time() == time
+    assert http.calls == [("GET", f"{API}/system/time", None)]

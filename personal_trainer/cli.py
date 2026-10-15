@@ -44,10 +44,10 @@ from personal_trainer.easycoop.service import (
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
-from personal_trainer.grocy.models import NewProduct, ProductChanges, SetupResult, StockChange
+from personal_trainer.grocy.models import Consumption, NewProduct, ProductChanges, SetupResult, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
-from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError
+from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -144,6 +144,7 @@ EXAMPLES = {
     "grocy product delete": "pt grocy product delete 7",
     "grocy stock add": "pt grocy stock add 7 355 --best-before 2027-03-01",
     "grocy stock set": "pt grocy stock set 7 319",
+    "grocy sync": "pt grocy sync --dry-run\n  pt grocy sync",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -314,7 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     grocy = _add_command(
-        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock."
+        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync."
     )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
@@ -330,7 +331,8 @@ def build_parser() -> argparse.ArgumentParser:
         grocy_sub,
         "list",
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
-        "yazio_id, location. An always_home product shows no grams; any other product out of stock shows 0.",
+        "yazio_id, location, created_on (local day of its creation in Grocy). An always_home product shows no "
+        "grams; any other product out of stock shows 0.",
         example_key="grocy list",
     )
     grocy_list.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
@@ -396,6 +398,20 @@ def build_parser() -> argparse.ArgumentParser:
         example_key="grocy stock set",
     )
     _add_stock_arguments(stock_set, "Grams counted, 0 or above.", "Printed date of any grams the count adds")
+
+    grocy_sync = _add_command(
+        grocy_sub,
+        "sync",
+        "Take off the Grocy stock what the YAZIO diary logged, from GROCY_SYNC_LOOKBACK_DAYS days ago (default "
+        "7) to today, never later days. Counted: product entries (not recipes nor quick entries) whose food_id "
+        "is the yazio_id of a product not always at home, of a day not before the product was created in "
+        "Grocy, not taken off before (grocy_consumed). One line per entry: day, product, grams, grams left. "
+        "When Grocy holds fewer grams it takes off what is there and prints the missing grams: recount it.",
+        example_key="grocy sync",
+    )
+    grocy_sync.add_argument(
+        "--dry-run", action="store_true", help="Print the same lines without writing to Grocy or to grocy_consumed."
+    )
 
     return parser
 
@@ -607,9 +623,12 @@ def _grocy_service() -> GrocyService:
 
 
 def _grocy_stock_service() -> GrocyStockService:
-    client = GrocyClient(load_grocy_settings())
-    # The diary is built only by a recount, so a purchase needs no YAZIO login.
-    return GrocyStockService(client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service)
+    settings = load_grocy_settings()
+    client = GrocyClient(settings)
+    # The diary is built only by a recount or a sync, so a purchase needs no YAZIO login.
+    return GrocyStockService(
+        client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service, settings.sync_lookback_days
+    )
 
 
 def _yazio_service() -> YazioService:
@@ -720,6 +739,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_diary(args, _yazio_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "stock":
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
+        if args.command == "grocy" and args.grocy_command == "sync":
+            return run_grocy_sync(args, _grocy_stock_service(), date.today())
         if args.command == "grocy":
             return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
@@ -817,6 +838,46 @@ def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today:
         print(f"Recount only half done: {exc}", file=sys.stderr)
         return 5
     return 0
+
+
+def run_grocy_sync(args: argparse.Namespace, service: GrocyStockService, today: date) -> int:
+    """Handle ``grocy sync [--dry-run]``.
+
+    @param args: Parsed CLI arguments for the ``grocy sync`` command.
+    @param service: Grocy stock service.
+    @param today: Last diary day the sync reads.
+    @return: Process exit code: 0 on success, 5 if an entry was taken off in Grocy but
+        could not be recorded (the recount to make is printed).
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        consumptions = service.sync(today, dry_run=args.dry_run)
+    except SyncRecordError as exc:
+        print(f"Sync stopped: {exc}", file=sys.stderr)
+        return 5
+    print(render_sync(consumptions, args.dry_run))
+    return 0
+
+
+def render_sync(consumptions: Sequence[Consumption], dry_run: bool) -> str:
+    """Describe what ``grocy sync`` took off the stock, or would take off in a dry run.
+
+    @param consumptions: Outcome of ``GrocyStockService.sync``.
+    @param dry_run: Whether nothing was written.
+    @return: A header, then one line per consumption with day, product, grams and grams
+        left, plus the missing grams when the stock ran short.
+    """
+    prefix = "Dry run, nothing written. " if dry_run else ""
+    if not consumptions:
+        return f"{prefix}Nothing to take off: no new diary entry of a counted pantry product."
+    lines = [f"{prefix}The sync would take off:" if dry_run else "Taken off Grocy:"]
+    for c in consumptions:
+        line = f"{c.day}  product {c.product_id} '{c.name}': {c.grams:g} g, {c.left:g} g left"
+        if c.taken < c.grams:
+            line += f"; only {c.taken:g} g in Grocy, {c.grams - c.taken:g} g missing: recount it"
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def render_stock_added(change: StockChange, grams: float) -> str:
