@@ -864,7 +864,7 @@ def run_grocy_cli(monkeypatch, argv, service):
 def test_main_grocy_list_prints_one_row_per_product(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
     header, _, syrup, skyr = capsys.readouterr().out.splitlines()
-    assert header.split() == ["id", "name", "always_home", "grams", "best_before", "yazio", "yazio_id", "location"]
+    assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location"]
     assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa"]
     assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge"]
 
@@ -877,7 +877,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "name": "Sciroppo Zero",
             "always_home": False,
             "grams": 683,
-            "best_before": "2027-03-01",
+            "best_before_date": "2027-03-01",
             "yazio": "Sciroppo Zero (Prozis)",
             "yazio_id": "a1",
             "location": "Dispensa",
@@ -887,7 +887,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "name": "Skyr",
             "always_home": True,
             "grams": None,
-            "best_before": None,
+            "best_before_date": None,
             "yazio": "Skyr (Milbona)",
             "yazio_id": "b2",
             "location": "Fridge",

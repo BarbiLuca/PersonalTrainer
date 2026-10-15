@@ -27,7 +27,7 @@ class SetupResult:
 class PantryProduct:
     """One product of the Grocy pantry, as ``grocy list`` shows it.
 
-    ``grams`` and ``best_before`` are ``None`` for an ``always_home`` product, which
+    ``grams`` and ``best_before_date`` are ``None`` for an ``always_home`` product, which
     keeps no quantity. Any other product out of stock has 0 g and no date.
     """
 
@@ -35,7 +35,7 @@ class PantryProduct:
     name: str
     always_home: bool
     grams: float | None
-    best_before: date | None  # nearest due date among the stock entries
+    best_before_date: date | None  # nearest due date among the stock entries
     yazio: str | None
     yazio_id: str | None
     location: str | None

@@ -136,10 +136,10 @@ EXAMPLES = {
     "new": "pt research new --since 2026-09-12\n  pt research new --since 2026-09-01 --until 2026-09-30 --json",
     "setup": "pt grocy setup",
     "grocy list": "pt grocy list --json",
-    "grocy add": 'pt grocy product add "Skyr" --location Fridge --yazio "Skyr (Milbona)" --yazio-id <YAZIO product id> '
+    "grocy product add": 'pt grocy product add "Skyr" --location Fridge --yazio "Skyr (Milbona)" --yazio-id <YAZIO product id> '
     "--always-home",
-    "grocy update": 'pt grocy product update 7 --location Dispensa --note "(P2, report 2026-10-12)"',
-    "grocy delete": "pt grocy product delete 7",
+    "grocy product update": 'pt grocy product update 7 --location Dispensa --note "(P2, report 2026-10-12)"',
+    "grocy product delete": "pt grocy product delete 7",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -325,7 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
     grocy_list = _add_command(
         grocy_sub,
         "list",
-        "Every pantry product, by name: id, always_home, grams in stock, nearest best-before date, yazio, "
+        "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
         "yazio_id, location. An always_home product shows no grams; any other product out of stock shows 0.",
         example_key="grocy list",
     )
@@ -340,7 +340,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Create a product in grams (stock and purchase unit 'g'), with no quantity. Checked first: the name "
         "is not empty and no product has it (case ignored), the location exists, --yazio and --yazio-id come "
         "together. Invalid input writes nothing and exits with code 2.",
-        example_key="grocy add",
+        example_key="grocy product add",
     )
     product_add.add_argument("name", metavar="NAME", help="Product name, unique in Grocy.")
     product_add.add_argument("--location", required=True, help="Name of an existing Grocy location. Required.")
@@ -354,7 +354,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Change only the fields passed; the others keep their value. Checked first: the id exists, a new "
         "name is not empty nor another product's, the location exists, the product ends up with both "
         "yazio and yazio_id or neither. Invalid input writes nothing and exits with code 2.",
-        example_key="grocy update",
+        example_key="grocy product update",
     )
     product_update.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
     product_update.add_argument("--name", help="New name.")
@@ -366,7 +366,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Mark as always at home, or with --no-always-home as a product with a counted quantity.",
     )
     product_delete = _add_command(
-        product_sub, "delete", "Delete a product. An unknown id deletes nothing and exits with code 2.", example_key="grocy delete"
+        product_sub, "delete", "Delete a product. An unknown id deletes nothing and exits with code 2.", example_key="grocy product delete"
     )
     product_delete.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
 
@@ -735,10 +735,16 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
 
 def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:
     if args.product_command == "add":
-        new = NewProduct(args.name, args.location, args.yazio, args.yazio_id, args.always_home, args.note)
+        new = NewProduct(
+            name=args.name, location=args.location, yazio=args.yazio, yazio_id=args.yazio_id,
+            always_home=args.always_home, note=args.note,
+        )
         return f"Created product {service.add_product(new)} '{args.name.strip()}'."
     if args.product_command == "update":
-        changes = ProductChanges(args.name, args.location, args.yazio, args.yazio_id, args.always_home, args.note)
+        changes = ProductChanges(
+            name=args.name, location=args.location, yazio=args.yazio, yazio_id=args.yazio_id,
+            always_home=args.always_home, note=args.note,
+        )
         service.update_product(args.product_id, changes)
         return f"Updated product {args.product_id}."
     return f"Deleted product {args.product_id} '{service.delete_product(args.product_id)}'."

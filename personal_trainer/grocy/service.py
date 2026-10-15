@@ -16,20 +16,18 @@ QUANTITY_UNITS = "quantity_units"
 USERFIELDS = "userfields"
 USERFIELD_TEXT = "text-single-line"
 USERFIELD_CHECKBOX = "checkbox"
-PRODUCT_USERFIELDS = (
-    # The product as the YAZIO diary shows it, "Name (Brand)".
-    UserfieldSpec("yazio", "YAZIO", USERFIELD_TEXT),
-    # The YAZIO product id, which ``grocy sync`` matches against diary entries.
-    UserfieldSpec("yazio_id", "ID YAZIO", USERFIELD_TEXT),
-    # Always at home (always rebought, or shared with the household): no quantity is kept.
-    UserfieldSpec("always_home", "Sempre in casa", USERFIELD_CHECKBOX),
-)
-
-
-# Userfield names, as created by ``setup``.
+# Userfield names of the products.
 YAZIO = "yazio"
 YAZIO_ID = "yazio_id"
 ALWAYS_HOME = "always_home"
+PRODUCT_USERFIELDS = (
+    # The product as the YAZIO diary shows it, "Name (Brand)".
+    UserfieldSpec(YAZIO, "YAZIO", USERFIELD_TEXT),
+    # The YAZIO product id, which ``grocy sync`` matches against diary entries.
+    UserfieldSpec(YAZIO_ID, "ID YAZIO", USERFIELD_TEXT),
+    # Always at home (always rebought, or shared with the household): no quantity is kept.
+    UserfieldSpec(ALWAYS_HOME, "Sempre in casa", USERFIELD_CHECKBOX),
+)
 # How Grocy stores a ticked checkbox userfield; unticked is "0", never set is null.
 CHECKED = "1"
 UNCHECKED = "0"
@@ -129,7 +127,7 @@ class GrocyService:
         if note:
             payload["description"] = note
         product_id = int(self._client.create_object(PRODUCTS, payload)["created_object_id"])
-        userfields: dict[str, Any] = {ALWAYS_HOME: CHECKED if product.always_home else UNCHECKED}
+        userfields: dict[str, Any] = {ALWAYS_HOME: _checkbox(product.always_home)}
         if yazio:
             userfields = {YAZIO: yazio, YAZIO_ID: yazio_id, **userfields}
         try:
@@ -186,7 +184,7 @@ class GrocyService:
             after = {key: _clean(stored.get(key)) for key in (YAZIO, YAZIO_ID)} | userfields
             _check_yazio_pair(after[YAZIO], after[YAZIO_ID], problems)
         if changes.always_home is not None:
-            userfields[ALWAYS_HOME] = CHECKED if changes.always_home else UNCHECKED
+            userfields[ALWAYS_HOME] = _checkbox(changes.always_home)
         if problems:
             raise InvalidProductError(problems)
 
@@ -215,7 +213,7 @@ class GrocyService:
         @throws GrocyAuthError: If the API key is rejected.
         @throws GrocyApiError: If Grocy refuses a read.
         """
-        locations = {location["id"]: location["name"] for location in self._client.get_objects(LOCATIONS)}
+        locations = {int(location["id"]): location["name"] for location in self._client.get_objects(LOCATIONS)}
         stock = {int(row["product_id"]): row for row in self._client.get_stock()}
         products = [self._to_pantry_product(row, stock.get(int(row["id"])), locations) for row in self._client.get_objects(PRODUCTS)]
         return sorted(products, key=lambda product: product.name.casefold())
@@ -253,20 +251,21 @@ class GrocyService:
         userfields = row.get("userfields") or {}
         always_home = userfields.get(ALWAYS_HOME) == CHECKED
         grams: float | None = None
-        best_before: date | None = None
+        best_before_date: date | None = None
         if not always_home:
             # /stock lists only the products in stock: the others hold 0 g.
             grams = _number(stock["amount"]) if stock else 0
-            best_before = date.fromisoformat(stock["best_before_date"]) if stock and stock.get("best_before_date") else None
+            best_before_date = date.fromisoformat(stock["best_before_date"]) if stock and stock.get("best_before_date") else None
         return PantryProduct(
             id=int(row["id"]),
             name=row["name"],
             always_home=always_home,
             grams=grams,
-            best_before=best_before,
+            best_before_date=best_before_date,
             yazio=userfields.get(YAZIO) or None,
             yazio_id=userfields.get(YAZIO_ID) or None,
-            location=locations.get(row["location_id"]),
+            # Grocy requires a location, but a null one must not break every pantry read.
+            location=locations.get(int(row["location_id"])) if row.get("location_id") is not None else None,
         )
 
 
@@ -276,6 +275,10 @@ def _find_product(products: list[dict[str, Any]], product_id: int) -> dict[str, 
         if int(row["id"]) == product_id:
             return row
     raise InvalidProductError([f"no product with id {product_id}"])
+
+
+def _checkbox(ticked: bool) -> str:
+    return CHECKED if ticked else UNCHECKED
 
 
 def _clean(text: str | None) -> str | None:
