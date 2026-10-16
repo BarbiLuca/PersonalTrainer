@@ -168,8 +168,9 @@ pt() {
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
-# `log` and `diary write` run `grocy sync` (below) after a successful write; a Grocy
-# failure prints `pt grocy sync` to run again and leaves the exit code of the write as it is
+# `log` and `diary write` run `grocy sync` (below) after a successful write; a sync
+# failure prints what to run next (`pt grocy sync`, or the recount `grocy sync` itself
+# would ask for) and leaves the exit code of the write as it is
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 # Write a day's plan of products and recipes, all entries or none; print each entry id
 # (with --json the sync report goes to stderr)

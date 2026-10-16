@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, datetime, timedelta, tzinfo
@@ -185,8 +186,8 @@ def build_parser() -> argparse.ArgumentParser:
     log = _add_command(
         sub,
         "log",
-        "Add an estimated meal to the YAZIO diary as a quick entry, then run 'grocy sync' (a Grocy failure "
-        "only prints the command to run again).",
+        "Add an estimated meal to the YAZIO diary as a quick entry, then run 'grocy sync' (a sync failure "
+        "prints what to run next and leaves the exit code at 0).",
     )
     log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
     log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner", help="Diary slot. Default: dinner.")
@@ -207,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
         "checked first (meal slot, date not in the past, grams or portions above 0, product or recipe id "
         "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted. "
         "After a successful write it runs 'grocy sync' (up to today, so a plan for a later day waits for its "
-        "day); a Grocy failure only prints the command to run again, the exit code stays the write's.",
+        "day); a sync failure prints what to run next and leaves the exit code of the write as it is.",
     )
     write.add_argument(
         "plan",
@@ -721,15 +722,6 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     return 0
 
 
-def _run_diary_change(args: argparse.Namespace, today: date) -> int:
-    yazio = _yazio_service()
-    code = run_log(args, yazio) if args.command == "log" else run_diary(args, yazio, today)
-    if code == 0 and (args.command == "log" or args.diary_command == "write"):
-        # JSON on stdout must stay parseable: the sync report goes to stderr then.
-        sync_grocy_after_diary_write(yazio, today, sys.stderr if getattr(args, "json", False) else None)
-    return code
-
-
 def sync_grocy_after_diary_write(diary: YazioService, today: date, out: TextIO | None = None) -> None:
     """Run ``grocy sync`` after a diary write that succeeded, reporting a failure instead of raising it.
 
@@ -745,7 +737,7 @@ def sync_grocy_after_diary_write(diary: YazioService, today: date, out: TextIO |
         # Running the sync again would take the entry off twice: the message names the recount to make instead.
         print(f"Diary written, Grocy sync stopped: {exc}", file=sys.stderr)
         return
-    except (ConfigError, GrocyError, YazioError, requests.RequestException) as exc:
+    except (ConfigError, GrocyError, YazioError, requests.RequestException, sqlite3.Error) as exc:
         print(f"Diary written, but the Grocy sync failed: {exc}. Run '{PROG} grocy sync' to take it off the pantry.", file=sys.stderr)
         return
     print(render_sync(consumptions, dry_run=False), file=out)
@@ -773,8 +765,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_research(args, _pubmed_service(), date.today())
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
-        if args.command in ("log", "diary"):
-            return _run_diary_change(args, date.today())
+        if args.command == "log":
+            yazio = _yazio_service()
+            code = run_log(args, yazio)
+            if code == 0:
+                sync_grocy_after_diary_write(yazio, date.today())
+            return code
+        if args.command == "diary":
+            yazio = _yazio_service()
+            code = run_diary(args, yazio, date.today())
+            if code == 0 and args.diary_command == "write":
+                # JSON on stdout must stay parseable: the sync report goes to stderr then.
+                sync_grocy_after_diary_write(yazio, date.today(), sys.stderr if args.json else None)
+            return code
         if args.command == "goals":
             return run_goals(args, _yazio_service())
         if args.command == "grocy" and args.grocy_command == "stock":

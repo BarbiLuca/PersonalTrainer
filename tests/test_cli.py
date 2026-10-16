@@ -579,13 +579,17 @@ class FakeDiaryService:
         self.deleted.append(list(entry_ids))
 
 
+def _with_plan_file(argv, tmp_path):
+    """Replace the ``PLAN`` placeholder of ``argv`` with a plan file for 2026-10-08."""
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    return [str(plan_file) if a == "PLAN" else a for a in argv]
+
+
 def _diary(argv, service, tmp_path):
     from personal_trainer.cli import run_diary
 
-    plan_file = tmp_path / "plan.json"
-    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
-    argv = [str(plan_file) if a == "PLAN" else a for a in argv]
-    return run_diary(build_parser().parse_args(["diary", *argv]), service, date(2026, 10, 7))
+    return run_diary(build_parser().parse_args(["diary", *_with_plan_file(argv, tmp_path)]), service, date(2026, 10, 7))
 
 
 def test_run_diary_write_prints_one_line_per_created_entry(tmp_path, capsys):
@@ -640,7 +644,7 @@ def test_run_diary_delete_exits_2_listing_every_invalid_id(tmp_path, capsys):
 
 
 class FakeSync:
-    """Stands in for ``GrocyStockService`` after a diary write; records the diary reader it was built with."""
+    """Stands in for ``GrocyStockService`` after a diary write; ``diary`` is the reader it was built with."""
 
     def __init__(self, consumptions=(), error=None):
         self.consumptions, self.error = list(consumptions), error
@@ -666,11 +670,9 @@ def run_writing_cli(monkeypatch, tmp_path, argv, diary_service, sync):
         sync.diary = diary
         return sync
 
-    plan_file = tmp_path / "plan.json"
-    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
     monkeypatch.setattr(cli_module, "_yazio_service", lambda: diary_service)
     monkeypatch.setattr(cli_module, "_grocy_stock_service", stock_service)
-    return cli_module.main([str(plan_file) if a == "PLAN" else a for a in argv])
+    return cli_module.main(_with_plan_file(argv, tmp_path))
 
 
 def test_main_diary_write_runs_the_grocy_sync_on_the_logged_in_diary(monkeypatch, capsys, tmp_path):
@@ -734,18 +736,25 @@ def test_main_log_runs_the_grocy_sync(monkeypatch, capsys, tmp_path):
         "auth",
         "api",
         "network",
+        "diary",
+        "database",
     ],
 )
 def test_main_diary_write_keeps_exit_0_and_names_the_sync_command_when_the_grocy_sync_fails(monkeypatch, capsys, tmp_path, failure):
+    import sqlite3
+
     import requests
     from personal_trainer.config import ConfigError
     from personal_trainer.grocy.client import GrocyApiError, GrocyAuthError
+    from personal_trainer.yazio.client import YazioError
 
     sync = {
         "settings": ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env"),
         "auth": FakeSync(error=GrocyAuthError("Grocy rejected the API key (HTTP 401)")),
         "api": FakeSync(error=GrocyApiError("Grocy API error (HTTP 500): boom")),
         "network": FakeSync(error=requests.ConnectionError("connection refused")),
+        "diary": FakeSync(error=YazioError("diary read failed (HTTP 500)")),
+        "database": FakeSync(error=sqlite3.OperationalError("database is locked")),
     }[failure]
     assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(), sync) == 0
     captured = capsys.readouterr()
