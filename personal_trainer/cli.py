@@ -391,10 +391,11 @@ def build_parser() -> argparse.ArgumentParser:
     stock_set = _add_command(
         stock_sub,
         "set",
-        "Set the grams counted at home after a check; 0 empties the product. Today's diary entries of the "
-        "product are recorded as already counted, so 'grocy sync' does not take them off again. Checked "
-        "first: grams 0 or above, the id exists, the product is not always at home. Invalid input writes "
-        "nothing and exits with code 2.",
+        "Set the grams counted at home after a check; 0 empties the product. The diary entries of the "
+        "product that 'grocy sync' would count (same window, GROCY_SYNC_LOOKBACK_DAYS days ago to today, and "
+        "same rule) are recorded as already counted, so the sync does not take them off again: the count "
+        "already left them out, days without a sync included. Checked first: grams 0 or above, the id "
+        "exists, the product is not always at home. Invalid input writes nothing and exits with code 2.",
         example_key="grocy stock set",
     )
     _add_stock_arguments(stock_set, "Grams counted, 0 or above.", "Printed date of any grams the count adds")
@@ -819,7 +820,7 @@ def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today:
 
     @param args: Parsed CLI arguments for the ``grocy stock`` command.
     @param service: Grocy stock service.
-    @param today: Day of a recount; ``stock set`` records that day's diary entries.
+    @param today: Day of a recount; ``stock set`` records the diary entries up to that day.
     @return: Process exit code: 0 on success, 2 on invalid input (nothing changed), 5 if
         Grocy was changed but the diary entries could not be recorded (the command to run
         again is printed).
@@ -894,13 +895,13 @@ def render_stock_set(change: StockChange, day: date) -> str:
     """Describe a recount made with ``grocy stock set``.
 
     @param change: Outcome of ``GrocyStockService.set_stock``.
-    @param day: Day of the recount.
+    @param day: Day of the recount, the last diary day recorded.
     @return: One line with the grams set, one with the diary entries recorded.
     """
     entries = "entry" if change.marked == 1 else "entries"
     return (
         f"Product {change.product_id} '{change.name}' set to {change.grams:g} g.\n"
-        f"{change.marked} diary {entries} of {day} recorded as already counted."
+        f"{change.marked} diary {entries} up to {day} recorded as already counted."
     )
 
 

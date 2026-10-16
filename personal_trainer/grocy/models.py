@@ -89,7 +89,7 @@ class StockChange:
     product_id: int
     name: str
     grams: float  # grams in stock after the change
-    marked: int  # diary entries of the day newly recorded as already counted (``stock set`` only)
+    marked: int  # diary entries of the sync window newly recorded as already counted (``stock set`` only)
 
 
 @dataclass(frozen=True)
