@@ -19,7 +19,8 @@ corrections the report raises.
   person's primary Google Calendar: blood-test events only, created, updated or deleted
   after the person's yes (calendar gate, step 3). Blood tests live there alone:
   `plan_inputs.yaml` holds no list of them. The pantry: product notes and new products
-  only, with `pt grocy product update --note` and `pt grocy product add` (step 4). The
+  only, with `pt grocy product update --note`, `pt grocy product add` and, for a new
+  product's grams, `pt grocy stock add` (step 4). The
   two files, both with the Edit tool: `plan_inputs.yaml` (sections `diet_rules`,
   `supplements`, `training_rules`) and the last report (its Adoption and correction
   lines). In a git worktree both live in the main clone, outside
@@ -198,7 +199,7 @@ say), ask the person about that line alone, and write it on a yes. A replaced li
 in the file is removed now: the new rule already stands in its place. Conflicts still
 found go through the conflict gate below, then the calendar gate below runs. Then write
 the Adoption line (step 4):
-`adopted <today> → <sections of the referenced lines>; changes:` the differences between
+`adopted <today> → <sections of the referenced lines, `grocy` for a product note>; changes:` the differences between
 those lines and the proposal, or `none`; `rules changed:` names the replaced line removed
 now, when there was one; `calendar:` as the gate settled it. When the gate leaves the
 blood-test date unknown, the line is `open, no blood-test date yet` instead. Lines the
@@ -337,7 +338,8 @@ For the proposal just decided:
    TEXT --yazio-id ID] [--always-home] --note TEXT`, then its grams with `pt grocy stock
    add`; an existing one with `pt grocy product update ID --note TEXT`. `--note`
    replaces the whole note, so TEXT is the current note with the change, as plain text
-   (an HTML note is passed as its text without tags). Read it back with `pt grocy list
+   (an HTML note is passed as its text without tags; tell the person its formatting from
+   the Grocy UI is gone). Read it back with `pt grocy list
    --json`. Exit code 2 wrote nothing: fix the input it names and run it again.
 2. **Calendar**, as the calendar gate settled it: the blood-test event created or updated
    (see "Blood-test event" below), a found event's description corrected

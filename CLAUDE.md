@@ -166,7 +166,8 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   disabled.
 - Grocy (self-hosted, official REST API): the pantry, one product per food at home with
   its grams in stock and best-before date. Rules in "Pantry"; full syntax in
-  `pt grocy <subcommand> --help` and the README.
+  `pt grocy <subcommand> --help` and the README (`pt` is short for
+  `.venv/bin/python -m personal_trainer.cli`, here and below).
 
   ```
   .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]   # take the diary grams off the stock
@@ -180,11 +181,16 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   `GROCY_URL`, `GROCY_API_KEY` and the optional `GROCY_SYNC_LOOKBACK_DAYS` (days of
   diary the sync reads back, default 7) in `.env`. Inside the sandbox the commands work
   once the host of `GROCY_URL` is an allowed host; otherwise run them with the sandbox
+  disabled. `sync` and `stock set` (and the sync of `diary write` and `log`) also write
+  the table `grocy_consumed` of `personal_trainer.db`: in a git worktree that file is the
+  main clone's, outside the sandbox write paths, so there they run with the sandbox
   disabled. The sync runs by itself after `diary write` and `log`; run it yourself at
   the start of `/plan-menu` and before any advice that uses the pantry ("Pantry", rule
-  1), so foods logged in the app are taken off too. It takes off only product entries whose
-  `food_id` is a product's `yazio_id`, up to today: recipes, quick entries and plans
-  written ahead for later days are left out. A line with missing grams means Grocy held
+  1), so foods logged in the app are taken off too. It takes off only the product entries
+  of the **sync window** (from `GROCY_SYNC_LOOKBACK_DAYS` days ago to today) whose
+  `food_id` is the `yazio_id` of a product not `always_home`, dated no earlier than the
+  day the product was created in Grocy: recipes, quick entries and plans written ahead
+  for later days are left out. A line with missing grams means Grocy held
   less than the diary: ask the person to count that food.
 
 ## Giving diet advice
@@ -264,7 +270,7 @@ running out.
 1. Before any advice that uses the pantry, a meal plan included, run `pt grocy sync`,
    then read `pt grocy list --json`: the grams left are Grocy's after that sync. Products with a real `best_before_date` are
    constraints of the plan, nearest date first. When the sync fails, say the grams may
-   be stale.
+   be stale. `/nutritionist` reads the list without a sync: it writes nothing.
 2. A food the person names at home that Grocy lacks becomes a product: `grocy product
    add`, with the location where it is kept (names as `grocy list` shows them; ask when
    unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
@@ -274,8 +280,8 @@ running out.
    package grams and, for perishables, the printed date when the diary or YAZIO product
    does not give them.
 4. A count at home ("restano 2 scatolette"), or a food finished or thrown away (0):
-   `grocy stock set ID GRAMS`. It takes every diary entry of that product up to today as
-   already eaten, so when today's diary holds a portion of it not eaten yet (a plan
+   `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
+   window as already eaten, so when today's diary holds a portion of it not eaten yet (a plan
    written ahead), pass the counted grams minus that portion.
 5. A product the person created in Grocy without `yazio_id` gets it from the diary at
    the first chance: `grocy product update ID --yazio "Name (Brand)" --yazio-id ID`, the
@@ -287,7 +293,7 @@ running out.
    search it through the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
 7. When a plan opens a package of a perishable with grams in Grocy, the package also
-   gets an `open_items.md` row ("Opened perishables", rule 3).
+   gets an `open_items.md` row ("Opened perishables", rules 2 and 3).
 
 ## Nutritionist
 

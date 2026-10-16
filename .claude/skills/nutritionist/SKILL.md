@@ -82,7 +82,7 @@ Terms used below:
   of <last report's date>", an Already proposed row keeps the name it already has.
 - **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
   (`diet_rules`, `supplements`, `training_rules`) or in the `description` of a Grocy
-  product (HTML once edited in the Grocy UI: match it through the tags), written by
+  product (possibly HTML: `CLAUDE.md`, "Pantry", rule 6), written by
   `/adopt-report` when it turns an adopted proposal into that rule;
   `(P3, report 2026-10-12)` names the proposal "P3 of 2026-10-12". A rule without one was written by hand by the person, or
   by `/adopt-report` as a fact correction or a rewrite of a conflicting rule.
