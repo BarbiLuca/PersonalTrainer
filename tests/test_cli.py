@@ -1255,3 +1255,119 @@ def test_main_grocy_sync_exits_5_naming_the_recount_when_an_entry_cannot_be_reco
     monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingSync())
     assert cli_module.main(["grocy", "sync"]) == 5
     assert "pt grocy stock set 7" in capsys.readouterr().err
+
+
+GROCY_IMPORT_PANTRY = """
+pantry:
+  - name: Olio EVO
+    yazio: "OLIO EVO (Olio)"
+    yazio_id: o1
+  - name: Sciroppo Zero Prozis
+    yazio: "Zero Choco Caramel Syrup (Prozis)"
+    yazio_id: s1
+    stock:
+      packages: 2
+      package_g: 355
+      counted: 2026-10-13
+      use_by: 2027-03-01
+  - name: Piselli
+    yazio: "Piselli (Bonduelle)"
+    yazio_id: p1
+    stock:
+      packages: 1
+      package_g: 140
+      counted: 2026-10-13
+  - name: skyr
+"""
+
+
+def run_grocy_import_cli(monkeypatch, tmp_path, argv, pantry_text=GROCY_IMPORT_PANTRY):
+    """Run ``grocy import`` on the real importer over the in-memory Grocy of the service tests,
+    a plan_inputs.yaml in ``tmp_path`` and the 13-15 October breakfasts of today's diary."""
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.importer import PantryImporter
+    from personal_trainer.grocy.repository import ConsumedRepository
+    from personal_trainer.grocy.service import GrocyService
+    from tests.test_grocy_service import SKYR, pantry
+    from tests.test_grocy_stock import FakeDiary, meal
+
+    today = date.today()
+    entries = [meal(f"e-{n}", today - timedelta(days=n), "s1", 9) for n in range(3)]
+    entries.append(meal("e-p", today, "p1", 140))
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(pantry_text.replace("2026-10-13", (today - timedelta(days=2)).isoformat()), encoding="utf-8")
+    client = pantry(products=[SKYR], userfields={8: {"always_home": "1"}})
+    consumed = ConsumedRepository(tmp_path / "personal_trainer.db")
+    importer = PantryImporter(client, GrocyService(client), consumed, lambda: FakeDiary(entries))
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: importer)
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    return cli_module.main(argv), client, consumed
+
+
+def test_main_grocy_import_prints_one_line_per_entry_and_a_count(monkeypatch, capsys, tmp_path):
+    code, client, consumed = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Dispensa"])
+    assert code == 0
+    assert [write[0] for write in client.writes].count("add_stock") == 1
+    assert consumed.entry_ids() == {"e-0", "e-1", "e-2"}
+    assert capsys.readouterr().out.splitlines() == [
+        "Imported to Grocy, location 'Dispensa':",
+        "created   product 9 'Olio EVO': always at home",
+        "created   product 10 'Sciroppo Zero Prozis': 683 g, best before 2027-03-01, 3 diary entries recorded as counted",
+        "empty     'Piselli': 0 g left, not imported",
+        "existing  product 8 'skyr': already in Grocy, skipped",
+        "4 pantry entries: 2 created, 0 stocked, 1 already in Grocy, 1 not imported (no grams left).",
+    ]
+
+
+def test_main_grocy_import_dry_run_writes_nothing_and_says_so(monkeypatch, capsys, tmp_path):
+    argv = ["grocy", "import", "--dry-run", "--location", "Dispensa"]
+    code, client, consumed = run_grocy_import_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == []
+    assert consumed.entry_ids() == set()
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "Dry run, nothing written. The import would do, location 'Dispensa':",
+        "created   'Olio EVO': always at home",
+        "created   'Sciroppo Zero Prozis': 683 g, best before 2027-03-01, 3 diary entries recorded as counted",
+    ]
+
+
+def test_main_grocy_import_with_an_unknown_location_exits_2_without_writing(monkeypatch, capsys, tmp_path):
+    code, client, _ = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Cantina"])
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing imported" in err
+    assert "location 'Cantina' not found in Grocy; existing: Dispensa, Fridge" in err
+
+
+def test_main_grocy_import_with_an_invalid_pantry_exits_2_without_writing(monkeypatch, capsys, tmp_path):
+    text = "pantry:\n  - name: Ceci\n    yazio: Ceci (Coop)\n"
+    code, client, _ = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Dispensa"], text)
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing imported" in err
+    assert "pantry entry 1 'Ceci': yazio and yazio_id go together" in err
+
+
+def test_main_grocy_import_requires_a_location(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--dry-run"])
+    assert exit_info.value.code == 2
+
+
+def test_main_grocy_import_exits_5_naming_the_recount_when_the_entries_cannot_be_recorded(monkeypatch, capsys, tmp_path):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.importer import ImportRecordError
+
+    class FailingImporter:
+        def import_pantry(self, entries, location, today, dry_run=False):
+            raise ImportRecordError("could not be recorded: run 'pt grocy stock set 10 683', then the import again")
+
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(GROCY_IMPORT_PANTRY, encoding="utf-8")
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: FailingImporter())
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    assert cli_module.main(["grocy", "import", "--location", "Dispensa"]) == 5
+    assert "pt grocy stock set 10 683" in capsys.readouterr().err

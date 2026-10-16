@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import StrEnum
 
 
 @dataclass(frozen=True)
@@ -108,3 +109,25 @@ class Consumption:
     def missing(self) -> float:
         """Grams of the entry Grocy did not hold: above 0 means the product needs a recount."""
         return self.grams - self.taken
+
+
+class ImportOutcome(StrEnum):
+    """What ``grocy import`` did with a pantry entry of ``plan_inputs.yaml``, or would do in a dry run."""
+
+    CREATED = "created"  # new product, with its grams when the entry has a stock
+    STOCKED = "stocked"  # product left with no grams by an import stopped halfway: it got them now
+    EXISTING = "existing"  # a product with this name is already in Grocy: skipped
+    EMPTY = "empty"  # its stock has 0 g or less left: not imported
+
+
+@dataclass(frozen=True)
+class ImportedEntry:
+    """One pantry entry as ``grocy import`` handled it."""
+
+    name: str
+    outcome: ImportOutcome
+    product_id: int | None  # ``None`` for an entry not imported, or one a dry run would create
+    always_home: bool  # entry without a stock block
+    grams: float | None  # grams left by the count, loaded unless EMPTY; ``None`` for always at home or EXISTING
+    best_before: date | None  # ``use_by`` of the stock; ``None`` loads the never-expires date
+    recorded: int  # diary entries recorded in ``grocy_consumed`` (that a dry run would record)

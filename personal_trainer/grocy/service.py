@@ -120,9 +120,7 @@ class GrocyService:
         location_id = self._location_id(product.location, problems)
         yazio, yazio_id = _clean(product.yazio), _clean(product.yazio_id)
         _check_yazio_pair(yazio, yazio_id, problems)
-        unit_id = next((unit["id"] for unit in self._client.get_objects(QUANTITY_UNITS) if unit["name"] == GRAM_UNIT), None)
-        if unit_id is None:
-            problems.append(f"unit '{GRAM_UNIT}' not found in Grocy: run 'pt grocy setup' first")
+        unit_id = self._gram_unit_id(problems)
         if problems:
             raise InvalidProductError(problems)
 
@@ -148,6 +146,19 @@ class GrocyService:
                 ) from exc
             raise
         return product_id
+
+    def product_setup_problems(self, location: str) -> list[str]:
+        """What keeps ``add_product`` from creating products at this location: a missing location or gram unit.
+
+        @param location: Name of the Grocy location the products would go to.
+        @return: One line per problem; empty when products can be created there.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read.
+        """
+        problems: list[str] = []
+        self._location_id(location, problems)
+        self._gram_unit_id(problems)
+        return problems
 
     def update_product(self, product_id: int, changes: ProductChanges) -> None:
         """Change only the given fields of a product; the others keep their value.
@@ -270,6 +281,13 @@ class GrocyService:
             return locations[name]
         problems.append(f"location '{name}' not found in Grocy; existing: {', '.join(sorted(locations)) or 'none'}")
         return None
+
+    def _gram_unit_id(self, problems: list[str]) -> int | None:
+        """Id of the unit ``g``; adds a problem pointing to ``grocy setup`` if there is none."""
+        unit_id = next((unit["id"] for unit in self._client.get_objects(QUANTITY_UNITS) if unit["name"] == GRAM_UNIT), None)
+        if unit_id is None:
+            problems.append(f"unit '{GRAM_UNIT}' not found in Grocy: run 'pt grocy setup' first")
+        return unit_id
 
     @staticmethod
     def _to_pantry_product(

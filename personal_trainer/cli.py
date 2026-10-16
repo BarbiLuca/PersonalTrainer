@@ -45,7 +45,16 @@ from personal_trainer.easycoop.service import (
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
-from personal_trainer.grocy.models import Consumption, NewProduct, ProductChanges, SetupResult, StockChange
+from personal_trainer.grocy.importer import ImportRecordError, PantryImporter
+from personal_trainer.grocy.models import (
+    Consumption,
+    ImportedEntry,
+    ImportOutcome,
+    NewProduct,
+    ProductChanges,
+    SetupResult,
+    StockChange,
+)
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
@@ -53,6 +62,7 @@ from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
 from personal_trainer.measurements.repository import MeasurementRepository
+from personal_trainer.plan_inputs import PLAN_INPUTS_PATH, InvalidPlanInputsError, read_pantry
 from personal_trainer.pubmed.client import PubMedClient, PubMedError
 from personal_trainer.pubmed.models import Paper
 from personal_trainer.pubmed.service import PubMedService
@@ -146,6 +156,7 @@ EXAMPLES = {
     "grocy stock add": "pt grocy stock add 7 355 --best-before 2027-03-01",
     "grocy stock set": "pt grocy stock set 7 319",
     "grocy sync": "pt grocy sync --dry-run\n  pt grocy sync",
+    "grocy import": "pt grocy import --dry-run --location Dispensa\n  pt grocy import --location Dispensa",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -323,7 +334,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     grocy = _add_command(
-        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync."
+        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync, import."
     )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
@@ -419,6 +430,23 @@ def build_parser() -> argparse.ArgumentParser:
         example_key="grocy sync",
     )
     grocy_sync.add_argument(
+        "--dry-run", action="store_true", help="Print the same lines without writing to Grocy or to grocy_consumed."
+    )
+    grocy_import = _add_command(
+        grocy_sub,
+        "import",
+        "One-off migration of the pantry of plan_inputs.yaml to Grocy, one product per entry, in grams. An "
+        "entry without a stock block becomes always_home with no quantity. An entry with one gets the grams "
+        "its count has left (packages x package_g minus the diary grams of its yazio_id from counted to "
+        "today), best_before = use_by or never expires, and the diary entries taken off go to grocy_consumed "
+        "so the sync does not take them off again; at 0 g or less it is not imported. A product with the "
+        "same name already in Grocy is skipped, so running it again duplicates nothing; one left with no "
+        "grams by a run stopped halfway gets them. An invalid file or a missing location writes nothing and "
+        "exits with code 2.",
+        example_key="grocy import",
+    )
+    grocy_import.add_argument("--location", required=True, help="Name of the existing Grocy location of every product. Required.")
+    grocy_import.add_argument(
         "--dry-run", action="store_true", help="Print the same lines without writing to Grocy or to grocy_consumed."
     )
 
@@ -644,6 +672,12 @@ def _grocy_stock_service(diary: Callable[[], DiaryReader] | None = None) -> Groc
     )
 
 
+def _grocy_importer() -> PantryImporter:
+    client = GrocyClient(load_grocy_settings())
+    # The diary is read, logging in to YAZIO, only when an entry with a stock is imported.
+    return PantryImporter(client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service)
+
+
 def _yazio_service() -> YazioService:
     client = YazioClient(load_yazio_settings())
     client.login()
@@ -784,6 +818,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "sync":
             return run_grocy_sync(args, _grocy_stock_service(), date.today())
+        if args.command == "grocy" and args.grocy_command == "import":
+            return run_grocy_import(args, _grocy_importer(), date.today())
         if args.command == "grocy":
             return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
@@ -901,6 +937,63 @@ def run_grocy_sync(args: argparse.Namespace, service: GrocyStockService, today: 
         return 5
     print(render_sync(consumptions, args.dry_run))
     return 0
+
+
+def run_grocy_import(args: argparse.Namespace, importer: PantryImporter, today: date) -> int:
+    """Handle ``grocy import [--dry-run] --location LOC`` from ``PLAN_INPUTS_PATH``.
+
+    @param args: Parsed CLI arguments for the ``grocy import`` command.
+    @param importer: Pantry importer.
+    @param today: Last diary day taken off the counted grams.
+    @return: Process exit code: 0 on success, 2 on an invalid file or a missing location or
+        gram unit (nothing written), 5 if a product got its grams but its diary entries could
+        not be recorded (the recount to run is printed).
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        imported = importer.import_pantry(read_pantry(PLAN_INPUTS_PATH), args.location, today, dry_run=args.dry_run)
+    except (InvalidPlanInputsError, InvalidProductError) as exc:
+        print(f"Nothing imported, {exc}", file=sys.stderr)
+        return 2
+    except ImportRecordError as exc:
+        print(f"Import stopped: {exc}", file=sys.stderr)
+        return 5
+    print(render_import(imported, args.location, args.dry_run))
+    return 0
+
+
+def render_import(imported: Sequence[ImportedEntry], location: str, dry_run: bool) -> str:
+    """Describe what ``grocy import`` did with each pantry entry, or would do in a dry run.
+
+    @param imported: Outcome of ``PantryImporter.import_pantry``.
+    @param location: Grocy location of the products.
+    @param dry_run: Whether nothing was written.
+    @return: A header, one line per entry in file order, and a count per outcome.
+    """
+    header = f"Dry run, nothing written. The import would do, location '{location}':" if dry_run else f"Imported to Grocy, location '{location}':"
+    lines = [header, *(_import_line(entry) for entry in imported)]
+    counts = {outcome: sum(entry.outcome == outcome for entry in imported) for outcome in ImportOutcome}
+    lines.append(
+        f"{len(imported)} pantry entries: {counts[ImportOutcome.CREATED]} created, {counts[ImportOutcome.STOCKED]} stocked, "
+        f"{counts[ImportOutcome.EXISTING]} already in Grocy, {counts[ImportOutcome.EMPTY]} not imported (no grams left)."
+    )
+    return "\n".join(lines)
+
+
+def _import_line(entry: ImportedEntry) -> str:
+    product = f"product {entry.product_id} '{entry.name}'" if entry.product_id is not None else f"'{entry.name}'"
+    if entry.outcome == ImportOutcome.EXISTING:
+        detail = "already in Grocy, skipped"
+    elif entry.outcome == ImportOutcome.EMPTY:
+        detail = f"{entry.grams:g} g left, not imported"
+    elif entry.always_home:
+        detail = "always at home"
+    else:
+        best_before = f"best before {entry.best_before}" if entry.best_before else "never expires"
+        noun = "entry" if entry.recorded == 1 else "entries"
+        detail = f"{entry.grams:g} g, {best_before}, {entry.recorded} diary {noun} recorded as counted"
+    return f"{entry.outcome.value:<9} {product}: {detail}"
 
 
 def render_sync(consumptions: Sequence[Consumption], dry_run: bool) -> str:

@@ -65,3 +65,12 @@ class ConsumedRepository:
         """
         with closing(self._connect()) as conn:
             return {row[0] for row in conn.execute("SELECT entry_id FROM grocy_consumed")}
+
+    def product_ids(self) -> set[int]:
+        """Every Grocy product with at least one diary entry counted.
+
+        @return: The product ids.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        with closing(self._connect()) as conn:
+            return {int(row[0]) for row in conn.execute("SELECT DISTINCT product_id FROM grocy_consumed")}
