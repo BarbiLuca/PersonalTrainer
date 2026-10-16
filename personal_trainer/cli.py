@@ -8,7 +8,7 @@ import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from itertools import groupby
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence, TextIO
 
 import requests
 from garminconnect import (
@@ -47,7 +47,7 @@ from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyErro
 from personal_trainer.grocy.models import Consumption, NewProduct, ProductChanges, SetupResult, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
-from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError, SyncRecordError
+from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -623,12 +623,16 @@ def _grocy_service() -> GrocyService:
     return GrocyService(GrocyClient(load_grocy_settings()))
 
 
-def _grocy_stock_service() -> GrocyStockService:
+def _grocy_stock_service(diary: Callable[[], DiaryReader] | None = None) -> GrocyStockService:
     settings = load_grocy_settings()
     client = GrocyClient(settings)
     # The diary is built only by a recount or a sync, so a purchase needs no YAZIO login.
     return GrocyStockService(
-        client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service, settings.sync_lookback_days
+        client,
+        GrocyService(client),
+        ConsumedRepository(load_database_path()),
+        diary or _yazio_service,
+        settings.sync_lookback_days,
     )
 
 
@@ -710,6 +714,36 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     return 0
 
 
+def _run_diary_change(args: argparse.Namespace, today: date) -> int:
+    yazio = _yazio_service()
+    code = run_log(args, yazio) if args.command == "log" else run_diary(args, yazio, today)
+    if code == 0 and (args.command == "log" or args.diary_command == "write"):
+        # JSON on stdout must stay parseable: the sync report goes to stderr then.
+        sync_grocy_after_diary_write(yazio, today, sys.stderr if getattr(args, "json", False) else None)
+    return code
+
+
+def sync_grocy_after_diary_write(diary: YazioService, today: date, out: TextIO | None = None) -> None:
+    """Run ``grocy sync`` after a diary write that succeeded, reporting a failure instead of raising it.
+
+    The diary is already written, so no sync failure changes the exit code of the write.
+
+    @param diary: YAZIO service that wrote the diary; the sync reads the diary through it, without a second login.
+    @param today: Last diary day the sync reads: entries of a plan for a later day wait for their day.
+    @param out: Stream of the sync report; ``None`` is stdout.
+    """
+    try:
+        consumptions = _grocy_stock_service(lambda: diary).sync(today)
+    except SyncRecordError as exc:
+        # Running the sync again would take the entry off twice: the message names the recount to make instead.
+        print(f"Diary written, Grocy sync stopped: {exc}", file=sys.stderr)
+        return
+    except (ConfigError, GrocyError, YazioError, requests.RequestException) as exc:
+        print(f"Diary written, but the Grocy sync failed: {exc}. Run '{PROG} grocy sync' to take it off the pantry.", file=sys.stderr)
+        return
+    print(render_sync(consumptions, dry_run=False), file=out)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI.
 
@@ -732,12 +766,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return run_research(args, _pubmed_service(), date.today())
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
-        if args.command == "log":
-            return run_log(args, _yazio_service())
+        if args.command in ("log", "diary"):
+            return _run_diary_change(args, date.today())
         if args.command == "goals":
             return run_goals(args, _yazio_service())
-        if args.command == "diary":
-            return run_diary(args, _yazio_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "stock":
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "sync":
