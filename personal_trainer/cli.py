@@ -9,7 +9,7 @@ import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from itertools import groupby
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence, TextIO
+from typing import TYPE_CHECKING, Any, Callable, Collection, NamedTuple, Sequence, TextIO
 
 import requests
 from garminconnect import (
@@ -350,8 +350,9 @@ def build_parser() -> argparse.ArgumentParser:
         grocy_sub,
         "list",
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
-        "yazio_id, location, created_on (local day of its creation in Grocy). An always_home product shows no "
-        "grams; any other product out of stock shows 0.",
+        "yazio_id, location, created_on (local day of its creation in Grocy); --json adds the description, "
+        "HTML once edited in the Grocy UI. An always_home product shows no grams; any other product out of "
+        "stock shows 0.",
         example_key="grocy list",
     )
     grocy_list.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
@@ -524,15 +525,16 @@ def resolve_range(start: date | None, end: date | None, today: date) -> tuple[da
     return start, end
 
 
-def render_table(rows: Sequence[DataclassInstance]) -> str:
+def render_table(rows: Sequence[DataclassInstance], skip: Collection[str] = ()) -> str:
     """Format flat dataclass instances as an aligned text table.
 
     @param rows: Dataclass instances of the same type.
+    @param skip: Field names left out of the table, e.g. free text too long for a column.
     @return: Table text, or a placeholder line when there are no rows.
     """
     if not rows:
         return "(no data)"
-    names = [f.name for f in fields(rows[0])]
+    names = [f.name for f in fields(rows[0]) if f.name not in skip]
     cells = [[_cell(getattr(r, n)) for n in names] for r in rows]
     widths = [max(len(n), *(len(c[i]) for c in cells)) for i, n in enumerate(names)]
     line = lambda values: "  ".join(v.ljust(w) for v, w in zip(values, widths))  # noqa: E731
@@ -866,7 +868,8 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
         print(render_setup(service.setup()))
     elif args.grocy_command == "list":
         products = service.list_products()
-        print(_to_json(products) if args.json else render_table(products))
+        # A description can be a paragraph of HTML: the JSON holds it, the table does not.
+        print(_to_json(products) if args.json else render_table(products, skip=("description",)))
     else:
         try:
             print(_run_grocy_product(args, service))

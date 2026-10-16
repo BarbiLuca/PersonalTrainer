@@ -31,7 +31,8 @@ class PantryProduct:
     ``grams`` and ``best_before_date`` are ``None`` for an ``always_home`` product, which
     keeps no quantity. Any other product out of stock has 0 g and no date.
     ``created_on`` is the local day the product was created in Grocy: ``grocy sync``
-    takes off no diary entry of an earlier day.
+    takes off no diary entry of an earlier day. ``description`` is the note as Grocy
+    stores it: plain text when written by the CLI, HTML once edited in the Grocy UI.
     """
 
     id: int
@@ -43,6 +44,7 @@ class PantryProduct:
     yazio_id: str | None
     location: str | None
     created_on: date
+    description: str | None
 
 
 @dataclass(frozen=True)

@@ -984,8 +984,11 @@ def grocy_products():
     from personal_trainer.grocy.models import PantryProduct
 
     return [
-        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13)),
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13)),
+        PantryProduct(
+            7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
+            "<p>355 g a bottiglia</p>",
+        ),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
     ]
 
 
@@ -996,7 +999,7 @@ def run_grocy_cli(monkeypatch, argv, service):
     return cli_module.main(argv)
 
 
-def test_main_grocy_list_prints_one_row_per_product(monkeypatch, capsys):
+def test_main_grocy_list_prints_one_row_per_product_without_the_description(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
     header, _, syrup, skyr = capsys.readouterr().out.splitlines()
     assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location", "created_on"]
@@ -1004,7 +1007,7 @@ def test_main_grocy_list_prints_one_row_per_product(monkeypatch, capsys):
     assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
 
 
-def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
+def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list", "--json"], FakeGrocyService(products=grocy_products())) == 0
     assert json.loads(capsys.readouterr().out) == [
         {
@@ -1017,6 +1020,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "yazio_id": "a1",
             "location": "Dispensa",
             "created_on": "2026-10-13",
+            "description": "<p>355 g a bottiglia</p>",
         },
         {
             "id": 8,
@@ -1028,6 +1032,7 @@ def test_main_grocy_list_json_has_the_same_fields(monkeypatch, capsys):
             "yazio_id": "b2",
             "location": "Fridge",
             "created_on": "2026-10-13",
+            "description": None,
         },
     ]
 

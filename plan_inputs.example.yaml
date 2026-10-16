@@ -2,6 +2,7 @@
 # Copy to plan_inputs.yaml (git-ignored) and fill in.
 # Keys stay in English; values can be written in Italian.
 # Items of diet_rules and training_rules are free text: one line, one idea.
+# The foods at home live in the Grocy pantry (CLAUDE.md, "Pantry").
 
 # Typical week. One list per day: what is done that day.
 # Empty list [] = rest day. e.g. [gym], [road_bike], [gym, road_bike]
@@ -22,39 +23,11 @@ diet_rules: []
 # e.g. "Sedute palestra massimo 35 minuti", "Mai palestra il giorno prima di un'uscita lunga in bici"
 training_rules: []
 
-# Pantry: every food at home (rules in CLAUDE.md, "Pantry and stock").
-# name: how the person calls it. To add a food, writing only the name is enough.
-# yazio: the product as it appears in the YAZIO diary, "Name (Brand)".
-# yazio_id: the YAZIO product id, used to log it in the diary.
-# note: optional, anything to know about the match.
-# stock: optional, the counted packages of a food that runs out and is not always
-#   rebought. No stock block = always at home. A food other people at home eat too never
-#   gets one: the diary holds only this person's grams.
-#   packages: packages at home on the `counted` date (an opened one as a fraction).
-#   package_g: grams per package, drained for cans.
-#   counted: first day whose diary the count leaves out (YYYY-MM-DD): the day after the
-#     count when that day's diary already holds the food. Remaining grams = packages x
-#     package_g minus the grams the YAZIO diary shows of yazio_id from that day on.
-#   use_by: optional, earliest printed date (YYYY-MM-DD), for perishables.
-#   At 0 g remove the whole entry, not only its stock block: without the block the food
-#   would count as always at home.
-# e.g.
-#   - name: Skyr Mila                     # no stock block: always at home
-#     yazio: "Skyr prebiotici Mila (Mila Sudtirol)"
-#     yazio_id: a8a56112-6197-4f82-83b7-0ece6c75fe68
-#   - name: Tonno Rio Mare Super Naturale
-#     yazio: "Super naturale tonno (Rio Mare)"
-#     yazio_id: 628bba3e-7dfe-4004-87b0-5450729325ac
-#     stock:
-#       packages: 4
-#       package_g: 56
-#       counted: 2026-10-10
-pantry: []
-
 # Supplements currently taken, one entry each. /plan-menu writes the ones due on the
 # planned day to the YAZIO diary, so their kcal and macros count in the day totals.
 # name: how the person calls it.
-# yazio, yazio_id: the YAZIO product, as for pantry entries.
+# yazio: the product as it appears in the YAZIO diary, "Name (Brand)".
+# yazio_id: the YAZIO product id, used to log it in the diary.
 # dose: one daily dose as people say it (e.g. "1 compressa (2000 UI, 50 µg)").
 # grams: what the diary shows as `amount` for that dose, the grams `diary write` gets.
 # yazio, yazio_id and grams stay empty until the person logs one dose in the app as a
