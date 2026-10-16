@@ -85,7 +85,7 @@ class GrocyStockService:
         product = self._counted_product(product_id, problems)
         self._client.add_stock(
             product_id,
-            {"amount": grams, "best_before_date": _best_before(best_before), "transaction_type": PURCHASE},
+            {"amount": grams, "best_before_date": best_before_text(best_before), "transaction_type": PURCHASE},
         )
         return StockChange(product_id, product.name, (product.grams or 0) + grams, marked=0)
 
@@ -117,9 +117,9 @@ class GrocyStockService:
         eaten: list[ConsumedEntry] = []
         if product.yazio_id:
             matched = self._window_entries({product.yazio_id: product}, today)
-            eaten = [_consumed_entry(entry, product.id) for entry, _ in matched]
+            eaten = [consumed_entry(entry, product.id) for entry, _ in matched]
         if product.grams != grams:
-            self._client.inventory_stock(product_id, {"new_amount": grams, "best_before_date": _best_before(best_before)})
+            self._client.inventory_stock(product_id, {"new_amount": grams, "best_before_date": best_before_text(best_before)})
         try:
             marked = self._consumed.record(eaten)
         except sqlite3.Error as exc:
@@ -159,7 +159,7 @@ class GrocyStockService:
         for entry, product in self._window_entries(products, today):
             if entry.entry_id in already_taken:
                 continue
-            consumed = _consumed_entry(entry, product.id)
+            consumed = consumed_entry(entry, product.id)
             taken = min(consumed.grams, grams_left[product.id])
             if not dry_run:
                 self._consume(product, consumed, taken)
@@ -203,11 +203,10 @@ class GrocyStockService:
         start = today - timedelta(days=self._sync_lookback_days)
         matched: list[tuple[MealEntry, PantryProduct]] = []
         for entry in self._diary().meal_entries(start, today):
-            # Recipes are never taken off the stock: their ingredients are not counted.
-            product = products.get(entry.food_id) if entry.kind == "product" and entry.food_id else None
+            product = products.get(entry.food_id or "")
             # Entries of days before the product reached Grocy came out of grams its first
             # count already left out; a plan written ahead for a later day waits for its day.
-            if product is not None and product.created_on <= entry.day <= today:
+            if product is not None and is_entry_of(entry, product.yazio_id) and product.created_on <= entry.day <= today:
                 matched.append((entry, product))
         return matched
 
@@ -223,10 +222,31 @@ class GrocyStockService:
         return product
 
 
-def _consumed_entry(entry: MealEntry, product_id: int) -> ConsumedEntry:
-    """A diary entry as a row of ``grocy_consumed``, recorded now."""
+def is_entry_of(entry: MealEntry, yazio_id: str | None) -> bool:
+    """Whether a diary entry is of the YAZIO product with this id, as the stock counts it.
+
+    @param entry: The diary entry.
+    @param yazio_id: YAZIO product id of a pantry product; ``None`` matches nothing.
+    @return: True for a product entry (not a recipe nor a quick entry) of that id.
+    """
+    # Recipes are never taken off the stock: their ingredients are not counted.
+    return yazio_id is not None and entry.kind == "product" and entry.food_id == yazio_id
+
+
+def consumed_entry(entry: MealEntry, product_id: int) -> ConsumedEntry:
+    """A diary entry as a row of ``grocy_consumed``, recorded now.
+
+    @param entry: The diary entry.
+    @param product_id: Grocy product its grams belong to.
+    @return: The row, with the entry's amount as grams.
+    """
     return ConsumedEntry(entry.entry_id, entry.day, product_id, entry.amount or 0, datetime.now(timezone.utc))
 
 
-def _best_before(day: date | None) -> str:
+def best_before_text(day: date | None) -> str:
+    """The ``best_before_date`` Grocy takes for stock added with this printed date.
+
+    @param day: Printed date; ``None`` means the food never expires.
+    @return: ISO date, ``NEVER_EXPIRES`` when no date is given.
+    """
     return (day or NEVER_EXPIRES).isoformat()

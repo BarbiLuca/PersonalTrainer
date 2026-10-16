@@ -7,10 +7,11 @@ dependencies = [
     "garminconnect>=0.3.16",
     "requests>=2.32",
     "python-dotenv>=1.2",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9", "mypy>=2.4"]
+dev = ["pytest>=9", "mypy>=2.4", "types-PyYAML>=6.0"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

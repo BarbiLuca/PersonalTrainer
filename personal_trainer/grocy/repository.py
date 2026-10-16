@@ -65,3 +65,19 @@ class ConsumedRepository:
         """
         with closing(self._connect()) as conn:
             return {row[0] for row in conn.execute("SELECT entry_id FROM grocy_consumed")}
+
+    def product_ids(self) -> set[int]:
+        """Every Grocy product with at least one diary entry counted.
+
+        @return: The product ids.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        # Read only, never through _connect: a dry run of `grocy import` calls it and must
+        # not create the file or the table.
+        if not self._path.exists():
+            return set()
+        with closing(sqlite3.connect(f"{self._path.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            table = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'grocy_consumed'").fetchone()
+            if table is None:
+                return set()
+            return {int(row[0]) for row in conn.execute("SELECT DISTINCT product_id FROM grocy_consumed")}
