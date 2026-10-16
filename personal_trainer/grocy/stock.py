@@ -93,11 +93,9 @@ class GrocyStockService:
         """Bring a product to the grams counted at home, and record its diary entries up to today as already counted.
 
         The count is taken after eating, so every entry of the product that ``grocy sync``
-        could still take off is already out of the package: those of the sync window
-        (``sync_lookback_days`` before today to today) that the sync rule counts, the days
-        since the last sync included. Recording them keeps the sync from taking them off
-        again. A count equal to the grams in Grocy changes nothing there but still records
-        the entries.
+        counts (``_window_entries``) is already out of the package, the days since the last
+        sync included. Recording them keeps the sync from taking them off again. A count
+        equal to the grams in Grocy changes nothing there but still records the entries.
 
         @param product_id: Id of the product.
         @param grams: Grams counted, 0 or above.
@@ -116,11 +114,10 @@ class GrocyStockService:
             problems.append(f"grams must be 0 or above, got {grams:g}")
         product = self._counted_product(product_id, problems)
         # Read the diary before writing to Grocy: a failed YAZIO login then changes nothing.
-        eaten = (
-            [_consumed_entry(entry, product.id) for entry, _ in self._window_entries({product.yazio_id: product}, today)]
-            if product.yazio_id
-            else []
-        )
+        eaten: list[ConsumedEntry] = []
+        if product.yazio_id:
+            matched = self._window_entries({product.yazio_id: product}, today)
+            eaten = [_consumed_entry(entry, product.id) for entry, _ in matched]
         if product.grams != grams:
             self._client.inventory_stock(product_id, {"new_amount": grams, "best_before_date": _best_before(best_before)})
         try:
