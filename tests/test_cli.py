@@ -579,13 +579,17 @@ class FakeDiaryService:
         self.deleted.append(list(entry_ids))
 
 
+def _with_plan_file(argv, tmp_path):
+    """Replace the ``PLAN`` placeholder of ``argv`` with a plan file for 2026-10-08."""
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    return [str(plan_file) if a == "PLAN" else a for a in argv]
+
+
 def _diary(argv, service, tmp_path):
     from personal_trainer.cli import run_diary
 
-    plan_file = tmp_path / "plan.json"
-    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
-    argv = [str(plan_file) if a == "PLAN" else a for a in argv]
-    return run_diary(build_parser().parse_args(["diary", *argv]), service, date(2026, 10, 7))
+    return run_diary(build_parser().parse_args(["diary", *_with_plan_file(argv, tmp_path)]), service, date(2026, 10, 7))
 
 
 def test_run_diary_write_prints_one_line_per_created_entry(tmp_path, capsys):
@@ -637,6 +641,137 @@ def test_run_diary_delete_exits_2_listing_every_invalid_id(tmp_path, capsys):
     err = capsys.readouterr().err
     assert service.deleted == []
     assert "Nothing deleted" in err and "'entry-1' is not a YAZIO id" in err and "'abc' is not a YAZIO id" in err
+
+
+class FakeSync:
+    """Stands in for ``GrocyStockService`` after a diary write; ``diary`` is the reader it was built with."""
+
+    def __init__(self, consumptions=(), error=None):
+        self.consumptions, self.error = list(consumptions), error
+        self.calls, self.diary = [], None
+
+    def sync(self, today, dry_run=False):
+        self.calls.append((today, dry_run))
+        if self.error:
+            raise self.error
+        return self.consumptions
+
+
+def run_writing_cli(monkeypatch, tmp_path, argv, diary_service, sync):
+    """Run ``diary write`` or ``log`` through ``main`` with fake YAZIO and Grocy services.
+
+    ``sync`` is a ``FakeSync``, or an exception the Grocy service factory raises.
+    """
+    import personal_trainer.cli as cli_module
+
+    def stock_service(diary=None):
+        if isinstance(sync, Exception):
+            raise sync
+        sync.diary = diary
+        return sync
+
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: diary_service)
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", stock_service)
+    return cli_module.main(_with_plan_file(argv, tmp_path))
+
+
+def test_main_diary_write_runs_the_grocy_sync_on_the_logged_in_diary(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.models import Consumption
+
+    diary = FakeDiaryService()
+    sync = FakeSync([Consumption(date.today(), "e-1", 7, "Sciroppo Zero", 9, 9, 319)])
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], diary, sync) == 0
+    assert sync.calls == [(date.today(), False)]
+    # The sync reads the diary through the session that wrote it: no second YAZIO login.
+    assert sync.diary() is diary
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "Wrote 2 entries for 2026-10-08.",
+        "Taken off Grocy:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+def test_main_diary_write_json_keeps_stdout_parseable_and_reports_the_sync_on_stderr(monkeypatch, capsys, tmp_path):
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN", "--json"], FakeDiaryService(), FakeSync()) == 0
+    captured = capsys.readouterr()
+    assert [e["entry_id"] for e in json.loads(captured.out)] == ["entry-1", "entry-2"]
+    assert "Nothing to take off" in captured.err
+
+
+@pytest.mark.parametrize(
+    "error, code",
+    [("invalid", 2), ("write", 5)],
+)
+def test_main_diary_write_that_fails_does_not_run_the_grocy_sync(monkeypatch, tmp_path, error, code):
+    from personal_trainer.yazio.service import InvalidPlanError, PlanWriteError
+
+    errors = {"invalid": InvalidPlanError(["entry 1: unknown meal 'brunch'"]), "write": PlanWriteError("entry 2 failed", [])}
+    sync = FakeSync()
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(errors[error]), sync) == code
+    assert sync.calls == []
+
+
+def test_main_diary_delete_does_not_run_the_grocy_sync(monkeypatch, tmp_path):
+    sync = FakeSync()
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "delete", "entry-1"], FakeDiaryService(), sync) == 0
+    assert sync.calls == []
+
+
+def test_main_log_runs_the_grocy_sync(monkeypatch, capsys, tmp_path):
+    class FakeLog:
+        def log_quick_entry(self, day, meal, name, kcal, protein, carb, fat):
+            return "entry-9"
+
+    sync = FakeSync()
+    argv = ["log", "--meal", "dinner", "--name", "Cena fuori (stima)", "--kcal", "900"]
+    assert run_writing_cli(monkeypatch, tmp_path, argv, FakeLog(), sync) == 0
+    assert sync.calls == [(date.today(), False)]
+    assert capsys.readouterr().out.splitlines()[-1] == "Nothing to take off: no new diary entry of a counted pantry product."
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "settings",
+        "auth",
+        "api",
+        "network",
+        "diary",
+        "database",
+    ],
+)
+def test_main_diary_write_keeps_exit_0_and_names_the_sync_command_when_the_grocy_sync_fails(monkeypatch, capsys, tmp_path, failure):
+    import sqlite3
+
+    import requests
+    from personal_trainer.config import ConfigError
+    from personal_trainer.grocy.client import GrocyApiError, GrocyAuthError
+    from personal_trainer.yazio.client import YazioError
+
+    sync = {
+        "settings": ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env"),
+        "auth": FakeSync(error=GrocyAuthError("Grocy rejected the API key (HTTP 401)")),
+        "api": FakeSync(error=GrocyApiError("Grocy API error (HTTP 500): boom")),
+        "network": FakeSync(error=requests.ConnectionError("connection refused")),
+        "diary": FakeSync(error=YazioError("diary read failed (HTTP 500)")),
+        "database": FakeSync(error=sqlite3.OperationalError("database is locked")),
+    }[failure]
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(), sync) == 0
+    captured = capsys.readouterr()
+    assert "Wrote 2 entries for 2026-10-08." in captured.out
+    assert "Diary written, but the Grocy sync failed" in captured.err
+    assert "pt grocy sync" in captured.err
+
+
+def test_main_diary_write_keeps_exit_0_and_names_the_recount_when_the_sync_cannot_record_an_entry(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.stock import SyncRecordError
+
+    sync = FakeSync(error=SyncRecordError("the next sync will take them off again, so recount it with 'pt grocy stock set 7 <grams at home>'"))
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(), sync) == 0
+    err = capsys.readouterr().err
+    assert "pt grocy stock set 7" in err
+    # Running the sync again would take the entry off twice.
+    assert "Run 'pt grocy sync'" not in err
 
 
 class FakePubMedService:

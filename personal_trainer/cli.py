@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sqlite3
 import sys
 from dataclasses import asdict, fields, is_dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from itertools import groupby
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, Sequence, TextIO
 
 import requests
 from garminconnect import (
@@ -47,7 +48,7 @@ from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyErro
 from personal_trainer.grocy.models import Consumption, NewProduct, ProductChanges, SetupResult, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
-from personal_trainer.grocy.stock import NEVER_EXPIRES, GrocyStockService, StockRecordError, SyncRecordError
+from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.measurements.models import SITES, InvalidMeasurementError, parse_assignment
@@ -182,7 +183,12 @@ def build_parser() -> argparse.ArgumentParser:
     goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
     goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
 
-    log = _add_command(sub, "log", "Add an estimated meal to the YAZIO diary as a quick entry.")
+    log = _add_command(
+        sub,
+        "log",
+        "Add an estimated meal to the YAZIO diary as a quick entry, then run 'grocy sync' (a sync failure "
+        "prints what to run next and leaves the exit code at 0).",
+    )
     log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
     log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner", help="Diary slot. Default: dinner.")
     log.add_argument("--name", required=True, help="Label shown in the diary. Required.")
@@ -200,7 +206,9 @@ def build_parser() -> argparse.ArgumentParser:
         "write",
         "Write a day's plan of food-database products and recipes, all entries or none. Every entry is "
         "checked first (meal slot, date not in the past, grams or portions above 0, product or recipe id "
-        "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted.",
+        "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted. "
+        "After a successful write it runs 'grocy sync' (up to today, so a plan for a later day waits for its "
+        "day); a sync failure prints what to run next and leaves the exit code of the write as it is.",
     )
     write.add_argument(
         "plan",
@@ -211,7 +219,7 @@ def build_parser() -> argparse.ArgumentParser:
         "recipes logged with the cooked-weight method take cooked grams; recipes with real portions take portions.",
     )
     write.add_argument("--allow-filled", action="store_true", help="Also add to meal slots that already have entries that day.")
-    write.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    write.add_argument("--json", action="store_true", help="Print JSON instead of a table; the sync report goes to stderr.")
     delete = _add_command(diary_sub, "delete", "Delete diary entries by id, e.g. the ones 'diary write' printed.")
     delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
 
@@ -623,12 +631,16 @@ def _grocy_service() -> GrocyService:
     return GrocyService(GrocyClient(load_grocy_settings()))
 
 
-def _grocy_stock_service() -> GrocyStockService:
+def _grocy_stock_service(diary: Callable[[], DiaryReader] | None = None) -> GrocyStockService:
     settings = load_grocy_settings()
     client = GrocyClient(settings)
     # The diary is built only by a recount or a sync, so a purchase needs no YAZIO login.
     return GrocyStockService(
-        client, GrocyService(client), ConsumedRepository(load_database_path()), _yazio_service, settings.sync_lookback_days
+        client,
+        GrocyService(client),
+        ConsumedRepository(load_database_path()),
+        diary or _yazio_service,
+        settings.sync_lookback_days,
     )
 
 
@@ -710,6 +722,27 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     return 0
 
 
+def sync_grocy_after_diary_write(diary: YazioService, today: date, out: TextIO | None = None) -> None:
+    """Run ``grocy sync`` after a diary write that succeeded, reporting a failure instead of raising it.
+
+    The diary is already written, so no sync failure changes the exit code of the write.
+
+    @param diary: YAZIO service that wrote the diary; the sync reads the diary through it, without a second login.
+    @param today: Last diary day the sync reads: entries of a plan for a later day wait for their day.
+    @param out: Stream of the sync report; ``None`` is stdout.
+    """
+    try:
+        consumptions = _grocy_stock_service(lambda: diary).sync(today)
+    except SyncRecordError as exc:
+        # Running the sync again would take the entry off twice: the message names the recount to make instead.
+        print(f"Diary written, Grocy sync stopped: {exc}", file=sys.stderr)
+        return
+    except (ConfigError, GrocyError, YazioError, requests.RequestException, sqlite3.Error) as exc:
+        print(f"Diary written, but the Grocy sync failed: {exc}. Run '{PROG} grocy sync' to take it off the pantry.", file=sys.stderr)
+        return
+    print(render_sync(consumptions, dry_run=False), file=out)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the CLI.
 
@@ -733,11 +766,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     start, end = resolve_range(getattr(args, "start", None), getattr(args, "end", None), date.today())
     try:
         if args.command == "log":
-            return run_log(args, _yazio_service())
+            yazio = _yazio_service()
+            code = run_log(args, yazio)
+            if code == 0:
+                sync_grocy_after_diary_write(yazio, date.today())
+            return code
+        if args.command == "diary":
+            yazio = _yazio_service()
+            code = run_diary(args, yazio, date.today())
+            if code == 0 and args.diary_command == "write":
+                # JSON on stdout must stay parseable: the sync report goes to stderr then.
+                sync_grocy_after_diary_write(yazio, date.today(), sys.stderr if args.json else None)
+            return code
         if args.command == "goals":
             return run_goals(args, _yazio_service())
-        if args.command == "diary":
-            return run_diary(args, _yazio_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "stock":
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "sync":
