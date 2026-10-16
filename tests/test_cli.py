@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -998,15 +998,15 @@ def test_main_grocy_stock_add_prints_the_grams_now_in_stock(monkeypatch, capsys,
 def test_main_grocy_stock_set_prints_the_grams_and_the_entries_recorded(monkeypatch, capsys, tmp_path):
     from tests.test_grocy_stock import meal
 
-    code, client, consumed = run_grocy_stock_cli(
-        monkeypatch, tmp_path, ["grocy", "stock", "set", "7", "319"], [meal("e-1", date.today(), "a1", 9)]
-    )
+    # Yesterday's breakfast was never synced: the count left it out too.
+    entries = [meal("e-0", date.today() - timedelta(days=1), "a1", 9), meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "stock", "set", "7", "319"], entries)
     assert code == 0
     assert client.writes == [("inventory_stock", 7, {"new_amount": 319, "best_before_date": "2999-12-31"})]
-    assert consumed.entry_ids() == {"e-1"}
+    assert consumed.entry_ids() == {"e-0", "e-1"}
     out = capsys.readouterr().out
     assert "Product 7 'Sciroppo Zero' set to 319 g." in out
-    assert f"1 diary entry of {date.today()} recorded as already counted" in out
+    assert f"2 diary entries up to {date.today()} recorded as already counted" in out
 
 
 @pytest.mark.parametrize(

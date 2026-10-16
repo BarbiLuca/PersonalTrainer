@@ -9,10 +9,12 @@ from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.grocy.stock import GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.yazio.models import MealEntry
-from tests.test_grocy_service import MAPPED, pantry
+from tests.test_grocy_service import MAPPED, PEAS, SKYR, SYRUP, pantry
 
 TODAY = date(2026, 10, 15)
 LOOKBACK_DAYS = 7  # the default of GROCY_SYNC_LOOKBACK_DAYS
+WEEK_AGO = date(2026, 10, 8)  # TODAY minus LOOKBACK_DAYS: the first diary day the sync reads
+MAPPED_PEAS = {**MAPPED, 9: {"yazio": "Piselli (Coop)", "yazio_id": "c3", "always_home": "0"}}
 SYRUP_STOCK = [{"product_id": 7, "amount": 328, "best_before_date": "2027-03-01"}]
 
 
@@ -35,6 +37,14 @@ class FakeDiary:
     def meal_entries(self, start, end):
         self.reads.append((start, end))
         return [e for e in self.entries if start <= e.day <= end]
+
+
+class UnboundedDiary(FakeDiary):
+    """A diary that returns every entry whatever the range asked for."""
+
+    def meal_entries(self, start, end):
+        self.reads.append((start, end))
+        return list(self.entries)
 
 
 def stock_service(client, tmp_path: Path, diary=None):
@@ -101,13 +111,14 @@ def test_set_stock_to_zero_grams_empties_the_product(tmp_path):
     assert GrocyService(client).list_products()[1].grams == 0
 
 
-def test_set_stock_marks_only_todays_diary_entries_of_that_product(tmp_path):
-    # Recount at noon after a 9 g breakfast: the evening sync must not take those 9 g off again.
+def test_set_stock_marks_the_diary_entries_of_that_product_in_the_sync_window(tmp_path):
+    # Recount at noon after a 9 g breakfast, no sync since yesterday: the evening sync
+    # must take off neither today's 9 g nor yesterday's.
     diary = FakeDiary(
         [
             meal("e-1", TODAY, "a1", 9),
             meal("e-2", TODAY, "a1", 5, meal_slot="snack"),
-            meal("e-0", date(2026, 10, 14), "a1", 9),  # yesterday: the recount does not cover it
+            meal("e-0", date(2026, 10, 14), "a1", 9),
             meal("e-3", TODAY, "b2", 150),  # another product
             meal("e-4", TODAY, "a1", 1, kind="recipe"),  # recipes are never taken off the stock
             meal("e-5", TODAY, None, 0, kind="quick"),
@@ -117,9 +128,34 @@ def test_set_stock_marks_only_todays_diary_entries_of_that_product(tmp_path):
     service, consumed = stock_service(client, tmp_path, diary)
     change = service.set_stock(7, 300, TODAY, best_before=date(2027, 4, 30))
     assert client.writes == [("inventory_stock", 7, {"new_amount": 300, "best_before_date": "2027-04-30"})]
-    assert diary.reads == [(TODAY, TODAY)]
-    assert consumed.entry_ids() == {"e-1", "e-2"}
-    assert (change.grams, change.marked) == (300, 2)
+    assert diary.reads == [(WEEK_AGO, TODAY)]
+    assert consumed.entry_ids() == {"e-0", "e-1", "e-2"}
+    assert (change.grams, change.marked) == (300, 3)
+
+
+def test_set_stock_leaves_out_the_entries_the_sync_would_leave_out(tmp_path):
+    # Same rule as the sync: no day before the product was created, none before the
+    # window, none after today (a plan written ahead waits for its day).
+    diary = UnboundedDiary(
+        [
+            meal("e-12", date(2026, 10, 12), "a1", 9),  # the syrup was created in Grocy on the 13th
+            meal("e-13", date(2026, 10, 13), "a1", 9),
+            meal("e-16", date(2026, 10, 16), "a1", 9),
+        ]
+    )
+    service, consumed = stock_service(pantry(userfields=MAPPED, stock=SYRUP_STOCK), tmp_path, diary)
+    assert service.set_stock(7, 300, TODAY).marked == 1
+    assert consumed.entry_ids() == {"e-13"}
+
+
+def test_set_stock_leaves_out_the_entries_before_the_sync_window(tmp_path):
+    # Peas created long ago: only the window, not the creation day, limits the entries.
+    old_peas = {**PEAS, "row_created_timestamp": "2026-09-01 08:00:00"}
+    client = pantry(products=(SYRUP, SKYR, old_peas), userfields=MAPPED_PEAS)
+    diary = FakeDiary([meal("e-7", date(2026, 10, 7), "c3", 50), meal("e-8", WEEK_AGO, "c3", 50)])
+    service, consumed = stock_service(client, tmp_path, diary)
+    assert service.set_stock(9, 300, TODAY).marked == 1
+    assert consumed.entry_ids() == {"e-8"}
 
 
 def test_set_stock_to_the_grams_already_there_still_marks_the_entries(tmp_path):
@@ -179,7 +215,6 @@ def test_set_stock_names_the_command_to_rerun_when_the_entries_cannot_be_recorde
     assert GrocyService(client).list_products()[1].grams == 300
 
 
-WEEK_AGO = date(2026, 10, 8)  # TODAY minus LOOKBACK_DAYS: the first diary day the sync reads
 EXAMPLE_STOCK = [{"product_id": 7, "amount": 683, "best_before_date": "2027-03-01"}]
 CONSUME_9 = ("consume_stock", 7, {"amount": 9, "transaction_type": "consume", "spoiled": False})
 
@@ -212,14 +247,6 @@ def test_sync_skips_an_entry_already_recorded(tmp_path):
     consumed.record([ConsumedEntry("e-0", date(2026, 10, 14), 7, 9, datetime(2026, 10, 14, 20, tzinfo=timezone.utc))])
     assert [c.entry_id for c in service.sync(TODAY)] == ["e-1"]
     assert client.writes == [CONSUME_9]
-
-
-class UnboundedDiary(FakeDiary):
-    """A diary that returns every entry whatever the range asked for."""
-
-    def meal_entries(self, start, end):
-        self.reads.append((start, end))
-        return list(self.entries)
 
 
 def test_sync_never_takes_off_an_entry_after_today(tmp_path):
@@ -292,12 +319,27 @@ def test_sync_dry_run_writes_nothing_and_shows_the_same_consumptions(tmp_path):
 def test_sync_after_a_recount_the_same_day_takes_nothing_off_for_that_product(tmp_path):
     # Recount at noon after a 9 g breakfast, then the evening sync.
     diary = FakeDiary([meal("e-1", TODAY, "a1", 9), meal("e-2", TODAY, "c3", 50)])
-    client = pantry(userfields={**MAPPED, 9: {"yazio": "Piselli (Coop)", "yazio_id": "c3", "always_home": "0"}})
+    client = pantry(userfields=MAPPED_PEAS)
     client.stock = [*EXAMPLE_STOCK, {"product_id": 9, "amount": 400, "best_before_date": None}]
     service, _ = stock_service(client, tmp_path, diary)
     service.set_stock(7, 674, TODAY)
     assert [c.product_id for c in service.sync(TODAY)] == [9]
     assert GrocyService(client).list_products()[1].grams == 674
+
+
+def test_sync_after_a_recount_takes_nothing_off_from_the_days_before_it_not_synced_yet(tmp_path):
+    # The example of LB-56: last sync on the 13th left 683 g; no sync on the 14th nor the 15th;
+    # at noon on the 15th Luca counts 665 g (683 - 9 - 9), then the evening sync.
+    diary = FakeDiary(
+        [meal("e-13", date(2026, 10, 13), "a1", 9), meal("e-14", date(2026, 10, 14), "a1", 9), meal("e-15", TODAY, "a1", 9)]
+    )
+    client = pantry(userfields=MAPPED, stock=EXAMPLE_STOCK)
+    service, consumed = stock_service(client, tmp_path, diary)
+    consumed.record([ConsumedEntry("e-13", date(2026, 10, 13), 7, 9, datetime(2026, 10, 13, 20, tzinfo=timezone.utc))])
+    assert service.set_stock(7, 665, TODAY).marked == 2
+    assert service.sync(TODAY) == []
+    assert client.writes == [("inventory_stock", 7, {"new_amount": 665, "best_before_date": "2999-12-31"})]
+    assert GrocyService(client).list_products()[1].grams == 665
 
 
 def test_sync_without_mapped_products_does_not_read_the_diary(tmp_path):
