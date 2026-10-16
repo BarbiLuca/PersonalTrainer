@@ -167,7 +167,7 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
 - Grocy (self-hosted, official REST API): the pantry, one product per food at home with
   its grams in stock and best-before date. Rules in "Pantry"; full syntax in
   `pt grocy <subcommand> --help` and the README (`pt` is short for
-  `.venv/bin/python -m personal_trainer.cli`, here and below).
+  `.venv/bin/python -m personal_trainer.cli` everywhere in this file).
 
   ```
   .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]   # take the diary grams off the stock
