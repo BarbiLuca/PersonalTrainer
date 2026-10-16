@@ -1371,3 +1371,20 @@ def test_main_grocy_import_exits_5_naming_the_recount_when_the_entries_cannot_be
     monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
     assert cli_module.main(["grocy", "import", "--location", "Dispensa"]) == 5
     assert "pt grocy stock set 10 683" in capsys.readouterr().err
+
+
+def test_main_grocy_import_exits_5_when_grocy_consumed_cannot_be_read(monkeypatch, capsys, tmp_path):
+    import sqlite3
+
+    import personal_trainer.cli as cli_module
+
+    class UnreadableImporter:
+        def import_pantry(self, entries, location, today, dry_run=False):
+            raise sqlite3.DatabaseError("file is not a database")
+
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(GROCY_IMPORT_PANTRY, encoding="utf-8")
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: UnreadableImporter())
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    assert cli_module.main(["grocy", "import", "--dry-run", "--location", "Dispensa"]) == 5
+    assert "Nothing imported, grocy_consumed could not be read: file is not a database" in capsys.readouterr().err

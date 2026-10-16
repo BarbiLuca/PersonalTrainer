@@ -155,7 +155,9 @@ def _day(label: str, field: str, value: Any, problems: list[str]) -> date | None
 
 def _text(value: Any) -> str | None:
     """Text stripped of surrounding spaces; blank or missing counts as not given."""
-    return str(value).strip() or None if value is not None else None
+    if value is None:
+        return None
+    return str(value).strip() or None
 
 
 def _label(number: int, name: str) -> str:

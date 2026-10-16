@@ -947,7 +947,7 @@ def run_grocy_import(args: argparse.Namespace, importer: PantryImporter, today: 
     @param today: Last diary day taken off the counted grams.
     @return: Process exit code: 0 on success, 2 on an invalid file or a missing location or
         gram unit (nothing written), 5 if a product got its grams but its diary entries could
-        not be recorded (the recount to run is printed).
+        not be recorded (the recount to run is printed) or ``grocy_consumed`` could not be read.
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
     """
@@ -958,6 +958,11 @@ def run_grocy_import(args: argparse.Namespace, importer: PantryImporter, today: 
         return 2
     except ImportRecordError as exc:
         print(f"Import stopped: {exc}", file=sys.stderr)
+        return 5
+    except sqlite3.Error as exc:
+        # Only the read of grocy_consumed can raise it here, before any write: a failed
+        # record comes as ImportRecordError.
+        print(f"Nothing imported, grocy_consumed could not be read: {exc}", file=sys.stderr)
         return 5
     print(render_import(imported, args.location, args.dry_run))
     return 0

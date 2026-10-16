@@ -203,11 +203,10 @@ class GrocyStockService:
         start = today - timedelta(days=self._sync_lookback_days)
         matched: list[tuple[MealEntry, PantryProduct]] = []
         for entry in self._diary().meal_entries(start, today):
-            # Recipes are never taken off the stock: their ingredients are not counted.
-            product = products.get(entry.food_id) if entry.kind == "product" and entry.food_id else None
+            product = products.get(entry.food_id or "")
             # Entries of days before the product reached Grocy came out of grams its first
             # count already left out; a plan written ahead for a later day waits for its day.
-            if product is not None and product.created_on <= entry.day <= today:
+            if product is not None and is_entry_of(entry, product.yazio_id) and product.created_on <= entry.day <= today:
                 matched.append((entry, product))
         return matched
 
@@ -221,6 +220,17 @@ class GrocyStockService:
         if problems or product is None:
             raise InvalidProductError(problems)
         return product
+
+
+def is_entry_of(entry: MealEntry, yazio_id: str | None) -> bool:
+    """Whether a diary entry is of the YAZIO product with this id, as the stock counts it.
+
+    @param entry: The diary entry.
+    @param yazio_id: YAZIO product id of a pantry product; ``None`` matches nothing.
+    @return: True for a product entry (not a recipe nor a quick entry) of that id.
+    """
+    # Recipes are never taken off the stock: their ingredients are not counted.
+    return yazio_id is not None and entry.kind == "product" and entry.food_id == yazio_id
 
 
 def consumed_entry(entry: MealEntry, product_id: int) -> ConsumedEntry:

@@ -10,7 +10,7 @@ from personal_trainer.grocy.client import GrocyClient
 from personal_trainer.grocy.models import ImportedEntry, ImportOutcome, NewProduct, PantryProduct
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
-from personal_trainer.grocy.stock import PURCHASE, DiaryReader, best_before_text, consumed_entry
+from personal_trainer.grocy.stock import PURCHASE, DiaryReader, best_before_text, consumed_entry, is_entry_of
 from personal_trainer.plan_inputs import PantryEntry, PantryStock
 from personal_trainer.yazio.models import MealEntry
 
@@ -76,10 +76,10 @@ class PantryImporter:
             if entry.stock is not None and gets_grams(entry):
                 results.append(self._import_stock(entry, entry.stock, product, diary, location, today, dry_run))
             elif product is not None:
-                results.append(ImportedEntry(entry.name, ImportOutcome.EXISTING, product.id, entry.stock is None, None, None, 0))
+                results.append(_imported(entry, ImportOutcome.EXISTING, product.id))
             else:
                 product_id = None if dry_run else self._create(entry, location)
-                results.append(ImportedEntry(entry.name, ImportOutcome.CREATED, product_id, True, None, None, 0))
+                results.append(_imported(entry, ImportOutcome.CREATED, product_id))
         return results
 
     def _unloaded_products(
@@ -119,23 +119,19 @@ class PantryImporter:
         # after eating has `counted` tomorrow: today's entries are not taken off, but they
         # are recorded all the same, or the first sync would take them off the count.
         first_day = min(stock.counted, today)
-        matched = [
-            meal for meal in diary
-            if entry.yazio_id and meal.kind == "product" and meal.food_id == entry.yazio_id
-            and first_day <= meal.day <= today
-        ]
+        matched = [meal for meal in diary if is_entry_of(meal, entry.yazio_id) and first_day <= meal.day <= today]
         eaten = sum(meal.amount or 0 for meal in matched if meal.day >= stock.counted)
         # Round off the float noise of a fractional count: 1.1 x 400 is 440.00000000000006.
         grams = round(stock.counted_grams - eaten, 2)
         if grams <= 0:
-            return ImportedEntry(entry.name, ImportOutcome.EMPTY, product.id if product else None, False, grams, stock.use_by, 0)
+            return _imported(entry, ImportOutcome.EMPTY, product.id if product else None, grams)
         outcome = ImportOutcome.CREATED if product is None else ImportOutcome.STOCKED
         product_id = product.id if product is not None else None
         if not dry_run:
             if product_id is None:
                 product_id = self._create(entry, location)
             self._load(product_id, grams, stock.use_by, matched)
-        return ImportedEntry(entry.name, outcome, product_id, False, grams, stock.use_by, len(matched))
+        return _imported(entry, outcome, product_id, grams, recorded=len(matched))
 
     def _load(self, product_id: int, grams: float, use_by: date | None, matched: list[MealEntry]) -> None:
         """Add the grams to the product, then record the diary entries the count already left out."""
@@ -166,3 +162,12 @@ class PantryImporter:
                 always_home=entry.stock is None, note=entry.note,
             )
         )
+
+
+def _imported(
+    entry: PantryEntry, outcome: ImportOutcome, product_id: int | None, grams: float | None = None, recorded: int = 0
+) -> ImportedEntry:
+    return ImportedEntry(
+        name=entry.name, outcome=outcome, product_id=product_id, always_home=entry.stock is None, grams=grams,
+        best_before=entry.stock.use_by if entry.stock else None, recorded=recorded,
+    )

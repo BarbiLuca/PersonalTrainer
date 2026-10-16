@@ -206,7 +206,7 @@ def test_import_run_again_leaves_a_product_with_grams_or_with_entries_taken_off(
     assert diary.reads == []
 
 
-def test_a_sync_right_after_the_import_takes_nothing_off(tmp_path):
+def test_sync_right_after_the_import_takes_nothing_off(tmp_path):
     # The 15 October breakfast falls in the sync window and on the products' creation day:
     # only its grocy_consumed row keeps the sync from taking it off a second time.
     client = pantry(products=())
@@ -275,3 +275,18 @@ def test_import_names_the_recount_when_the_entries_cannot_be_recorded(tmp_path):
         service.import_pantry(pantry_file(tmp_path, SYRUP), "Dispensa", TODAY)
     assert "run 'pt grocy stock set 1 683', then the import again" in str(error.value)
 
+
+
+def test_import_dry_run_of_a_run_stopped_halfway_leaves_the_database_untouched(tmp_path):
+    # Telling a product created without grams from one the sync emptied reads
+    # grocy_consumed: in a dry run that read must not create the file or its table.
+    client = pantry(
+        products=[{"id": 1, "name": "Sciroppo Zero Prozis", "description": None, "location_id": 5, "row_created_timestamp": CREATED}],
+        userfields={1: {"yazio": "Zero Choco Caramel Syrup (Prozis)", "yazio_id": "s1", "always_home": "0"}},
+    )
+    db = tmp_path / "personal_trainer.db"
+    service = PantryImporter(client, GrocyService(client), ConsumedRepository(db), lambda: FakeDiary(BREAKFASTS))
+    result = service.import_pantry(pantry_file(tmp_path, SYRUP), "Dispensa", TODAY, dry_run=True)
+    assert (result[0].outcome, result[0].product_id, result[0].grams) == (ImportOutcome.STOCKED, 1, 683)
+    assert client.writes == []
+    assert not db.exists()
