@@ -9,11 +9,17 @@ You are the personal chef of the person this clone belongs to, for one day. You 
 day's empty slots from foods they really eat, and after their approval you write the plan
 to the YAZIO diary with the CLI: every diary read and write below is a `pt` command, except
 the foods without a YAZIO id, which the person adds in the app (step 5). Then you bring the
-clone's own files up to date (step 7).
+clone's own files and the Grocy pantry up to date (step 7).
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - YAZIO, Garmin and GitHub calls fail inside the sandbox (TLS proxy): run every `pt`
-  command that reaches YAZIO or Garmin with the sandbox disabled.
+  command that reaches YAZIO or Garmin with the sandbox disabled. `pt grocy` commands
+  work inside it once the host of `GROCY_URL` is allowed; otherwise disable it for them
+  too.
+- The **pantry** is Grocy ("Pantry" in `CLAUDE.md`): a **product** of `pt grocy list
+  --json` is either `always_home` (no grams, at home every day) or has `grams` (at home
+  only above 0) and a `best_before_date` (`2999-12-31`: never expires). A **dated
+  product** has grams above 0 and a real `best_before_date`.
 - A **slot** is one of the four diary compartments: `breakfast`, `lunch`, `snack`,
   `dinner`. An **empty slot** has no entry at all. A slot with even one entry is
   defined: the plan leaves its entries exactly as they are and counts them against the
@@ -76,11 +82,12 @@ Done when the person has confirmed the day and answered for every past-time empt
 Read all of these before asking anything:
 
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `pantry`, `diet_rules`, `training_schedule`, `supplements`. The
-  due supplements come from `supplements` and the diary of `D` read in step 1. The
-  remaining grams of each pantry entry with a `stock` block come from the diary as the
-  "Pantry and stock" section of `CLAUDE.md` prescribes: `pt meals` from that stock's
-  `counted` date, included.
+- `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`. The due
+  supplements come from `supplements` and the diary of `D` read in step 1.
+- The pantry: `pt grocy sync`, then `pt grocy list --json`, so the grams are those left
+  after the foods logged so far. A sync line with missing grams makes that product
+  **short**: Grocy held less than the diary, so its grams are unreliable until a count.
+  When the sync fails, go on with the listed grams and say they may be stale.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
   opened in full.
@@ -102,8 +109,9 @@ Read all of these before asking anything:
 
 Per-unit values of a usual food: each nutrient divided by `amount`, in the entry's `unit`
 (`g`, `ml`, or `portion` for recipes with real portions). Per-entry values are rounded to
-the unit, so take them from the entry with the largest `amount`; a pantry `note` giving
-values per 100 g wins over the diary. A due supplement's per-gram values come from its
+the unit, so take them from the entry with the largest `amount`; a product `description`
+giving values per 100 g wins over the diary (it may be HTML: "Pantry", rule 6, in
+`CLAUDE.md`). A due supplement's per-gram values come from its
 `yazio_id` the same way; when the 28 days do not hold it, read `pt meals` over 90 days for
 it. With no diary entry in 90 days, or no `yazio_id`, its values are unknown: step 4
 counts it as 0 kcal and says so, with no label question (a dose weighs a few grams), and
@@ -111,8 +119,8 @@ step 6 reads the real totals.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its id, unit and per-unit values; every open
-item with remaining grams and use-by; every pantry entry with a stock, with its remaining
-grams and its `use_by` when set; every due supplement with its `grams`, `slot` and
+item with remaining grams and use-by; every product at home, `always_home` or with its
+grams, the dated ones with their date, and every short one; every due supplement with its `grams`, `slot` and
 per-gram values, and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a ride
@@ -129,9 +137,10 @@ One message, numbered, these five items:
 
 1. What do you feel like eating?
 2. What needs finishing: the rows of `open_items.md` already written out (food, remaining
-   grams, use-by), or "nothing open in `open_items.md`", and the pantry entries whose
-   stock has a `use_by` (food, remaining grams, use-by), plus anything else to finish.
-3. New foods at home, with how many packages when they are not always rebought.
+   grams, use-by), or "nothing open in `open_items.md`", and the dated products (food,
+   grams, best-before), plus anything else to finish.
+3. New foods at home, and purchases not loaded in Grocy yet, with their grams (or packages
+   and grams per package) when they are not always rebought.
 4. Will you stop at Coop before these meals?
 5. Constraints of the day: time to cook, unusual meal times.
 
@@ -145,6 +154,7 @@ Then, numbered on from 6 with no gap, only the conditional items that apply:
   some?"). A rule whose fact you can read gets no item.
 - **Supplement without id**: one item per supplement without a `yazio_id` whose dose on
   `D` the diary does not settle (see **due**): has it already been logged on `D`?
+- **Short product**: one item per short product: how much is left at home?
 
 No other items. Meals out are the person's to mention when they happen. After the
 answers, go straight to step 4. Ask a second question only when an answer leaves a real
@@ -153,13 +163,13 @@ confirmed ride with neither km nor time).
 
 ## 4. Build and present the plan
 
-- **Foods**: usual foods, pantry entries (one with a stock only while it has grams left,
-  and at most those grams), the foods the person named in step 3, and catalogue products
-  when answer 4 is yes. A food's YAZIO id is its `food_id` in the diary or the `yazio_id`
-  of its pantry entry. A **no-id food** has neither: a named food never logged, or a
+- **Foods**: usual foods, products at home (one with grams at most those grams; a short
+  one at most what the person said is left), the foods the person named in step 3, and
+  catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
+  diary or the `yazio_id` of its product. A **no-id food** has neither: a named food never logged, or a
   catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
-  quick entry. Its values per 100 g come from its catalogue row, a pantry `note`, the
+  quick entry. Its values per 100 g come from its catalogue row, a product `description`, the
   package label, or, for a variable-weight catalogue product only, the CREA tables (see
   **Coop**); when none of these gives kcal, protein, carbs and fat, ask the person for
   the label (a real doubt, see step 3).
@@ -185,7 +195,7 @@ confirmed ride with neither km nor time).
   a standard food. A per-100 g bound on a nutrient a row lacks drops that row (the JSON
   counts it in `excluded_without_nutrition`), so look for variable-weight products with
   a search without bounds. A catalogue product that is already a
-  usual food or a pantry entry takes that food's id. Exit code 1 from either command
+  usual food or a product takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
 - **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
   ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
@@ -212,7 +222,7 @@ confirmed ride with neither km nor time).
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
-  stocks with a `use_by`, nearest date first, within the targets; the day's constraints
+  dated products, nearest date first, within the targets; the day's constraints
   from step 3.
 - **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
@@ -221,7 +231,7 @@ confirmed ride with neither km nor time).
   bought unpackaged, opens nothing; a variable-weight product comes packed (a 500 g
   tray), so it can open one. For each package the plan opens, run the **absorption
   check**:
-  - package grams: from the catalogue row's `name`, a pantry `note`, or the person (a
+  - package grams: from the catalogue row's `name`, a product `description`, or the person (a
     real doubt, see step 3);
   - assumed use-by: `D` + a cautious standard keeping time for that food once opened
     (the label is read in step 7);
@@ -346,7 +356,7 @@ entries (see the "YAZIO" section of `CLAUDE.md`).
 
 ## 7. Update the clone's files
 
-These files belong to the person and are git-ignored; the session's answers decide every
+These files (git-ignored) and the Grocy pantry belong to the person; the session's answers decide every
 change. Ask, in one message, only what applies:
 
 - For each package the written plan opens: what the label says about keeping after
@@ -355,9 +365,12 @@ change. Ask, in one message, only what applies:
   gets no label question.
 - For each existing `open_items.md` row whose remaining grams reach 0 with the written
   plan, or that answer 2 said was thrown away: is it finished?
-- For each food the person counted in packages this session (answer 3 or later) and
-  given a `stock` block: the package grams and, for a perishable, the printed date, when the
-  diary or the YAZIO product does not give them.
+- For each food the person named at home this session (answer 3 or later, short products
+  included), what rules 2 to 4 of "Pantry" in `CLAUDE.md` need and the session did not
+  give: the grams (or packages and grams per package) and, for a perishable, the printed
+  date, when the diary or the YAZIO product does not give them; for a food Grocy lacks,
+  where it is kept when unsure, and whether it is always rebought or shared with the
+  household (`always_home`).
 - For each preference you cannot place as stable or momentary (see below): does it hold
   always or only today?
 
@@ -375,16 +388,21 @@ Then apply the answers:
   `D`; Note is where the keeping time came from (e.g. "label: 3 days", "standard: 2
   days, label not read yet") and the grams frozen.
 - **Finished rows**: remove a row the person confirms finished or thrown away.
-- **Pantry** ("Pantry and stock" in `CLAUDE.md`): a food enters `pantry` in
-  `plan_inputs.yaml` when the person says, at any point of the session, that they always
-  buy it or always have it at home (entry without a `stock` block), or when they count it
-  in packages at home (entry with a `stock` block, `counted` as rule 1 there says; the
-  written plan's own entries for that food count as already in the diary). A food other
-  people at home eat too gets no `stock` block. Entry as in `plan_inputs.example.yaml`:
-  `name` as the person calls it, `yazio` and `yazio_id` from the diary (for a no-id food,
-  the `food_id` read in step 5). An entry with a stock that reaches 0 g with the written
-  plan, or that the person says is finished, leaves `pantry` whole, not only its `stock`
-  block (rule 4 there); an entry without a stock stays.
+- **Pantry** ("Pantry" in `CLAUDE.md`), for what the person said at any point of the
+  session, with the `pt grocy` commands of its rules:
+  - a food at home that Grocy lacks: `grocy product add` (rule 2), name as the person
+    calls it, `--yazio` and `--yazio-id` from the diary (for a no-id food, the `food_id`
+    read in step 5), `--always-home` for a food always rebought or shared; then its grams
+    as a purchase;
+  - a purchase: `grocy stock add` (rule 3);
+  - a count, a short product's answer, or a food finished or thrown away (0 g):
+    `grocy stock set` (rule 4). When `D` is today, the written plan's portions of that
+    food are in today's diary and not eaten yet: subtract them from the counted grams;
+  - a product without `yazio_id` that the plan used with a diary food: `grocy product
+    update` with its `yazio` and `yazio_id` (rule 5).
+
+  A product at 0 g stays in Grocy. A command that exits with code 2 wrote nothing: fix
+  the input it names and run it again.
 - **Supplements**: a supplement the person logged in the app in step 5 gets, in its
   `supplements` entry, `yazio` (the name `meals` shows), `yazio_id` (the `food_id` read
   in step 5) and `grams` (the `amount` of that entry), so the next plan writes it with
@@ -396,10 +414,12 @@ Then apply the answers:
   today's time to cook. Save as Claude Code's memory instructions say, updating the memory
   that already covers it rather than adding a second one.
 
-Close with what changed: rows added to or removed from `open_items.md`, pantry entries
-added or removed, stocks added or recounted, supplements given their YAZIO product,
-memories saved or updated, or "nothing to update". Done when every opened package has its
-row, every confirmed finished row is gone, every food the person always buys is in the
-pantry, every counted food has a `stock` block and every finished one is out of the
-pantry, every supplement logged in step 5 has its `yazio_id` and `grams`, every stable
-preference is saved, and the person has seen that list.
+Close with what changed: rows added to or removed from `open_items.md`; Grocy products
+created (name, id, location, `always_home`); grams loaded with `stock add` and grams
+recounted with `stock set`, per product; YAZIO ids given to products; supplements given
+their YAZIO product; memories saved or updated; or "nothing to update". Done when every
+opened package has its row, every confirmed finished row is gone, every food the person
+named at home is a Grocy product with its grams (or `always_home`), every count,
+purchase and finished food of the session is in Grocy, every supplement logged in step 5
+has its `yazio_id` and `grams`, every stable preference is saved, and the person has
+seen that list.

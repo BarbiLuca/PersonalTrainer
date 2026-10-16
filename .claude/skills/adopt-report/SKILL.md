@@ -1,6 +1,6 @@
 ---
 name: adopt-report
-description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml, settling conflicts with the rules already there, with Google Calendar reminders for the blood tests they need; then the report's fact corrections."
+description: "Go through the proposals of the last Nutritionist report one by one with the person, and turn the adopted ones into rules in plan_inputs.yaml and notes on Grocy pantry products, settling conflicts with the rules already there, with Google Calendar reminders for the blood tests they need; then the report's fact corrections."
 disable-model-invocation: true
 argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed row (empty: every open proposal, then the fact corrections)"
 ---
@@ -8,19 +8,21 @@ argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed ro
 You are the **advisor** of the person this clone belongs to, running the **adoption** of
 the last Nutritionist report (both terms in `CONTEXT.md`, "Nutrition review"). The person
 decides proposal by proposal; you turn each adopted proposal into rules in
-`plan_inputs.yaml` that every later session follows, keep the rules already there
-consistent with it, put the blood tests it needs in Google Calendar, and record each
+`plan_inputs.yaml` (and notes on Grocy pantry products) that every later session
+follows, keep the rules already there consistent with it, put the blood tests it needs in Google Calendar, and record each
 decision in the report. Then the person accepts or declines, one by one, the fact
 corrections the report raises.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root, with the
   sandbox disabled (TLS proxy).
-- **Write scope.** Two files and one calendar. The calendar is the person's primary
-  Google Calendar: blood-test events only, created, updated or deleted after the person's
-  yes (calendar gate, step 3). Blood tests live there alone: `plan_inputs.yaml` holds no
-  list of them. The two files, both with the Edit tool: `plan_inputs.yaml` (sections
-  `diet_rules`, `supplements`, `pantry`, `training_rules`) and the last report (its
-  Adoption and correction lines). In a git worktree both live in the main clone, outside
+- **Write scope.** Two files, the Grocy pantry and one calendar. The calendar is the
+  person's primary Google Calendar: blood-test events only, created, updated or deleted
+  after the person's yes (calendar gate, step 3). Blood tests live there alone:
+  `plan_inputs.yaml` holds no list of them. The pantry: product notes and new products
+  only, with `pt grocy product update --note` and `pt grocy product add` (step 4). The
+  two files, both with the Edit tool: `plan_inputs.yaml` (sections `diet_rules`,
+  `supplements`, `training_rules`) and the last report (its Adoption and correction
+  lines). In a git worktree both live in the main clone, outside
   the sandbox's writable paths, so shell redirects there fail with "Operation not
   permitted". There `plan_inputs.yaml` is itself a symlink, which Edit refuses: read and
   edit the path `realpath plan_inputs.yaml` prints. The report sits under the symlinked
@@ -52,7 +54,8 @@ Terms used below:
   ```
 
   The date is the day of the decision. Several destinations join with ` + `
-  (`→ diet_rules + pantry`). A proposal is **open** with no Adoption line or with one
+  (`→ diet_rules + grocy`; `pantry` in Adoption lines written before 2026-10-16). A
+  proposal is **open** with no Adoption line or with one
   that starts `open`; **adopted** and **declined** are final. `open, no blood-test date
   yet` is a blood-test proposal adopted without a test date: its rules are already in
   `plan_inputs.yaml`, and only the date is missing (calendar gate, step 3).
@@ -64,15 +67,19 @@ Terms used below:
 - **Rule line**: one item of `diet_rules` or `supplements`. A `supplements` item is an
   entry with fields (described in `plan_inputs.example.yaml`): everywhere in this skill
   the whole entry counts as one line, and it holds a reference at the end of its `note`.
-  Pantry entries are foods at home, not rules: a rule sitting in a pantry `note` is
+  Grocy products are foods at home, not rules: a rule sitting in a product note is
   context for the presentation, and the rule itself goes to `diet_rules`.
-  `training_rules` lines and pantry notes change only as a replaced line or through the
+  `training_rules` lines and product notes change only as a replaced line or through the
   conflict gate of step 3.
+- **Product note**: the `description` of a Grocy product, as `pt grocy list --json`
+  shows it. It is plain text, or HTML when the person edited it in the Grocy UI
+  (`CLAUDE.md`, "Pantry", rule 6): match a reference through the tags. A product note
+  counts as a line wherever this skill reads lines.
 - **Replaced line**: for a proposal with the field `Replaces: P<n> of <date>`, the line of
-  `plan_inputs.yaml` holding the reference `(P<n>, report <date>)`: the rule an earlier
+  `plan_inputs.yaml`, or the product note, holding the reference `(P<n>, report <date>)`: the rule an earlier
   adoption wrote, which this proposal changes. When it is adopted, the replaced line is
   rewritten into the new rule or removed; it never stays next to it.
-- **Conflict**: a line of `diet_rules`, `supplements`, `training_rules` or a pantry `note`
+- **Conflict**: a line of `diet_rules`, `supplements`, `training_rules` or a product note
   that cannot be followed together with the proposal, or that makes it pointless. P2 of
   2026-10-12 (carbohydrate on rides of 90 minutes or more) against the `training_rules`
   line "Le sessioni di bici non dovrebbero durare più di 90 minuti": with that cap kept,
@@ -127,7 +134,8 @@ Done when you have today, the last report's path and date, and the queue.
   `### P<n>.` section of its origin report (`docs/nutrition/reports/<date>.md`): the row
   only carries a title and its `Now:` value.
 - `PROFILE.md`, and the goals document it points to.
-- `plan_inputs.yaml`: `diet_rules`, `supplements`, `pantry`, `training_rules`.
+- `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_rules`.
+- The pantry: `pt grocy list --json`, every product with its note.
 - The clone's memories (Claude Code's auto-memory for this repo; its `MEMORY.md` index is
   in your context): every memory about food, portions, meals or supplements, opened in
   full.
@@ -136,15 +144,16 @@ Done when you have today, the last report's path and date, and the queue.
 
 For every proposal in the queue, find its **existing rules**:
 
-- **referenced**: a line of `plan_inputs.yaml` holding its exact reference;
+- **referenced**: a line of `plan_inputs.yaml` or a product note holding its exact
+  reference;
 - **replaced**: with a `Replaces` field, the replaced line. When no line holds that
   reference (the person removed it by hand), note it: there is nothing to remove;
 - **overlapping**: a rule line without a reference that states the same food, supplement
   or dose as the proposal, e.g. a `supplements` entry on vitamin D3 at another dose
-  for a proposal on vitamin D3. Also note pantry `note`s and memories on the same food:
+  for a proposal on vitamin D3. Also note product notes and memories on the same food:
   they are shown;
 - **conflicting**: every conflict, each marked declared or not declared. Read every line
-  of `diet_rules`, `supplements` and `training_rules` and every pantry `note` against
+  of `diet_rules`, `supplements` and `training_rules` and every product note against
   the proposal and ask of each whether it is a conflict. A rule of a size, a time, a
   slot or a duration the proposal relies on (a cap on ride length for a proposal on long
   rides, "colazione sempre dolce" for a savoury breakfast) is the usual case. Also note
@@ -184,7 +193,7 @@ For each proposal of the queue, in order:
 **Referenced line found.** A previous run stopped between the rule and the Adoption line
 (step 4), or adopted a blood-test proposal without a test date (`open, no blood-test date
 yet`). Leave every referenced line as it is. When the proposal needs a line in
-another section that holds no reference yet (a pantry entry next to a `diet_rules` line,
+another place that holds no reference yet (a product note next to a `diet_rules` line,
 say), ask the person about that line alone, and write it on a yes. A replaced line still
 in the file is removed now: the new rule already stands in its place. Conflicts still
 found go through the conflict gate below, then the calendar gate below runs. Then write
@@ -208,7 +217,7 @@ read the report:
 5. the habit it changes or depends on, from Habits, and a blood test it needs, with its
    own events (title and date) or "nessun promemoria in calendario";
 6. the existing rules: each overlapping line quoted, with how it differs from the
-   proposal ("oggi in `supplements` c'è D3 2000 UI, la proposta dice 1000 UI"); the pantry
+   proposal ("oggi in `supplements` c'è D3 2000 UI, la proposta dice 1000 UI"); the product
    notes and memories on the same food;
 7. with `Replaces`: the replaced line quoted, then the line that takes its place (or
    "tolta", when the new rule goes elsewhere), or that no line holds the reference any
@@ -233,8 +242,8 @@ still clashes with the rule as adopted (a change the person asked for may settle
 declared or not, before writing anything: the line **resta così**
 (and say what that means for the new rule, e.g. "il carboidrato vale solo nelle uscite
 che sforano i 90 minuti"), **riscritta** (the person says how), or **tolta**. For a
-pantry note, "tolta" takes the rule out of the note; the entry itself stays, since it
-says a food is at home. Nothing is written until every conflicting line has its answer.
+product note, "tolta" takes the rule out of the note; the product itself stays, since it
+is a food at home. Nothing is written until every conflicting line has its answer.
 
 **Calendar gate.** When the answer is an adoption, after the conflict gate and before
 writing anything, settle the calendar part of the Adoption line, `calendar:`:
@@ -289,11 +298,12 @@ Where an adopted proposal goes:
   they stay empty and `/plan-menu` fills them in once the person logs a dose in the app.
   A dose that needs another product (a 1000 IU product instead of 2000 IU tablets)
   empties them;
-- a food the proposal adds that has no pantry entry → also a `pantry` entry, after asking
-  the person whether it is at home or always bought; its `note` ends with the reference.
-  Stock follows "Pantry and stock" in `CLAUDE.md`;
+- a food the proposal adds that is not a Grocy product → also a product, after asking
+  the person whether it is at home or always bought, and where it is kept; its note ends
+  with the reference. Its grams and `always_home` follow "Pantry" in `CLAUDE.md`, rules
+  2 and 3;
 - a replaced line → rewritten in place into the new rule when the new rule belongs to
-  the same section; removed when it goes to another section (in a pantry note, the
+  the same section; removed when it goes to another section (in a product note, the
   note's rule and reference);
 - a conflicting line, after "riscritta" at the conflict gate → that line rewritten with
   the change, keeping the reference it had (none for a hand-written line): the proposal's
@@ -322,7 +332,13 @@ For the proposal just decided:
    rewritten in place counts as the new rule), then the replaced line removed when the
    rule went elsewhere, then the conflict gate's rewrites and removals. Then check that
    the file still parses: `ruby -ryaml -e 'YAML.load_file("plan_inputs.yaml")'` (no
-   output = valid). On an error, fix the edit before going on.
+   output = valid). On an error, fix the edit before going on. A product note in the
+   same order: a new product with `pt grocy product add NAME --location LOC [--yazio
+   TEXT --yazio-id ID] [--always-home] --note TEXT`, then its grams with `pt grocy stock
+   add`; an existing one with `pt grocy product update ID --note TEXT`. `--note`
+   replaces the whole note, so TEXT is the current note with the change, as plain text
+   (an HTML note is passed as its text without tags). Read it back with `pt grocy list
+   --json`. Exit code 2 wrote nothing: fix the input it names and run it again.
 2. **Calendar**, as the calendar gate settled it: the blood-test event created or updated
    (see "Blood-test event" below), a found event's description corrected
    (`update_event` with `description` only), then each replaced event deleted with
@@ -376,8 +392,8 @@ line written first would end the proposal with no event.
   all).
 
 Done when the proposal's Adoption line is in the report and, if adopted, its lines are in
-`plan_inputs.yaml`, the replaced line is gone or rewritten, every conflict gate answer is
-in the file, the file parses, and every event the calendar gate settled is created,
+`plan_inputs.yaml` or Grocy, the replaced line is gone or rewritten, every conflict gate
+answer is written, the file parses, and every event the calendar gate settled is created,
 updated or deleted.
 
 ## 5. Fact corrections

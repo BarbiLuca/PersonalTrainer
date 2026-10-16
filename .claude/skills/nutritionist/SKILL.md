@@ -15,11 +15,13 @@ the `nutrition-researcher` subagent and reused by later runs until its `review_b
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root. Run every
   `pt` command that reaches YAZIO, Garmin or Hevy with the sandbox disabled (TLS proxy).
   `pt research new` reaches PubMed: run it with `eutils.ncbi.nlm.nih.gov` as an allowed
-  host, or with the sandbox disabled.
+  host, or with the sandbox disabled; `pt grocy list` reaches Grocy, the same way with
+  the host of `GROCY_URL`.
 - **Write scope.** You write three things only: `docs/nutrition/reports/<today>.md`,
   `docs/nutrition/sources.md`, and the research notes (through the researchers). Every
-  other file and service is read-only for this skill: `plan_inputs.yaml`, the YAZIO
-  diary and goals, the memories, `docs/goals/`. Taking proposals on board (adoption) is
+  other file and service is read-only for this skill: `plan_inputs.yaml`, the Grocy
+  pantry (`grocy sync` included: it writes), the YAZIO diary and goals, the memories,
+  `docs/goals/`. Taking proposals on board (adoption) is
   a separate step, `/adopt-report`, that the person runs later.
 - Write under `docs/` with the Write and Edit tools, which create missing folders. In a
   git worktree `docs` is a symlink to the main clone, outside the sandbox's writable
@@ -79,9 +81,10 @@ Terms used below:
   name of its origin, `P<n> of <report date>`: a proposal P3 of the last report is "P3
   of <last report's date>", an Already proposed row keeps the name it already has.
 - **Rule reference**: `(P<n>, report <date>)` at the end of a rule in `plan_inputs.yaml`
-  (`diet_rules`, `supplements`, `pantry`, `training_rules`), written by `/adopt-report`
-  when it turns an adopted proposal into that rule; `(P3, report 2026-10-12)` names the
-  proposal "P3 of 2026-10-12". A rule without one was written by hand by the person, or
+  (`diet_rules`, `supplements`, `training_rules`) or in the `description` of a Grocy
+  product (HTML once edited in the Grocy UI: match it through the tags), written by
+  `/adopt-report` when it turns an adopted proposal into that rule;
+  `(P3, report 2026-10-12)` names the proposal "P3 of 2026-10-12". A rule without one was written by hand by the person, or
   by `/adopt-report` as a fact correction or a rewrite of a conflicting rule.
   The Adoption line, not the rule reference, says whether a proposal of the last report
   is open: a rule reference to an open proposal means its adoption was left half done.
@@ -115,8 +118,11 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
 ## 2. Read
 
 - `PROFILE.md` and the documents it says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `supplements`, `diet_rules`, `training_rules`, `pantry`, and in
-  them every rule reference.
+- `plan_inputs.yaml`: `supplements`, `diet_rules`, `training_rules`, and in them every
+  rule reference.
+- The pantry: `pt grocy list --json`, the foods at home and every rule reference in a
+  product `description`. Without a sync (read-only), so the grams may lag behind foods
+  logged in the app since the last one.
 - The clone's memories (Claude Code's auto-memory for this repo; its `MEMORY.md` index
   is in your context): every memory about food, portions, meals or supplements, opened in
   full. `feedback-supplement-proposals` is always one of them when it exists.
@@ -367,7 +373,8 @@ Draft the proposals from the step 3 numbers and the notes, following these rules
   dose, another food) is a new proposal, and the open proposal's row says "no longer
   applies: replaced by P<n>".
 - **Adopted and declined proposals are not presented again.** Hold each draft against
-  the text of the rule with a rule reference as it stands in `plan_inputs.yaml`, never
+  the text of the rule with a rule reference as it stands in `plan_inputs.yaml` or a
+  Grocy product `description`, never
   against the proposal's own text: D3 adopted at 1000 IU and since moved to 2000 IU by
   hand is a 2000 IU rule.
   A draft that proposes the same change as such a rule (already adopted) or as a
@@ -401,7 +408,7 @@ Draft the proposals from the step 3 numbers and the notes, following these rules
 - Supplements: propose any non-prescription supplement the notes support, with dose,
   evidence level and cost. When the need depends on a blood test (vitamin D, iron,
   B12...), propose it and name the test; the person decides.
-- Food alternatives come from `pantry` or the EasyCoop catalogue (`pt catalog search`)
+- Food alternatives come from the Grocy pantry or the EasyCoop catalogue (`pt catalog search`)
   and respect the memories (e.g. whole items only, portions they found too small). A
   catalogue product carries the warning of `CLAUDE.md`: the catalogue mirrors the
   EasyCoop warehouse, not the store where the person shops. A food the memories call
