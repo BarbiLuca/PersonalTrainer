@@ -313,6 +313,7 @@ class GrocyService:
             # Grocy requires a location, but a null one must not break every pantry read.
             location=locations.get(int(row["location_id"])) if row.get("location_id") is not None else None,
             created_on=created_on,
+            description=row.get("description") or None,
         )
 
 

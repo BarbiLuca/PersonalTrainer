@@ -195,11 +195,23 @@ def test_list_products_reads_userfields_grams_nearest_date_and_location():
     )
     assert GrocyService(client).list_products() == [
         # Out of stock: listed with 0 g and no date.
-        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa", CREATED_ON),
-        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON),
+        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa", CREATED_ON, None),
+        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, None),
         # Always at home: no grams and no date, whatever Grocy holds.
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON, "plain"),
     ]
+
+
+def test_list_products_gives_the_description_as_grocy_stores_it():
+    # Edited in the Grocy UI (Summernote): HTML, returned untouched.
+    html = {**SYRUP, "description": "<p>355 g a bottiglia (P4, report 2026-10-12)</p>"}
+    blank = {**PEAS, "description": ""}
+    descriptions = {p.name: p.description for p in GrocyService(pantry(products=[html, SKYR, blank])).list_products()}
+    assert descriptions == {
+        "Sciroppo Zero": "<p>355 g a bottiglia (P4, report 2026-10-12)</p>",
+        "Skyr": "plain",
+        "Piselli": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -244,7 +256,7 @@ def test_add_product_always_at_home_without_yazio_fields():
     client = pantry()
     GrocyService(client).add_product(NewProduct(name="Olio EVO", location="Dispensa", always_home=True))
     product = next(p for p in GrocyService(client).list_products() if p.name == "Olio EVO")
-    assert product == PantryProduct(10, "Olio EVO", True, None, None, None, None, "Dispensa", date(2026, 10, 15))
+    assert product == PantryProduct(10, "Olio EVO", True, None, None, None, None, "Dispensa", date(2026, 10, 15), None)
 
 
 @pytest.mark.parametrize(
@@ -314,7 +326,9 @@ def test_update_product_changes_only_the_fields_passed():
     GrocyService(client).update_product(7, ProductChanges(note="(P4, report 2026-10-12)"))
     assert client.writes == [("update_object", "products", 7, {"description": "(P4, report 2026-10-12)"})]
     syrup = next(p for p in GrocyService(client).list_products() if p.id == 7)
-    assert syrup == PantryProduct(7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON)
+    assert syrup == PantryProduct(
+        7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, "(P4, report 2026-10-12)"
+    )
 
 
 def test_update_product_writes_userfields_without_touching_the_product_fields():
