@@ -117,7 +117,10 @@ and options; login is already done, tokens live in `.garmin_tokens/`):
   `product`/`recipe` or `grams`/`portions`, or a slot that already has entries (unless
   `--allow-filled`) means nothing is written, exit code 2. If a write fails halfway it
   deletes what it wrote; if that fails too, it prints the `diary delete` command for the
-  leftover ids. It prints each created entry with its `entry_id`. `diary delete` checks
+  leftover ids. It prints each created entry with its `entry_id`. After a successful
+  write, `diary write` and `log` also run `grocy sync` (README); a Grocy error printed on
+  stderr does not undo the diary write (exit code 0): it names `pt grocy sync` to run
+  again. `diary delete` checks
   every id is a UUID before calling YAZIO; a bad one means nothing is deleted, exit code 2.
   Pass each id as its own argument: zsh does not split an unquoted `$ids` on spaces
   (bash does), so use `${=ids}` or an array, or every id arrives as one bad argument.

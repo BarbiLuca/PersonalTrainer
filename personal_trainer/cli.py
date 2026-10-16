@@ -182,7 +182,12 @@ def build_parser() -> argparse.ArgumentParser:
     goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
     goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
 
-    log = _add_command(sub, "log", "Add an estimated meal to the YAZIO diary as a quick entry.")
+    log = _add_command(
+        sub,
+        "log",
+        "Add an estimated meal to the YAZIO diary as a quick entry, then run 'grocy sync' (a Grocy failure "
+        "only prints the command to run again).",
+    )
     log.add_argument("--date", dest="day", type=date.fromisoformat, help="Day of the meal, YYYY-MM-DD. Default: today.")
     log.add_argument("--meal", choices=list(MEAL_TIMES), default="dinner", help="Diary slot. Default: dinner.")
     log.add_argument("--name", required=True, help="Label shown in the diary. Required.")
@@ -200,7 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
         "write",
         "Write a day's plan of food-database products and recipes, all entries or none. Every entry is "
         "checked first (meal slot, date not in the past, grams or portions above 0, product or recipe id "
-        "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted.",
+        "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted. "
+        "After a successful write it runs 'grocy sync' (up to today, so a plan for a later day waits for its "
+        "day); a Grocy failure only prints the command to run again, the exit code stays the write's.",
     )
     write.add_argument(
         "plan",
@@ -211,7 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
         "recipes logged with the cooked-weight method take cooked grams; recipes with real portions take portions.",
     )
     write.add_argument("--allow-filled", action="store_true", help="Also add to meal slots that already have entries that day.")
-    write.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    write.add_argument("--json", action="store_true", help="Print JSON instead of a table; the sync report goes to stderr.")
     delete = _add_command(diary_sub, "delete", "Delete diary entries by id, e.g. the ones 'diary write' printed.")
     delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
 

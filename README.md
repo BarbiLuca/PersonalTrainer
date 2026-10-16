@@ -168,8 +168,11 @@ pt() {
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# `log` and `diary write` run `grocy sync` (below) after a successful write; a Grocy
+# failure prints `pt grocy sync` to run again and leaves the exit code of the write as it is
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 # Write a day's plan of products and recipes, all entries or none; print each entry id
+# (with --json the sync report goes to stderr)
 # plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},
 #             {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}
 .venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
@@ -213,7 +216,8 @@ pt() {
 # product entries whose food_id is the yazio_id of a product not always at home, of a day
 # not before the product was created in Grocy (`created_on` of `grocy list`), not already
 # in `grocy_consumed`. Short stock: takes off what is there, prints the missing grams
-# (recount the product) and records the entry anyway. --dry-run writes nothing.
+# (recount the product) and records the entry anyway. --dry-run writes nothing. Runs by
+# itself after `log` and `diary write`; run it by hand after logging food in the app.
 .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
 ```
 
