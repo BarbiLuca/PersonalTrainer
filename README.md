@@ -220,6 +220,15 @@ pt() {
 # (recount the product) and records the entry anyway. --dry-run writes nothing. Runs by
 # itself after `log` and `diary write`; run it by hand after logging food in the app.
 .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
+
+# Grocy import, one-off: one product per `pantry` entry of plan_inputs.yaml, at the named
+# location. No stock block: always_home, no quantity. Stock block: packages x package_g
+# minus the diary grams of its yazio_id from `counted` to today, best before `use_by` or
+# never; the diary entries taken off go to `grocy_consumed`, so the next sync takes off
+# nothing; at 0 g or less it is not imported. A product already in Grocy with the same
+# name (case ignored) is skipped, so a second run duplicates nothing; one left without
+# grams by a run stopped halfway gets them. --dry-run writes nothing.
+.venv/bin/python -m personal_trainer.cli grocy import [--dry-run] --location Dispensa
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -322,12 +331,14 @@ Each external service has a client (one method per HTTP endpoint) and a service
 personal_trainer/
   cli.py            command-line entry point
   config.py         .env loading and validation
+  plan_inputs.py    reads the `pantry` of plan_inputs.yaml (for `grocy import`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
   grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
-                    stock service (purchase, recount, diary sync) and SQLite repository of the diary entries counted
+                    stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
+                    and SQLite repository of the diary entries counted
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
