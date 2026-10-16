@@ -202,8 +202,9 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy product delete 7
 
 # Grocy stock, in grams: add a purchase; set the grams counted at home (0 empties it).
-# Without --best-before the grams never expire (2999-12-31). `stock set` also records
-# today's diary entries of the product in `grocy_consumed`, as the count already left them out.
+# Without --best-before the grams never expire (2999-12-31). `stock set` also records in
+# `grocy_consumed` the diary entries of the product that `grocy sync` would take off (same
+# window and rule, below), as the count already left them out, days without a sync included.
 .venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
 .venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
 
