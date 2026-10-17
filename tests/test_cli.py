@@ -1,4 +1,5 @@
-from datetime import date
+import json
+from datetime import date, timedelta
 
 import pytest
 
@@ -578,13 +579,17 @@ class FakeDiaryService:
         self.deleted.append(list(entry_ids))
 
 
+def _with_plan_file(argv, tmp_path):
+    """Replace the ``PLAN`` placeholder of ``argv`` with a plan file for 2026-10-08."""
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
+    return [str(plan_file) if a == "PLAN" else a for a in argv]
+
+
 def _diary(argv, service, tmp_path):
     from personal_trainer.cli import run_diary
 
-    plan_file = tmp_path / "plan.json"
-    plan_file.write_text('{"date": "2026-10-08", "entries": []}')
-    argv = [str(plan_file) if a == "PLAN" else a for a in argv]
-    return run_diary(build_parser().parse_args(["diary", *argv]), service, date(2026, 10, 7))
+    return run_diary(build_parser().parse_args(["diary", *_with_plan_file(argv, tmp_path)]), service, date(2026, 10, 7))
 
 
 def test_run_diary_write_prints_one_line_per_created_entry(tmp_path, capsys):
@@ -636,6 +641,137 @@ def test_run_diary_delete_exits_2_listing_every_invalid_id(tmp_path, capsys):
     err = capsys.readouterr().err
     assert service.deleted == []
     assert "Nothing deleted" in err and "'entry-1' is not a YAZIO id" in err and "'abc' is not a YAZIO id" in err
+
+
+class FakeSync:
+    """Stands in for ``GrocyStockService`` after a diary write; ``diary`` is the reader it was built with."""
+
+    def __init__(self, consumptions=(), error=None):
+        self.consumptions, self.error = list(consumptions), error
+        self.calls, self.diary = [], None
+
+    def sync(self, today, dry_run=False):
+        self.calls.append((today, dry_run))
+        if self.error:
+            raise self.error
+        return self.consumptions
+
+
+def run_writing_cli(monkeypatch, tmp_path, argv, diary_service, sync):
+    """Run ``diary write`` or ``log`` through ``main`` with fake YAZIO and Grocy services.
+
+    ``sync`` is a ``FakeSync``, or an exception the Grocy service factory raises.
+    """
+    import personal_trainer.cli as cli_module
+
+    def stock_service(diary=None):
+        if isinstance(sync, Exception):
+            raise sync
+        sync.diary = diary
+        return sync
+
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: diary_service)
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", stock_service)
+    return cli_module.main(_with_plan_file(argv, tmp_path))
+
+
+def test_main_diary_write_runs_the_grocy_sync_on_the_logged_in_diary(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.models import Consumption
+
+    diary = FakeDiaryService()
+    sync = FakeSync([Consumption(date.today(), "e-1", 7, "Sciroppo Zero", 9, 9, 319)])
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], diary, sync) == 0
+    assert sync.calls == [(date.today(), False)]
+    # The sync reads the diary through the session that wrote it: no second YAZIO login.
+    assert sync.diary() is diary
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "Wrote 2 entries for 2026-10-08.",
+        "Taken off Grocy:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+def test_main_diary_write_json_keeps_stdout_parseable_and_reports_the_sync_on_stderr(monkeypatch, capsys, tmp_path):
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN", "--json"], FakeDiaryService(), FakeSync()) == 0
+    captured = capsys.readouterr()
+    assert [e["entry_id"] for e in json.loads(captured.out)] == ["entry-1", "entry-2"]
+    assert "Nothing to take off" in captured.err
+
+
+@pytest.mark.parametrize(
+    "error, code",
+    [("invalid", 2), ("write", 5)],
+)
+def test_main_diary_write_that_fails_does_not_run_the_grocy_sync(monkeypatch, tmp_path, error, code):
+    from personal_trainer.yazio.service import InvalidPlanError, PlanWriteError
+
+    errors = {"invalid": InvalidPlanError(["entry 1: unknown meal 'brunch'"]), "write": PlanWriteError("entry 2 failed", [])}
+    sync = FakeSync()
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(errors[error]), sync) == code
+    assert sync.calls == []
+
+
+def test_main_diary_delete_does_not_run_the_grocy_sync(monkeypatch, tmp_path):
+    sync = FakeSync()
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "delete", "entry-1"], FakeDiaryService(), sync) == 0
+    assert sync.calls == []
+
+
+def test_main_log_runs_the_grocy_sync(monkeypatch, capsys, tmp_path):
+    class FakeLog:
+        def log_quick_entry(self, day, meal, name, kcal, protein, carb, fat):
+            return "entry-9"
+
+    sync = FakeSync()
+    argv = ["log", "--meal", "dinner", "--name", "Cena fuori (stima)", "--kcal", "900"]
+    assert run_writing_cli(monkeypatch, tmp_path, argv, FakeLog(), sync) == 0
+    assert sync.calls == [(date.today(), False)]
+    assert capsys.readouterr().out.splitlines()[-1] == "Nothing to take off: no new diary entry of a counted pantry product."
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "settings",
+        "auth",
+        "api",
+        "network",
+        "diary",
+        "database",
+    ],
+)
+def test_main_diary_write_keeps_exit_0_and_names_the_sync_command_when_the_grocy_sync_fails(monkeypatch, capsys, tmp_path, failure):
+    import sqlite3
+
+    import requests
+    from personal_trainer.config import ConfigError
+    from personal_trainer.grocy.client import GrocyApiError, GrocyAuthError
+    from personal_trainer.yazio.client import YazioError
+
+    sync = {
+        "settings": ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env"),
+        "auth": FakeSync(error=GrocyAuthError("Grocy rejected the API key (HTTP 401)")),
+        "api": FakeSync(error=GrocyApiError("Grocy API error (HTTP 500): boom")),
+        "network": FakeSync(error=requests.ConnectionError("connection refused")),
+        "diary": FakeSync(error=YazioError("diary read failed (HTTP 500)")),
+        "database": FakeSync(error=sqlite3.OperationalError("database is locked")),
+    }[failure]
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(), sync) == 0
+    captured = capsys.readouterr()
+    assert "Wrote 2 entries for 2026-10-08." in captured.out
+    assert "Diary written, but the Grocy sync failed" in captured.err
+    assert "pt grocy sync" in captured.err
+
+
+def test_main_diary_write_keeps_exit_0_and_names_the_recount_when_the_sync_cannot_record_an_entry(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.stock import SyncRecordError
+
+    sync = FakeSync(error=SyncRecordError("the next sync will take them off again, so recount it with 'pt grocy stock set 7 <grams at home>'"))
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN"], FakeDiaryService(), sync) == 0
+    err = capsys.readouterr().err
+    assert "pt grocy stock set 7" in err
+    # Running the sync again would take the entry off twice.
+    assert "Run 'pt grocy sync'" not in err
 
 
 class FakePubMedService:
@@ -759,3 +895,501 @@ def test_main_routes_research_to_the_pubmed_service(monkeypatch, capsys):
 
     assert cli_module.main(["research", "new", "--since", "2026-09-01", "--until", "2026-09-30"]) == 0
     assert service.calls == [(date(2026, 9, 1), date(2026, 9, 30))]
+
+
+class FakeGrocyService:
+    """Records the product calls; ``error`` is raised by every method."""
+
+    def __init__(self, result=None, error=None, products=()):
+        self._result, self._error = result, error
+        self._products = list(products)
+        self.calls = []
+
+    def setup(self):
+        if self._error:
+            raise self._error
+        return self._result
+
+    def list_products(self):
+        return self._call("list", None) or self._products
+
+    def add_product(self, product):
+        return self._call("add", product) or 10
+
+    def update_product(self, product_id, changes):
+        self._call("update", product_id, changes)
+
+    def delete_product(self, product_id):
+        return self._call("delete", product_id) or "Skyr"
+
+    def _call(self, *call):
+        self.calls.append(call)
+        if self._error:
+            raise self._error
+        return None
+
+
+def test_main_grocy_setup_lists_what_it_created_and_what_existed(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.models import SetupResult
+
+    result = SetupResult(created=["userfield always_home"], existing=["unit g", "userfield yazio", "userfield yazio_id"])
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: FakeGrocyService(result))
+    assert cli_module.main(["grocy", "setup"]) == 0
+    out = capsys.readouterr().out
+    assert "Created: userfield always_home" in out
+    assert "Already present: unit g, userfield yazio, userfield yazio_id" in out
+
+
+def test_main_grocy_setup_says_nothing_was_created_on_a_configured_instance(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.models import SetupResult
+
+    result = SetupResult(created=[], existing=["unit g", "userfield yazio"])
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: FakeGrocyService(result))
+    assert cli_module.main(["grocy", "setup"]) == 0
+    assert "Nothing to create" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        ("config", 2, "Configuration error"),
+        ("auth", 3, "Authentication failed"),
+        ("api", 5, "Remote service error"),
+    ],
+)
+def test_main_grocy_maps_errors_to_exit_codes(monkeypatch, capsys, error, code, message):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.config import ConfigError
+    from personal_trainer.grocy.client import GrocyApiError, GrocyAuthError
+
+    errors = {
+        "config": ConfigError("GROCY_URL and GROCY_API_KEY must be set in .env"),
+        "auth": GrocyAuthError("Grocy rejected the API key (HTTP 401)"),
+        "api": GrocyApiError("Grocy API error (HTTP 400): bad"),
+    }
+
+    def factory():
+        if error == "config":
+            raise errors[error]
+        return FakeGrocyService(error=errors[error])
+
+    monkeypatch.setattr(cli_module, "_grocy_service", factory)
+    assert cli_module.main(["grocy", "setup"]) == code
+    assert message in capsys.readouterr().err
+
+
+def grocy_products():
+    from personal_trainer.grocy.models import PantryProduct
+
+    return [
+        PantryProduct(
+            7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
+            "<p>355 g a bottiglia</p>",
+        ),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
+    ]
+
+
+def run_grocy_cli(monkeypatch, argv, service):
+    import personal_trainer.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: service)
+    return cli_module.main(argv)
+
+
+def test_main_grocy_list_prints_one_row_per_product_without_the_description(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
+    header, _, syrup, skyr = capsys.readouterr().out.splitlines()
+    assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location", "created_on"]
+    assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa", "2026-10-13"]
+    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
+
+
+def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--json"], FakeGrocyService(products=grocy_products())) == 0
+    assert json.loads(capsys.readouterr().out) == [
+        {
+            "id": 7,
+            "name": "Sciroppo Zero",
+            "always_home": False,
+            "grams": 683,
+            "best_before_date": "2027-03-01",
+            "yazio": "Sciroppo Zero (Prozis)",
+            "yazio_id": "a1",
+            "location": "Dispensa",
+            "created_on": "2026-10-13",
+            "description": "<p>355 g a bottiglia</p>",
+        },
+        {
+            "id": 8,
+            "name": "Skyr",
+            "always_home": True,
+            "grams": None,
+            "best_before_date": None,
+            "yazio": "Skyr (Milbona)",
+            "yazio_id": "b2",
+            "location": "Fridge",
+            "created_on": "2026-10-13",
+            "description": None,
+        },
+    ]
+
+
+def test_main_grocy_product_add_passes_every_flag_and_prints_the_new_id(monkeypatch, capsys):
+    from personal_trainer.grocy.models import NewProduct
+
+    service = FakeGrocyService()
+    argv = ["grocy", "product", "add", "Olio EVO", "--location", "Dispensa", "--yazio", "Olio (Coop)",
+            "--yazio-id", "o1", "--always-home", "--note", "(P2, report 2026-10-12)"]
+    assert run_grocy_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [
+        ("add", NewProduct("Olio EVO", "Dispensa", "Olio (Coop)", "o1", True, "(P2, report 2026-10-12)"))
+    ]
+    assert "Created product 10 'Olio EVO'" in capsys.readouterr().out
+
+
+def test_main_grocy_product_add_defaults_to_a_counted_product_without_mapping(monkeypatch):
+    from personal_trainer.grocy.models import NewProduct
+
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "product", "add", "Ceci", "--location", "Dispensa"], service) == 0
+    assert service.calls == [("add", NewProduct("Ceci", "Dispensa"))]
+
+
+def test_main_grocy_product_update_passes_only_the_given_fields(monkeypatch, capsys):
+    from personal_trainer.grocy.models import ProductChanges
+
+    service = FakeGrocyService()
+    argv = ["grocy", "product", "update", "8", "--note", "", "--no-always-home"]
+    assert run_grocy_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("update", 8, ProductChanges(note="", always_home=False))]
+    assert "Updated product 8" in capsys.readouterr().out
+
+
+def test_main_grocy_product_delete_prints_the_deleted_name(monkeypatch, capsys):
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "product", "delete", "8"], service) == 0
+    assert service.calls == [("delete", 8)]
+    assert "Deleted product 8 'Skyr'" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "Ceci", "--location", "Cantina"],
+        ["grocy", "product", "update", "99", "--note", "x"],
+        ["grocy", "product", "delete", "99"],
+    ],
+)
+def test_main_grocy_product_invalid_input_exits_2_with_the_problems(monkeypatch, capsys, argv):
+    from personal_trainer.grocy.service import InvalidProductError
+
+    error = InvalidProductError(["location 'Cantina' not found in Grocy; existing: Dispensa"])
+    assert run_grocy_cli(monkeypatch, argv, FakeGrocyService(error=error)) == 2
+    err = capsys.readouterr().err
+    assert "Nothing changed" in err
+    assert "location 'Cantina' not found" in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "Ceci"],
+        ["grocy", "product", "delete", "skyr"],
+        ["grocy", "product", "update", "eight", "--note", "x"],
+    ],
+)
+def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, argv):
+    service = FakeGrocyService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_cli(monkeypatch, argv, service)
+    assert exit_info.value.code == 2
+    assert service.calls == []
+
+
+def run_grocy_stock_cli(monkeypatch, tmp_path, argv, diary_entries=()):
+    """Run ``grocy stock`` on the real stock service over the in-memory Grocy of the service tests."""
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.repository import ConsumedRepository
+    from personal_trainer.grocy.service import GrocyService
+    from personal_trainer.grocy.stock import GrocyStockService
+    from tests.test_grocy_service import MAPPED, pantry
+    from tests.test_grocy_stock import FakeDiary, SYRUP_STOCK
+
+    client = pantry(userfields=MAPPED, stock=SYRUP_STOCK)
+    consumed = ConsumedRepository(tmp_path / "personal_trainer.db")
+    service = GrocyStockService(client, GrocyService(client), consumed, lambda: FakeDiary(diary_entries), 7)
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: service)
+    return cli_module.main(argv), client, consumed
+
+
+def test_main_grocy_stock_add_prints_the_grams_now_in_stock(monkeypatch, capsys, tmp_path):
+    argv = ["grocy", "stock", "add", "7", "355", "--best-before", "2027-04-30"]
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == [
+        ("add_stock", 7, {"amount": 355, "best_before_date": "2027-04-30", "transaction_type": "purchase"})
+    ]
+    assert "Added 355 g to product 7 'Sciroppo Zero': 683 g in stock." in capsys.readouterr().out
+
+
+def test_main_grocy_stock_set_prints_the_grams_and_the_entries_recorded(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    # Yesterday's breakfast was never synced: the count left it out too.
+    entries = [meal("e-0", date.today() - timedelta(days=1), "a1", 9), meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "stock", "set", "7", "319"], entries)
+    assert code == 0
+    assert client.writes == [("inventory_stock", 7, {"new_amount": 319, "best_before_date": "2999-12-31"})]
+    assert consumed.entry_ids() == {"e-0", "e-1"}
+    out = capsys.readouterr().out
+    assert "Product 7 'Sciroppo Zero' set to 319 g." in out
+    assert f"2 diary entries up to {date.today()} recorded as already counted" in out
+
+
+@pytest.mark.parametrize(
+    "argv, problem",
+    [
+        (["grocy", "stock", "add", "7", "-5"], "grams must be above 0, got -5"),
+        (["grocy", "stock", "set", "7", "-5"], "grams must be 0 or above, got -5"),
+        (["grocy", "stock", "add", "99", "100"], "no product with id 99"),
+        (["grocy", "stock", "set", "99", "100"], "no product with id 99"),
+    ],
+)
+def test_main_grocy_stock_invalid_input_exits_2_without_writing(monkeypatch, capsys, tmp_path, argv, problem):
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing changed" in err
+    assert problem in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "stock", "add", "7", "100", "--best-before", "2027-02-30"],
+        ["grocy", "stock", "set", "7", "100", "--best-before", "31/12/2027"],
+        ["grocy", "stock", "add", "7", "tanti"],
+        ["grocy", "stock", "set", "sciroppo", "100"],
+    ],
+)
+def test_main_grocy_stock_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, tmp_path, argv):
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert exit_info.value.code == 2
+
+
+def test_main_grocy_stock_set_names_the_rerun_command_when_recording_fails(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.stock import StockRecordError
+
+    class FailingStock:
+        def set_stock(self, product_id, grams, today, best_before=None):
+            raise StockRecordError("could not be recorded: run 'pt grocy stock set 7 319' again")
+
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingStock())
+    assert cli_module.main(["grocy", "stock", "set", "7", "319"]) == 5
+    assert "pt grocy stock set 7 319" in capsys.readouterr().err
+
+
+def test_main_grocy_sync_prints_one_line_per_consumption(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync"], entries)
+    assert code == 0
+    assert client.writes == [("consume_stock", 7, {"amount": 9, "transaction_type": "consume", "spoiled": False})]
+    assert consumed.entry_ids() == {"e-1"}
+    assert capsys.readouterr().out.splitlines() == [
+        "Taken off Grocy:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+def test_main_grocy_sync_flags_the_grams_missing_from_grocy(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 300), meal("e-2", date.today(), "a1", 40, meal_slot="snack")]
+    code, _, _ = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync"], entries)
+    assert code == 0
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        f"{date.today()}  product 7 'Sciroppo Zero': 300 g, 28 g left",
+        f"{date.today()}  product 7 'Sciroppo Zero': 40 g, 0 g left; only 28 g in Grocy, 12 g missing: recount it",
+    ]
+
+
+def test_main_grocy_sync_dry_run_writes_nothing_and_says_so(monkeypatch, capsys, tmp_path):
+    from tests.test_grocy_stock import meal
+
+    entries = [meal("e-1", date.today(), "a1", 9)]
+    code, client, consumed = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "sync", "--dry-run"], entries)
+    assert code == 0
+    assert client.writes == []
+    assert consumed.entry_ids() == set()
+    assert capsys.readouterr().out.splitlines() == [
+        "Dry run, nothing written. The sync would take off:",
+        f"{date.today()}  product 7 'Sciroppo Zero': 9 g, 319 g left",
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["grocy", "sync"], "Nothing to take off: no new diary entry of a counted pantry product."),
+        (["grocy", "sync", "--dry-run"], "Dry run, nothing written. Nothing to take off: no new diary entry of a counted pantry product."),
+    ],
+)
+def test_main_grocy_sync_says_when_there_is_nothing_to_take_off(monkeypatch, capsys, tmp_path, argv, message):
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == []
+    assert capsys.readouterr().out.strip() == message
+
+
+def test_main_grocy_sync_exits_5_naming_the_recount_when_an_entry_cannot_be_recorded(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.stock import SyncRecordError
+
+    class FailingSync:
+        def sync(self, today, dry_run=False):
+            raise SyncRecordError("the next sync will take them off again: 'pt grocy stock set 7 <grams at home>'")
+
+    monkeypatch.setattr(cli_module, "_grocy_stock_service", lambda: FailingSync())
+    assert cli_module.main(["grocy", "sync"]) == 5
+    assert "pt grocy stock set 7" in capsys.readouterr().err
+
+
+GROCY_IMPORT_PANTRY = """
+pantry:
+  - name: Olio EVO
+    yazio: "OLIO EVO (Olio)"
+    yazio_id: o1
+  - name: Sciroppo Zero Prozis
+    yazio: "Zero Choco Caramel Syrup (Prozis)"
+    yazio_id: s1
+    stock:
+      packages: 2
+      package_g: 355
+      counted: 2026-10-13
+      use_by: 2027-03-01
+  - name: Piselli
+    yazio: "Piselli (Bonduelle)"
+    yazio_id: p1
+    stock:
+      packages: 1
+      package_g: 140
+      counted: 2026-10-13
+  - name: skyr
+"""
+
+
+def run_grocy_import_cli(monkeypatch, tmp_path, argv, pantry_text=GROCY_IMPORT_PANTRY):
+    """Run ``grocy import`` on the real importer over the in-memory Grocy of the service tests,
+    a plan_inputs.yaml in ``tmp_path`` and the 13-15 October breakfasts of today's diary."""
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.importer import PantryImporter
+    from personal_trainer.grocy.repository import ConsumedRepository
+    from personal_trainer.grocy.service import GrocyService
+    from tests.test_grocy_service import SKYR, pantry
+    from tests.test_grocy_stock import FakeDiary, meal
+
+    today = date.today()
+    entries = [meal(f"e-{n}", today - timedelta(days=n), "s1", 9) for n in range(3)]
+    entries.append(meal("e-p", today, "p1", 140))
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(pantry_text.replace("2026-10-13", (today - timedelta(days=2)).isoformat()), encoding="utf-8")
+    client = pantry(products=[SKYR], userfields={8: {"always_home": "1"}})
+    consumed = ConsumedRepository(tmp_path / "personal_trainer.db")
+    importer = PantryImporter(client, GrocyService(client), consumed, lambda: FakeDiary(entries))
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: importer)
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    return cli_module.main(argv), client, consumed
+
+
+def test_main_grocy_import_prints_one_line_per_entry_and_a_count(monkeypatch, capsys, tmp_path):
+    code, client, consumed = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Dispensa"])
+    assert code == 0
+    assert [write[0] for write in client.writes].count("add_stock") == 1
+    assert consumed.entry_ids() == {"e-0", "e-1", "e-2"}
+    assert capsys.readouterr().out.splitlines() == [
+        "Imported to Grocy, location 'Dispensa':",
+        "created   product 9 'Olio EVO': always at home",
+        "created   product 10 'Sciroppo Zero Prozis': 683 g, best before 2027-03-01, 3 diary entries recorded as counted",
+        "empty     'Piselli': 0 g left, not imported",
+        "existing  product 8 'skyr': already in Grocy, skipped",
+        "4 pantry entries: 2 created, 0 stocked, 1 already in Grocy, 1 not imported (no grams left).",
+    ]
+
+
+def test_main_grocy_import_dry_run_writes_nothing_and_says_so(monkeypatch, capsys, tmp_path):
+    argv = ["grocy", "import", "--dry-run", "--location", "Dispensa"]
+    code, client, consumed = run_grocy_import_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == []
+    assert consumed.entry_ids() == set()
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "Dry run, nothing written. The import would do, location 'Dispensa':",
+        "created   'Olio EVO': always at home",
+        "created   'Sciroppo Zero Prozis': 683 g, best before 2027-03-01, 3 diary entries recorded as counted",
+    ]
+
+
+def test_main_grocy_import_with_an_unknown_location_exits_2_without_writing(monkeypatch, capsys, tmp_path):
+    code, client, _ = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Cantina"])
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing imported" in err
+    assert "location 'Cantina' not found in Grocy; existing: Dispensa, Fridge" in err
+
+
+def test_main_grocy_import_with_an_invalid_pantry_exits_2_without_writing(monkeypatch, capsys, tmp_path):
+    text = "pantry:\n  - name: Ceci\n    yazio: Ceci (Coop)\n"
+    code, client, _ = run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--location", "Dispensa"], text)
+    assert code == 2
+    assert client.writes == []
+    err = capsys.readouterr().err
+    assert "Nothing imported" in err
+    assert "pantry entry 1 'Ceci': yazio and yazio_id go together" in err
+
+
+def test_main_grocy_import_requires_a_location(monkeypatch, tmp_path):
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_import_cli(monkeypatch, tmp_path, ["grocy", "import", "--dry-run"])
+    assert exit_info.value.code == 2
+
+
+def test_main_grocy_import_exits_5_naming_the_recount_when_the_entries_cannot_be_recorded(monkeypatch, capsys, tmp_path):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.grocy.importer import ImportRecordError
+
+    class FailingImporter:
+        def import_pantry(self, entries, location, today, dry_run=False):
+            raise ImportRecordError("could not be recorded: run 'pt grocy stock set 10 683', then the import again")
+
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(GROCY_IMPORT_PANTRY, encoding="utf-8")
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: FailingImporter())
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    assert cli_module.main(["grocy", "import", "--location", "Dispensa"]) == 5
+    assert "pt grocy stock set 10 683" in capsys.readouterr().err
+
+
+def test_main_grocy_import_exits_5_when_grocy_consumed_cannot_be_read(monkeypatch, capsys, tmp_path):
+    import sqlite3
+
+    import personal_trainer.cli as cli_module
+
+    class UnreadableImporter:
+        def import_pantry(self, entries, location, today, dry_run=False):
+            raise sqlite3.DatabaseError("file is not a database")
+
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(GROCY_IMPORT_PANTRY, encoding="utf-8")
+    monkeypatch.setattr(cli_module, "_grocy_importer", lambda: UnreadableImporter())
+    monkeypatch.setattr(cli_module, "PLAN_INPUTS_PATH", path)
+    assert cli_module.main(["grocy", "import", "--dry-run", "--location", "Dispensa"]) == 5
+    assert "Nothing imported, grocy_consumed could not be read: file is not a database" in capsys.readouterr().err

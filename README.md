@@ -25,9 +25,9 @@ A typical session: you ask Claude Code "how is my deficit going?", it runs `weig
 answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records the packages the plan
-opens in `open_items.md`, the foods you say you always buy or count at home in the pantry
-of `plan_inputs.yaml` (counted ones with a stock of packages), and the lasting
-preferences you mention as memories. About once a month, `/nutritionist` (optionally
+opens in `open_items.md`, the foods you say you have at home in the Grocy pantry (new
+products, purchases and recounts, in grams), and the lasting preferences you mention as
+memories. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
@@ -56,7 +56,8 @@ git-ignored files that you create (see "Your personal files").
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
-| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy | — |
+| Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`) | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
 with only Garmin and YAZIO set, `weight`, `activities` and `intake` work and `workouts`
@@ -89,6 +90,8 @@ command from. Values are stored in plain text: keep the file private.
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
+| `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
+| `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
 | `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
@@ -114,7 +117,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements and the catalogue copy |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, foods always at home, counted packages that run out, supplements. Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
@@ -165,8 +168,12 @@ pt() {
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# `log` and `diary write` run `grocy sync` (below) after a successful write; a sync
+# failure prints what to run next (`pt grocy sync`, or the recount `grocy sync` itself
+# would ask for) and leaves the exit code of the write as it is
 .venv/bin/python -m personal_trainer.cli log --meal dinner --name "Dinner out (estimate)" --kcal 900 --protein 50
 # Write a day's plan of products and recipes, all entries or none; print each entry id
+# (with --json the sync report goes to stderr)
 # plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},
 #             {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}
 .venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
@@ -188,6 +195,42 @@ pt() {
 
 # PubMed: reviews and position stands that entered PubMed since a day, by research area
 .venv/bin/python -m personal_trainer.cli research new --since 2026-09-12 [--until 2026-10-12] [--json]
+
+# Grocy pantry: create the unit "g" and the product userfields yazio, yazio_id, always_home (only what is missing)
+.venv/bin/python -m personal_trainer.cli grocy setup
+
+# Grocy pantry products: list them (--json adds the description, HTML once edited in the
+# Grocy UI); create, change or delete one (locations by name, created in Grocy)
+.venv/bin/python -m personal_trainer.cli grocy list [--json]
+.venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
+.venv/bin/python -m personal_trainer.cli grocy product update 7 [--name ...] [--location ...] [--yazio ...] [--yazio-id ...] [--always-home/--no-always-home] [--note ...]
+.venv/bin/python -m personal_trainer.cli grocy product delete 7
+
+# Grocy stock, in grams: add a purchase; set the grams counted at home (0 empties it).
+# Without --best-before the grams never expire (2999-12-31). `stock set` also records in
+# `grocy_consumed` the diary entries of the product that `grocy sync` would take off (same
+# window and rule, below), as the count already left them out, days without a sync included.
+.venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
+.venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
+
+# Grocy sync: take off the stock the diary entries of the last GROCY_SYNC_LOOKBACK_DAYS
+# days up to today (never later days, so plans written ahead wait for their day). Only
+# product entries whose food_id is the yazio_id of a product not always at home, of a day
+# not before the product was created in Grocy (`created_on` of `grocy list`), not already
+# in `grocy_consumed`. Short stock: takes off what is there, prints the missing grams
+# (recount the product) and records the entry anyway. --dry-run writes nothing. Runs by
+# itself after `log` and `diary write`; run it by hand after logging food in the app.
+.venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
+
+# Grocy import, the one-off migration of 2026-10-16 (plan_inputs.yaml no longer has a
+# `pantry`): one product per `pantry` entry of plan_inputs.yaml, at the named
+# location. No stock block: always_home, no quantity. Stock block: packages x package_g
+# minus the diary grams of its yazio_id from `counted` to today, best before `use_by` or
+# never; the diary entries taken off go to `grocy_consumed`, so the next sync takes off
+# nothing; at 0 g or less it is not imported. A product already in Grocy with the same
+# name (case ignored) is skipped, so a second run duplicates nothing; one left without
+# grams by a run stopped halfway gets them. --dry-run writes nothing.
+.venv/bin/python -m personal_trainer.cli grocy import [--dry-run] --location Dispensa
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -275,8 +318,8 @@ clone, commit, and `git pull` in the others.
 - **One person per clone**, credentials in plain text in `.env`.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
-  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) worked
-  inside the sandbox once the host was allowed.
+  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
+  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
@@ -290,10 +333,14 @@ Each external service has a client (one method per HTTP endpoint) and a service
 personal_trainer/
   cli.py            command-line entry point
   config.py         .env loading and validation
+  plan_inputs.py    reads the old `pantry` of plan_inputs.yaml (for the one-off `grocy import`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
+  grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
+                    stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
+                    and SQLite repository of the diary entries counted
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
