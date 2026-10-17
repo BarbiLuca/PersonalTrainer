@@ -65,7 +65,7 @@ Terms used below:
 - **Adoption line**: the state of one proposal, written by `/adopt-report` under a
   proposal of the last report or under a row of its Already proposed section, never by
   this skill. When the person later changes an adopted rule by hand, the advisor
-  rewrites the line's `changes:` part (`CLAUDE.md`, "Nutritionist"):
+  rewrites the line's `changes:` part (`.claude/skills/adopt-report/adopted-rules-by-hand.md`):
 
   ```
   - **Adoption**: adopted 2026-10-13 → diet_rules; changes: none
