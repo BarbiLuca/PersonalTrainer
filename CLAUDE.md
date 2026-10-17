@@ -24,7 +24,8 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
   amount of one dose: fill those three in from the diary when a new supplement has only
   a `name`. Template: `plan_inputs.example.yaml`.
 - `open_items.md`: the opened perishable packages ("Opened perishables").
-- The foods at home are in Grocy ("Pantry"); tape measurements in `personal_trainer.db`.
+- The foods at home are in Grocy ("Pantry"); tape measurements and the catalogue copy in
+  `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
 
 ## Data sources
 
@@ -59,7 +60,7 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `grocy stock add|set`. Rules in "Pantry".
 - **EasyCoop catalogue** (Coop online shop: prices, promos, availability, nutrition per
   100 g), a local copy: `catalog sync --prices-only`, `catalog search "<words>"`,
-  read-only `sqlite3` on `personal_trainer.db` (schema: README, "EasyCoop catalogue").
+  read-only `sqlite3` on the database file (schema: README, "EasyCoop catalogue").
   For shopping plans only ("Giving diet advice", rule 6).
 - **PubMed** (new sports-nutrition reviews by research area): `research new --since D`,
   read by `/nutritionist`.

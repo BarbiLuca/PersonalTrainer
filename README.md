@@ -318,9 +318,9 @@ clone, commit, and `git pull` in the others.
 - **One person per clone**, credentials in plain text in `.env`.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
-  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`), Grocy
-  (the host of `GROCY_URL`) and EasyCoop (`www.easycoop.com`) worked inside the sandbox
-  once the host was allowed.
+  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
+  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed;
+  `/plan-menu` treats EasyCoop (`www.easycoop.com`) the same way.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
