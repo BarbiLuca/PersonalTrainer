@@ -319,7 +319,8 @@ clone, commit, and `git pull` in the others.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
   they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
-  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed.
+  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed;
+  `/plan-menu` treats EasyCoop (`www.easycoop.com`) the same way.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
@@ -345,6 +346,7 @@ personal_trainer/
 .claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
+evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 ```
 
 ## Tests
@@ -353,6 +355,27 @@ tests/              pytest suite, no network calls
 .venv/bin/python -m pytest -q
 .venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
+
+### CLAUDE.md eval
+
+`evals/claude_md/` measures whether a change to `CLAUDE.md` (or the skills) makes the
+advisor follow its rules better or worse. It runs the same requests headless with
+`claude -p` against two commits, N times each, and grades only the outcome: the files a
+run left behind and the numbers in its reply.
+
+```sh
+.venv/bin/python -m evals.claude_md.harness --arm old=<commit> --arm new=HEAD --runs 10
+```
+
+Each run works in its own temp folder: the commit exported with `git archive`, an
+invented person's files (`evals/claude_md/fixtures.py`), and a `.venv/bin/python` that
+runs the real CLI on fixture data, so nothing reaches YAZIO, Garmin or Grocy. MCP servers
+are off and permissions are `dontAsk`, with an allow-list of tools. The nested Bash may
+still run outside the sandbox (`CLAUDE.md` asks for it on Garmin calls): isolation comes
+from the fixture CLI, MCP off and that allow-list, not from the sandbox. Run it outside the Claude Code sandbox: the nested
+`claude` writes under `~/.claude`. Each run costs about $0.35-0.50 (Opus,
+2026-10-17); `--max-budget-usd` caps one run. With 10 runs per arm only large gaps
+(10/10 against 5/10) are a signal. Scenarios and graders: `evals/claude_md/scenarios.py`.
 
 ## Worktrees
 
@@ -517,19 +540,8 @@ quoting a promo price.
 
 ### How the advisor uses it
 
-The rules live in `CLAUDE.md`, "Giving diet advice"; in short:
-
-- a **meal plan** (the default) uses only the foods you logged in YAZIO in the
-  last 28 days (quick entries left out) and what `plan_inputs.yaml` and you say
-  is at home, never the catalogue;
-- a **shopping plan** may use any catalogue product, and is made only when you
-  say you are going shopping or ask to optimise cost. When unsure, the advisor
-  asks "devi andare a fare la spesa?";
-- a cost-optimised plan starts with `catalog sync --prices-only`;
-- loose fresh products without a nutrition label (e.g. "Petto Di Pollo 500 G
-  Ca") get standard values from the CREA food composition tables;
-- out-of-stock products are proposed only when no in-stock alternative exists:
-  online availability is not the store shelf;
-- products and prices are those of the warehouse set by `EASYCOOP_STORE`
-  (default "Emilia 1 Dark Store"), not of the store where you shop: a plan
-  says so.
+Only in a **shopping plan**, made when you say you are going shopping or ask to
+optimise cost. A **meal plan** (the default) uses only the foods you logged in YAZIO in
+the last 28 days and what Grocy and you say is at home, never the catalogue. The full
+rules (prices refresh, promo dates, CREA values for loose products, out-of-stock
+products, the warehouse note) are in `CLAUDE.md`, "Giving diet advice", rule 6.

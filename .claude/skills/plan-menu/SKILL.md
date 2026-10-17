@@ -309,8 +309,8 @@ first makes `diary write` reject it.
 
 Write `PLAN.json` in the session scratchpad directory, never in the repo, with every food
 of the plan that has a YAZIO id, due supplements included (a `product` entry with their
-`grams`); its format and the grams-or-portions rule for recipes
-are in the "YAZIO" section of `CLAUDE.md`. Run `pt diary write PLAN.json --json`, without
+`grams`); its format is in `pt diary write --help`, the grams-or-portions rule for
+recipes in "Writing the YAZIO diary" of `CLAUDE.md`. Run `pt diary write PLAN.json --json`, without
 `--allow-filled`: the plan fills empty slots only. A plan made only of no-id foods skips
 this command.
 
@@ -334,7 +334,7 @@ entries of the planned slots whose `entry_id` is not in the `diary write` output
 each no-id food to its added entry by slot, and by name when a slot has more than one:
 
 - `kind` `product` or `recipe`: note its `food_id`. When `amount` differs from the
-  planned quantity, fix the entry as the "YAZIO" section of `CLAUDE.md` says (delete,
+  planned quantity, fix the entry as "Writing the YAZIO diary" in `CLAUDE.md` says (delete,
   then write again with `--allow-filled`, since the slot holds the rest of the plan),
   with a one-entry `PLAN.json` of that `food_id` and the planned quantity. A supplement
   is planned as one `dose`, not in grams: its `amount` is the dose's grams, not a
@@ -352,7 +352,7 @@ goals with the step 4 table (rows: day total, goal, difference), flagging an inc
 day. When the ride goal applies, the kcal and carb goals are those from step 4, not the
 YAZIO goals `intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
-entries (see the "YAZIO" section of `CLAUDE.md`).
+entries (see "Giving diet advice", rule 7, in `CLAUDE.md`).
 
 ## 7. Update the clone's files
 
