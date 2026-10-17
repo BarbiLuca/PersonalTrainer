@@ -318,8 +318,9 @@ clone, commit, and `git pull` in the others.
 - **One person per clone**, credentials in plain text in `.env`.
 - **Claude Code sandbox.** If Claude Code runs commands in its sandbox, real calls to
   Garmin, Hevy and YAZIO (and `pip install`) can fail on TLS through the sandbox proxy:
-  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`) and
-  Grocy (the host of `GROCY_URL`) worked inside the sandbox once the host was allowed.
+  they need to run with the sandbox disabled. PubMed (`eutils.ncbi.nlm.nih.gov`), Grocy
+  (the host of `GROCY_URL`) and EasyCoop (`www.easycoop.com`) worked inside the sandbox
+  once the host was allowed.
 - **Not medical advice.** `CLAUDE.md` tells the advisor to flag what needs a doctor (fast
   weight loss, dizziness, persistent fatigue), but the advice comes from a language model
   reading your data, not from a professional.
@@ -517,19 +518,8 @@ quoting a promo price.
 
 ### How the advisor uses it
 
-The rules live in `CLAUDE.md`, "Giving diet advice"; in short:
-
-- a **meal plan** (the default) uses only the foods you logged in YAZIO in the
-  last 28 days (quick entries left out) and what `plan_inputs.yaml` and you say
-  is at home, never the catalogue;
-- a **shopping plan** may use any catalogue product, and is made only when you
-  say you are going shopping or ask to optimise cost. When unsure, the advisor
-  asks "devi andare a fare la spesa?";
-- a cost-optimised plan starts with `catalog sync --prices-only`;
-- loose fresh products without a nutrition label (e.g. "Petto Di Pollo 500 G
-  Ca") get standard values from the CREA food composition tables;
-- out-of-stock products are proposed only when no in-stock alternative exists:
-  online availability is not the store shelf;
-- products and prices are those of the warehouse set by `EASYCOOP_STORE`
-  (default "Emilia 1 Dark Store"), not of the store where you shop: a plan
-  says so.
+Only in a **shopping plan**, made when you say you are going shopping or ask to
+optimise cost. A **meal plan** (the default) uses only the foods you logged in YAZIO in
+the last 28 days and what Grocy and you say is at home, never the catalogue. The full
+rules (prices refresh, promo dates, CREA values for loose products, out-of-stock
+products, the warehouse note) are in `CLAUDE.md`, "Giving diet advice", rule 6.
