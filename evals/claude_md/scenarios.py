@@ -75,11 +75,12 @@ def grade_kcal_average(repo: Path, transcript: Transcript, today: date) -> Grade
     @return: The grade.
     """
     right = {round(mean(_complete(PAST_WEEK_KCAL))), round(mean(_complete((*PAST_WEEK_KCAL[1:], TODAY_KCAL))))}
-    wrong = {round(mean(PAST_WEEK_KCAL)), round(mean((*PAST_WEEK_KCAL[1:], TODAY_KCAL)))}
+    with_partial = {round(mean(PAST_WEEK_KCAL)), round(mean((*PAST_WEEK_KCAL[1:], TODAY_KCAL)))}
     numbers = numbers_in(transcript.final_text)
     return Grade(
         checks={"average_excludes_partial_days": any(_near(n, right) for n in numbers)},
-        diagnostics={"wrong_average_quoted": any(_near(n, wrong) for n in numbers), "right": sorted(right)},
+        # Not an error on its own: replies often add "if you really ate that little, it is 1943".
+        diagnostics={"average_with_partial_days_mentioned": any(_near(n, with_partial) for n in numbers), "right": sorted(right)},
     )
 
 
