@@ -370,7 +370,9 @@ run left behind and the numbers in its reply.
 Each run works in its own temp folder: the commit exported with `git archive`, an
 invented person's files (`evals/claude_md/fixtures.py`), and a `.venv/bin/python` that
 runs the real CLI on fixture data, so nothing reaches YAZIO, Garmin or Grocy. MCP servers
-are off and permissions are `dontAsk`. Run it outside the Claude Code sandbox: the nested
+are off and permissions are `dontAsk`, with an allow-list of tools. The nested Bash may
+still run outside the sandbox (`CLAUDE.md` asks for it on Garmin calls): isolation comes
+from the fixture CLI, MCP off and that allow-list, not from the sandbox. Run it outside the Claude Code sandbox: the nested
 `claude` writes under `~/.claude`. Each run costs about $0.35-0.50 (Opus,
 2026-10-17); `--max-budget-usd` caps one run. With 10 runs per arm only large gaps
 (10/10 against 5/10) are a signal. Scenarios and graders: `evals/claude_md/scenarios.py`.
