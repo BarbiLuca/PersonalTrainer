@@ -919,7 +919,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command == "grocy" and args.grocy_command == "product" and args.product_command == "add":
+    product_add = args.command == "grocy" and args.grocy_command == "product" and args.product_command == "add"
+    if product_add:
         _check_product_add(parser, args)
     if args.command == "measure":
         return run_measure(args, MeasurementRepository(load_database_path()))
@@ -959,7 +960,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return run_grocy_sync(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "import":
             return run_grocy_import(args, _grocy_importer(), date.today())
-        if args.command == "grocy" and args.grocy_command == "product" and args.product_command == "add" and args.ean:
+        if product_add and args.ean is not None:
             return run_grocy_ean(args, _grocy_ean_service())
         if args.command == "grocy":
             return run_grocy(args, _grocy_service())
@@ -1041,15 +1042,19 @@ def run_grocy_ean(args: argparse.Namespace, service: EanProductService) -> int:
     @param args: Parsed CLI arguments for ``grocy product add`` with ``--ean``.
     @param service: The EAN path over Grocy, YAZIO and the catalogue.
     @return: Process exit code: 0 on success, 2 on invalid input or an EAN in neither YAZIO nor
-        the catalogue (nothing changed).
+        the catalogue, 5 if the catalogue copy cannot be read (nothing changed in either case).
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     @throws YazioError: The YAZIO search failed; ``main`` maps it to exit code 3 or 5.
     """
     try:
-        result = service.add_product(args.ean, args.location, args.name, args.always_home, args.note)
+        result = service.find_or_add_product(args.ean, args.location, args.name, args.always_home, args.note)
     except InvalidInputError as exc:
         print(f"Nothing changed, {exc}", file=sys.stderr)
         return 2
+    except sqlite3.Error as exc:
+        # The catalogue is read only when YAZIO has no product with the EAN, before any write.
+        print(f"Nothing changed, the EasyCoop catalogue copy could not be read: {exc}", file=sys.stderr)
+        return 5
     print(render_ean_product(result, args.ean.strip()))
     return 0
 
@@ -1057,7 +1062,7 @@ def run_grocy_ean(args: argparse.Namespace, service: EanProductService) -> int:
 def render_ean_product(result: EanProduct, ean: str) -> str:
     """Describe what ``grocy product add --ean`` did, then the product as a ``grocy list`` row.
 
-    @param result: Outcome of ``EanProductService.add_product``.
+    @param result: Outcome of ``EanProductService.find_or_add_product``.
     @param ean: The barcode looked up.
     @return: Text for the terminal.
     """

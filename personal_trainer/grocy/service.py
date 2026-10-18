@@ -173,7 +173,7 @@ class GrocyService:
         try:
             self._client.set_userfields(PRODUCTS, product_id, userfields)
             if barcode:
-                self._client.create_object(PRODUCT_BARCODES, {"product_id": product_id, "barcode": barcode})
+                self._create_barcode(product_id, barcode)
         except GrocyError as exc:
             # A product without its userfields would be wrongly counted as not always
             # at home and never matched to the diary, and one without its barcode would
@@ -201,7 +201,7 @@ class GrocyService:
         if not code:
             raise InvalidProductError(["the barcode is empty"])
         _find_product(self._client.get_objects(PRODUCTS), product_id)
-        self._client.create_object(PRODUCT_BARCODES, {"product_id": product_id, "barcode": code})
+        self._create_barcode(product_id, code)
 
     def find_product_by_barcode(self, barcode: str) -> PantryProduct | None:
         """The pantry product with this barcode among its barcodes.
@@ -211,8 +211,12 @@ class GrocyService:
         @throws GrocyAuthError: If the API key is rejected.
         @throws GrocyApiError: If Grocy refuses a read, or names no time zone this machine knows.
         """
-        code = (barcode or "").strip()
+        code = _clean(barcode)
         return next((product for product in self.list_products() if code in product.barcodes), None)
+
+    def _create_barcode(self, product_id: int, barcode: str) -> None:
+        # Grocy fills the barcode's unit (qu_id) with the product's own (checked 2026-10-18).
+        self._client.create_object(PRODUCT_BARCODES, {"product_id": product_id, "barcode": barcode})
 
     def product_setup_problems(self, location: str) -> list[str]:
         """What keeps ``add_product`` from creating products at this location: a missing location or gram unit.

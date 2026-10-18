@@ -169,6 +169,11 @@ class ProductCandidate:
     carb_g: float
     fat_g: float
 
+    @property
+    def diary_name(self) -> str:
+        """The product as the YAZIO diary shows it, "Name (Brand)", or the name alone without a brand."""
+        return f"{self.name} ({self.brand})" if self.brand else self.name
+
     @classmethod
     def from_api(cls, row: dict[str, Any]) -> "ProductCandidate":
         """Map one row of ``YazioClient.search_products``.

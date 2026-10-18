@@ -19,24 +19,50 @@ from personal_trainer.yazio.models import ProductCandidate
 class PantryProducts(Protocol):
     """The part of the Grocy pantry the EAN path needs; ``GrocyService`` provides it."""
 
+    def product_setup_problems(self, location: str) -> list[str]:
+        """What keeps products from being created at a location.
+
+        @param location: Name of the Grocy location.
+        @return: One line per problem (missing location or gram unit); empty when there is none.
+        @throws GrocyError: If Grocy refuses a read.
+        """
+        ...
+
     def find_product_by_barcode(self, barcode: str) -> PantryProduct | None:
-        """The product with this barcode, or ``None``."""
+        """The product with this barcode among its barcodes.
+
+        @param barcode: The barcode.
+        @return: The product, or ``None`` when no product has it.
+        @throws GrocyError: If Grocy refuses a read.
+        """
         ...
 
     def list_products(self) -> list[PantryProduct]:
-        """Every product of the pantry."""
+        """Every product of the pantry.
+
+        @return: The products, with their ``yazio_id`` and barcodes.
+        @throws GrocyError: If Grocy refuses a read.
+        """
         ...
 
     def add_barcode(self, product_id: int, barcode: str) -> None:
-        """Add a barcode to a product."""
+        """Add a barcode to a product.
+
+        @param product_id: Id of the product.
+        @param barcode: The barcode.
+        @throws InvalidProductError: If no product has this id; nothing is written.
+        @throws GrocyError: If Grocy refuses the write.
+        """
         ...
 
     def add_product(self, product: NewProduct) -> int:
-        """Create a product with its barcode; return its id."""
-        ...
+        """Create a product with no quantity, its userfields and its barcode.
 
-    def product_setup_problems(self, location: str) -> list[str]:
-        """What keeps products from being created at this location; empty when nothing does."""
+        @param product: The product to create.
+        @return: Id of the created product.
+        @throws InvalidProductError: If a check fails, e.g. the name is taken; nothing is written.
+        @throws GrocyError: If Grocy refuses a write; the product is deleted again.
+        """
         ...
 
 
@@ -44,7 +70,13 @@ class YazioProducts(Protocol):
     """The YAZIO lookup the EAN path needs; ``YazioService`` provides it."""
 
     def find_product_by_ean(self, ean: str, settings: YazioSearchSettings) -> ProductCandidate | None:
-        """The YAZIO product carrying the EAN, or ``None``."""
+        """The YAZIO product carrying a barcode.
+
+        @param ean: Barcode digits.
+        @param settings: Parameters of the YAZIO search.
+        @return: The product, or ``None`` when YAZIO has none with this EAN.
+        @throws YazioError: If the search or a detail read fails.
+        """
         ...
 
 
@@ -52,7 +84,12 @@ class CatalogueByEan(Protocol):
     """The catalogue lookup the EAN path needs; ``CatalogueService`` provides it."""
 
     def find_by_ean(self, ean: str) -> list[CatalogueProduct]:
-        """Catalogue products with this barcode, ordered by sku."""
+        """Catalogue products with a barcode.
+
+        @param ean: Barcode digits.
+        @return: The products ordered by sku; empty when none has it.
+        @throws sqlite3.Error: If the catalogue cannot be read.
+        """
         ...
 
 
@@ -78,7 +115,7 @@ class EanProductService:
         self._yazio = yazio
         self._search_settings = search_settings
 
-    def add_product(
+    def find_or_add_product(
         self, ean: str, location: str, name: str | None = None, always_home: bool = False, note: str | None = None
     ) -> EanProduct:
         """The pantry product with this EAN: found among the Grocy barcodes or by its YAZIO id, or created.
@@ -118,13 +155,12 @@ class EanProductService:
             if mapped is not None:
                 self._pantry.add_barcode(mapped.id, code)
                 return EanProduct(EanOutcome.BARCODE_ADDED, self._read_back(code))
-            yazio = f"{found.name} ({found.brand})" if found.brand else found.name
-            new = NewProduct(name or found.name, location, yazio, found.product_id, always_home, note, code)
+            new = NewProduct(name or found.name, location, found.diary_name, found.product_id, always_home, note, code)
         else:
-            listed = self._catalogue.find_by_ean(code)
-            if not listed:
+            catalogue_matches = self._catalogue.find_by_ean(code)
+            if not catalogue_matches:
                 raise InvalidProductError([f"EAN {code} is neither in YAZIO nor in the EasyCoop catalogue"])
-            new = NewProduct(name or listed[0].name, location, always_home=always_home, note=note, barcode=code)
+            new = NewProduct(name or catalogue_matches[0].name, location, always_home=always_home, note=note, barcode=code)
         self._pantry.add_product(new)
         return EanProduct(EanOutcome.CREATED, self._read_back(code))
 

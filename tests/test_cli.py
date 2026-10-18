@@ -1214,13 +1214,13 @@ def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monk
 
 
 class FakeEanService:
-    """Records ``add_product`` calls and answers with ``result``, or raises ``error``."""
+    """Records ``find_or_add_product`` calls and answers with ``result``, or raises ``error``."""
 
     def __init__(self, result=None, error=None):
         self._result, self._error = result, error
         self.calls = []
 
-    def add_product(self, ean, location, name=None, always_home=False, note=None):
+    def find_or_add_product(self, ean, location, name=None, always_home=False, note=None):
         self.calls.append((ean, location, name, always_home, note))
         if self._error:
             raise self._error
@@ -1307,6 +1307,14 @@ def test_main_grocy_product_add_malformed_ean_arguments_exit_2_before_calling_an
     assert exit_info.value.code == 2
     assert service.calls == []
 
+
+
+def test_main_grocy_product_add_ean_exits_5_when_the_catalogue_copy_cannot_be_read(monkeypatch, capsys):
+    import sqlite3
+
+    service = FakeEanService(error=sqlite3.OperationalError("database is locked"))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"], service) == 5
+    assert "Nothing changed, the EasyCoop catalogue copy could not be read: database is locked" in capsys.readouterr().err
 
 
 def test_main_grocy_product_add_ean_exits_2_on_missing_search_settings_before_grocy_or_yazio(monkeypatch, capsys):

@@ -108,9 +108,15 @@ class YazioService:
         @return: The product with name, brand and id, or ``None`` when no result carries the EAN.
         @throws ValueError: If ``ean`` is blank; YAZIO is not called.
         @throws YazioAuthError: If the client is not logged in.
+        @throws YazioError: If the search or a detail read fails.
         """
         for candidate in self.search_products(ean, settings):
-            if ean.strip() in (self._client.get_product(candidate.product_id).get("eans") or []):
+            try:
+                detail = self._client.get_product(candidate.product_id)
+            except YazioNotFoundError:
+                # A result whose detail is gone carries no EAN to check: the next one may.
+                continue
+            if ean.strip() in (detail.get("eans") or []):
                 return candidate
         return None
 

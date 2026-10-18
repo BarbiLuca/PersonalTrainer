@@ -93,10 +93,10 @@ class Lookup:
         self.service = EanProductService(self.pantry, self.catalogue, build_yazio, SETTINGS)
 
     def add(self, ean=CHICKPEAS_EAN, location="Dispensa", **options):
-        return self.service.add_product(ean, location, **options)
+        return self.service.find_or_add_product(ean, location, **options)
 
 
-def test_a_product_with_the_barcode_already_is_returned_without_writing_or_asking_yazio():
+def test_find_or_add_product_with_a_known_barcode_returns_it_without_writing_or_asking_yazio():
     chickpeas = PantryProduct(9, "Ceci", False, 500, None, None, None, "Dispensa", date(2026, 10, 13), None, (CHICKPEAS_EAN,))
     lookup = Lookup(pantry=FakePantry([SKYR, chickpeas]))
     assert lookup.add() == EanProduct(EanOutcome.EXISTING, chickpeas)
@@ -104,7 +104,7 @@ def test_a_product_with_the_barcode_already_is_returned_without_writing_or_askin
     assert lookup.logins == 0
 
 
-def test_a_product_with_the_yazio_id_of_the_ean_gets_the_barcode_and_nothing_else():
+def test_find_or_add_product_with_the_yazio_id_of_the_ean_adds_only_the_barcode():
     chickpeas = PantryProduct(9, "Ceci Coop", False, 500, None, "ceci (Coop)", YAZIO_CHICKPEAS.product_id, "Dispensa", date(2026, 10, 13), None)
     lookup = Lookup(pantry=FakePantry([SKYR, chickpeas]), yazio=FakeYazio(YAZIO_CHICKPEAS))
     assert lookup.add() == EanProduct(EanOutcome.BARCODE_ADDED, replace(chickpeas, barcodes=(CHICKPEAS_EAN,)))
@@ -112,7 +112,7 @@ def test_a_product_with_the_yazio_id_of_the_ean_gets_the_barcode_and_nothing_els
     assert lookup.yazio.calls == [(CHICKPEAS_EAN, SETTINGS)]
 
 
-def test_a_new_product_found_in_yazio_is_created_at_0_g_with_the_barcode_and_the_yazio_mapping():
+def test_find_or_add_product_found_in_yazio_creates_it_at_0_g_with_the_barcode_and_the_yazio_mapping():
     lookup = Lookup(pantry=FakePantry([SKYR]), yazio=FakeYazio(YAZIO_CHICKPEAS), catalogue=FakeCatalogue([CATALOGUE_CHICKPEAS]))
     result = lookup.add()
     assert lookup.pantry.writes == [
@@ -124,7 +124,7 @@ def test_a_new_product_found_in_yazio_is_created_at_0_g_with_the_barcode_and_the
     )
 
 
-def test_a_new_product_not_in_yazio_is_created_with_the_catalogue_name_and_no_yazio_mapping():
+def test_find_or_add_product_not_in_yazio_creates_it_with_the_catalogue_name_and_no_yazio_mapping():
     twin = replace(CATALOGUE_CHICKPEAS, sku="9999999", name="Ceci Bio 500 G")
     lookup = Lookup(pantry=FakePantry([SKYR]), catalogue=FakeCatalogue([CATALOGUE_CHICKPEAS, twin]))
     result = lookup.add()
@@ -134,7 +134,7 @@ def test_a_new_product_not_in_yazio_is_created_with_the_catalogue_name_and_no_ya
     assert (result.product.name, result.product.yazio_id, result.product.barcodes) == ("Ceci 100% Italiani 500 G", None, (CHICKPEAS_EAN,))
 
 
-def test_an_ean_in_neither_yazio_nor_the_catalogue_writes_nothing_and_raises():
+def test_find_or_add_product_of_an_ean_in_neither_yazio_nor_the_catalogue_raises_without_writing():
     lookup = Lookup(pantry=FakePantry([SKYR]))
     with pytest.raises(InvalidProductError) as error:
         lookup.add(name="Ceci")
@@ -151,7 +151,7 @@ def test_an_ean_in_neither_yazio_nor_the_catalogue_writes_nothing_and_raises():
         ("a4494593", "Cantina", ["'a4494593' is not an EAN: digits only", "location 'Cantina' not found in Grocy"]),
     ],
 )
-def test_invalid_input_is_rejected_before_any_lookup(ean, location, problems):
+def test_find_or_add_product_rejects_invalid_input_before_any_lookup(ean, location, problems):
     lookup = Lookup(pantry=FakePantry([SKYR]), yazio=FakeYazio(YAZIO_CHICKPEAS), catalogue=FakeCatalogue([CATALOGUE_CHICKPEAS]))
     with pytest.raises(InvalidProductError) as error:
         lookup.add(ean=ean, location=location)
@@ -159,7 +159,7 @@ def test_invalid_input_is_rejected_before_any_lookup(ean, location, problems):
     assert (lookup.pantry.writes, lookup.logins, lookup.catalogue.calls) == ([], 0, [])
 
 
-def test_a_new_product_takes_the_given_name_always_home_and_note_and_a_yazio_name_without_brand():
+def test_find_or_add_product_passes_the_name_always_home_note_and_a_yazio_name_without_brand():
     unbranded = replace(YAZIO_CHICKPEAS, brand=None)
     lookup = Lookup(pantry=FakePantry([SKYR]), yazio=FakeYazio(unbranded))
     lookup.add(name=" Ceci in scatola ", always_home=True, note="500 g a confezione")
