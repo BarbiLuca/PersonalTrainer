@@ -11,28 +11,26 @@ and after their approval write it to the YAZIO diary and store it as a **Grocy r
 The terms are those of `GLOSSARY.md`.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
-- **Sandbox**: YAZIO calls always fail inside it (TLS proxy), so `pt meals`, `pt goals`,
-  `pt yazio search`, `pt diary write|delete` and `pt grocy product add --ean` run with
-  the sandbox disabled. In a git worktree the database is the main clone's, outside the
-  sandbox write paths: `pt catalog sync`, `pt grocy sync` and the product creation of
-  step 8 run with the sandbox disabled there too. The other `pt grocy` commands work
-  inside it once the host of `GROCY_URL` is allowed; `pt catalog search` reads the local
-  copy and runs inside it.
+- **Sandbox** ("Sandbox" in `CLAUDE.md`): YAZIO calls always fail inside it, so `pt
+  meals`, `pt goals`, `pt yazio search`, `pt diary write|delete` and the product creation
+  of step 8 with `--ean` always run with the sandbox disabled. In a git worktree, the
+  commands that write the database run with it disabled too: `pt catalog sync`, `pt
+  grocy sync`, and the sync `diary write` runs.
 - A **slot** is one of the four diary compartments: `breakfast`, `lunch`, `snack`,
   `dinner`. `D` is the day the Recipe is eaten (for a batch, its first portion).
 - A **one-meal Recipe** is eaten whole in one slot of `D`. A **batch Recipe** has several
   portions, eaten in the same slot on several days (a cake for the week's breakfasts).
   The diary gets only a one-meal Recipe (step 8).
 - The **fixed foods** of a slot are the foods the person eats in it every day: the
-  slot's fixed items in `diet_rules` (e.g. syrup and almonds at breakfast) and in the
-  food memories (e.g. the evening apple and the protein powder of the snack). A food
-  rule that rotates (a powder changed every 2-3 days) makes every product it rotates
-  among a fixed food of that slot.
+  slot's fixed items in `diet_rules` and in the food memories (e.g. a fixed fruit in
+  the evening snack). A fixed food that rotates among several products (e.g. a protein
+  powder changed every few days) makes each of them a fixed food of that slot.
 - A **supplement** is an entry of `supplements` in `plan_inputs.yaml`, **due** on `D`
-  as `.claude/skills/plan-menu/SKILL.md` defines it. A due supplement belongs to the
-  Recipe's slot when its `slot` is that slot, or when it is `any` or `most_fat` and the
-  Recipe's slot is the last empty slot of `D`; otherwise it waits for a later plan and
-  counts as a fixed food still to eat.
+  as `.claude/skills/plan-menu/SKILL.md` defines it. Its slot follows the
+  "Supplements" item of that skill's step 4, with the Recipe's slot as the only planned
+  slot: a supplement whose `slot` names another slot still empty on `D` waits for a later
+  plan and counts as a fixed food still to eat; every other due supplement goes in the
+  Recipe's slot.
 
 ## 1. Day and slot
 
@@ -84,8 +82,8 @@ kcal) and ask whether the Recipe replaces them or goes in another slot. Replace:
 their `entry_id`s, delete them only in step 8, after approval, and leave them out of the
 budget. Another slot: back to step 2's done criterion for that slot.
 
-A batch Recipe writes no diary: its portion is checked against the slot of `D` as if the
-slot's entries were not there, since `/plan-menu` will plan the portions in their place.
+For a batch Recipe, which writes no diary: show the entries the same way and ask for
+another first day, one whose slot is empty.
 
 Done when the slot is empty, or the person chose to replace its entries.
 
@@ -98,11 +96,10 @@ Build the Recipe from the pantry first, then the catalogue.
   used for at most those grams.
 - **Catalogue**: the person is assumed to pass by Coop, so any EasyCoop product can enter.
   First `pt catalog sync --prices-only` (about 90 s, it reaches `www.easycoop.com`).
-  Exit code 5 means prices unchanged: go on with the stored ones and give their date
-  (`prices_synced_at`). Then `pt catalog search "<words>" [--category ...] --json`. The
-  shopping-plan rules of `CLAUDE.md` ("Giving diet advice", rule 6) apply: a promo only
-  within its dates, `OUT_OF_STOCK` only without an in-stock alternative, CREA values for
-  a loose fresh product without nutrition values, the warehouse note under the Recipe.
+  When it fails (exit code 5: the sync aborted), go on with the stored prices and give
+  their date (`prices_synced_at`). Then `pt catalog search "<words>" [--category ...]
+  --json`; exit code 1 (catalogue never synced): say so and use the pantry only. Every
+  shopping-plan rule of `CLAUDE.md` ("Giving diet advice", rule 6) applies.
   `catalog search` shows neither the EAN nor the variable weight: read them with
   `sqlite3 -readonly <PERSONAL_TRAINER_DB, default personal_trainer.db> "SELECT sku, ean,
   variable_weight FROM catalogue_products WHERE sku IN ('<sku>', ...)"`.
@@ -178,9 +175,10 @@ Done when every source the Recipe rests on is your own knowledge or a validated 
   each with grams: they go in the same diary write as the Recipe and count in the
   nutrition check.
 
-Then compute the **remaining budget** of the slot, for kcal, protein, carbs and fat:
+Then compute the **slot budget**, for kcal, protein, carbs and fat (unlike the remaining
+budget of `/plan-menu`, it also takes off the day's other empty slots):
 
-remaining budget = the goals of `D` − the slots already logged on `D` − the fixed foods
+slot budget = the goals of `D` − the slots already logged on `D` − the fixed foods
 still to eat in the other slots (supplements waiting for a later plan included) − for
 each other empty slot, its median over the 28 days
 
@@ -193,6 +191,9 @@ each other empty slot, its median over the 28 days
   1000 kcal or more ("Giving diet advice", rule 7, in `CLAUDE.md`); a complete day with
   the slot empty counts 0. Quick entries stay in: they are food the person ate.
 
+Done when the Recipe has every part above and the slot budget has its four terms, for
+each of kcal, protein, carbs and fat.
+
 ## 7. The two checks
 
 Launch the `quality-check` and the `nutrition-check` subagents in a single message, so
@@ -203,13 +204,14 @@ no file paths:
   with grams and state, steps with temperatures and times, and every sentence the person
   will read, health claims included.
 - **nutrition-check**: `D`, the slot, which goals hold (YAZIO or ride goal); the
-  remaining budget with its four terms; the portion: one portion of the Recipe's
+  slot budget with its four terms; the portion: one portion of the Recipe's
   ingredients, the slot's fixed foods and the slot's supplements, each marked as such,
   with grams and values per 100 g; your totals of the portion.
 
-Each replies with a `## Verdict` of `approved` or `rejected` and its reasons. Delete
-every sentence under the quality check's **Claims to remove** from the Recipe, whatever
-its verdict.
+Each replies with a `## Verdict` of `approved` or `rejected` and its reasons. Whatever the
+verdicts, delete every sentence under the quality check's **Claims to remove** from the
+Recipe, and correct every total the nutrition check's Notes name as an arithmetic
+mistake.
 
 A `rejected` check: correct the Recipe on its reasons and launch only that check again.
 When the correction changes what the other check judged (grams or ingredients for the
@@ -241,10 +243,9 @@ change touches. After the person approves, in this order:
 
 1. **New ingredients** (not yet Grocy products), in the location where they will be kept
    (names as `pt grocy list` shows them; ask when unclear):
-   - with an EAN: `pt grocy product add --ean <EAN> --location <location>`. It prints a
-     product that already has that barcode, adds the barcode to a product with the same
-     YAZIO product, or creates one at 0 g with the barcode, linked to YAZIO when YAZIO
-     carries that EAN. Exit code 2 wrote nothing: fix the input it names;
+   - with an EAN: `pt grocy product add --ean <EAN> --location <location>` (what it
+     reuses or creates: its `--help`). Exit code 2 wrote nothing: fix the input it
+     names; any other failure: show its output to the person;
    - loose: `pt grocy product add "<name>" --location <location> --yazio "<Name (Brand)>"
      --yazio-id <id>`, with the YAZIO product of step 4;
    - `--always-home` for a food always rebought or shared ("Pantry", rule 2, in
@@ -278,9 +279,8 @@ change touches. After the person approves, in this order:
    for all the portions (fixed foods and supplements are not part of it). Then `pt grocy
    recipe add RECIPE.json`; exit code 2 wrote nothing: fix the input it names. An
    existing Grocy recipe proposed again as it is gets no second record.
-5. **iPhone**: after a `diary write`, tell the person that the app counts the new entries
-   in the day totals at once, but lists them in the meals only after logging out of
-   YAZIO and back in.
+5. **iPhone**: after a `diary write`, give the person the reminder of "Giving diet
+   advice", rule 7, in `CLAUDE.md` (log out of YAZIO and back in to see the entries).
 6. **Preferences**: a stable preference stated in the session ("il pesce lo voglio in
    padella") becomes a memory of the clone, updating the memory that already covers it; a
    momentary one ("stasera niente pesce") stays in the session; when unsure which, ask.

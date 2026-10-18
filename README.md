@@ -317,7 +317,8 @@ routines (`HevyClient.update_routine`).
 ### Several people
 
 One clone per person. The code is the same everywhere and is updated with `git pull`;
-the personal files (the table in "Your personal files") exist only in that person's clone. The CLI reads `.env` and the
+the personal files (the table in "Your personal files") exist only in that person's
+clone. The CLI reads `.env` and the
 database from the folder of the code it runs, so run it from the person's own clone (with
 a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
 clone, commit, and `git pull` in the others.

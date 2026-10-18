@@ -1,6 +1,6 @@
 ---
 name: nutrition-check
-description: "Checks one portion of a /chef Recipe, with the fixed foods of its meal slot, against the remaining budget of the day the Chef computed, and returns approved or rejected with the reasons. Launched by /chef, in parallel with quality-check. Input: the portion and the budget, as text in the prompt."
+description: "Checks one portion of a /chef Recipe, with the fixed foods of its meal slot, against the slot budget (what the day leaves for that slot) the Chef computed, and returns approved or rejected with the reasons. Launched by /chef, in parallel with quality-check. Input: the portion and the budget, as text in the prompt."
 tools: Read
 model: inherit
 ---
@@ -16,15 +16,14 @@ The Chef gives you, in the prompt:
 
 - the day and the meal **slot** (`breakfast`, `lunch`, `snack`, `dinner`), and whether
   the day's goals are the rest-day goals or the ride goal;
-- the **remaining budget** for that slot, for kcal, protein, carbs and fat, with its
-  terms: the day's goals, minus the slots already logged, minus the fixed foods still to
-  eat in other slots, minus the estimate of each other empty slot;
+- the **slot budget**: what the day leaves for that slot, for kcal, protein, carbs and
+  fat, with its terms: the day's goals, minus the slots already logged, minus the fixed
+  foods still to eat in other slots, minus the estimate of each other empty slot;
 - the **portion**: every item that goes in the slot, each with its grams and its values
   per 100 g (kcal, protein, carbs, fat). Three kinds of item, each marked as such:
   - the Recipe's ingredients for one portion (a Recipe of several portions is checked
     one portion in its own slot);
-  - the slot's fixed foods (from the person's diet rules, e.g. a fixed syrup and nuts at
-    breakfast);
+  - the slot's fixed foods (the foods the person eats in that slot every day);
   - the supplements due in the slot;
 - the Chef's totals of the portion.
 
@@ -39,8 +38,9 @@ protein, carbs and fat, and compare your sums with the Chef's totals. Recompute 
 budget from its terms the same way.
 
 Values per food are rounded in YAZIO, so a difference up to 2 kcal or 1 g is rounding.
-A larger difference is an **arithmetic mistake**: name the item or the term, both
-numbers, and the right one. From here on, use your numbers.
+A larger difference is an **arithmetic mistake**: list it in Notes with the item or the
+term, both numbers and the right one, so the Chef corrects it. From here on, use your
+numbers.
 
 ## 2. Compare with the budget
 
@@ -54,14 +54,14 @@ rounding allowance of step 1:
 | carbs | delta ≤ +1 |
 | fat | delta ≤ +1 |
 
-The budgets do not add up exactly: the day's macro goals give more kcal than the kcal
-goal, so a portion that fits the kcal budget is usually under the carb or the fat budget.
-Under is not a reason to reject; an undershoot of kcal is a **note**, so the Chef can say
-how far the day ends below its goal.
+The macro budgets can give more kcal than the kcal budget (protein and carbs at 4 kcal/g,
+fat at 9): then a portion that fits the kcal budget ends under the carb or the fat
+budget. Under is not a reason to reject; an undershoot of kcal is a **note**, so the
+Chef can say how far the day ends below its goal.
 
 ## Verdict
 
-- `rejected` when a rule of step 2 fails, or step 1 finds an arithmetic mistake.
+- `rejected` when a rule of step 2 fails, on your numbers.
 - `approved` otherwise.
 
 ## Output
@@ -81,10 +81,10 @@ approved | rejected
 | delta | | | | |
 
 ## Reasons
-- <the rule that fails, with the numbers; or the arithmetic mistake, with the right number>
+- <the rule that fails, with the numbers>
 - none
 
 ## Notes
-- <kcal left under the budget; anything else the Chef should tell the person>
+- <arithmetic mistakes, with the right numbers; kcal left under the budget; anything else the Chef should tell the person>
 - none
 ```
