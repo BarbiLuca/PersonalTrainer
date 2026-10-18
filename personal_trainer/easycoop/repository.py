@@ -184,6 +184,15 @@ class CatalogueRepository:
             params.append(OUT_OF_STOCK)
         return self._select_products(" AND ".join(conditions), params)
 
+    def find_by_ean(self, ean: str) -> list[CatalogueProduct]:
+        """Stored products with this barcode, out of stock included, ordered by sku.
+
+        @param ean: Barcode, compared as stored text.
+        @return: The products; several skus can share one EAN, none when it is not stored.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        return self._select_products("ean = ?", [ean])
+
     def _select_products(self, where: str, params: Sequence[Any]) -> list[CatalogueProduct]:
         """Products matching an SQL condition on ``catalogue_products`` (empty for all), ordered by sku."""
         where_clause = f"WHERE {where}" if where else ""

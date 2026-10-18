@@ -406,3 +406,15 @@ def test_sync_prices_reports_progress_per_category(tmp_path):
     service.sync_prices(on_category=lambda category, count: seen.append((category.name, count)))
 
     assert seen == [(DAIRY.name, 1), (SPORT.name, 1)]
+
+
+def test_find_by_ean_returns_every_product_with_that_ean_by_sku_out_of_stock_included(tmp_path):
+    # In the real catalogue of 2026-10-18 one EAN can sit on two or three skus.
+    service, client, repo = make_service(tmp_path, {})
+    chickpeas = replace(stored_product("3149172"), name="Ceci 100% Italiani 500 G", ean="8001120722416")
+    twin = replace(stored_product("1000001"), name="Ceci Bio 500 G", ean="8001120722416", stock_status="OUT_OF_STOCK")
+    repo.replace_all([chickpeas, twin, replace(stored_product("2000002"), ean="8000000000001")], NOW)
+
+    assert [p.sku for p in service.find_by_ean("8001120722416")] == ["1000001", "3149172"]
+    assert service.find_by_ean("8009999999999") == []
+    assert client.calls == []

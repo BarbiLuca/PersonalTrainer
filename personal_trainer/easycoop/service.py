@@ -353,6 +353,15 @@ class CatalogueService:
             prices_synced_at=max((d for d in (full_sync, prices_sync) if d is not None), default=None),
         )
 
+    def find_by_ean(self, ean: str) -> list[CatalogueProduct]:
+        """Products of the local catalogue with this barcode; reads only the database.
+
+        @param ean: Barcode, as printed on the package.
+        @return: The products ordered by sku, out of stock included; empty when none has it.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        return self._repository.find_by_ean(ean)
+
     def _crawl_category(self, category: Category, fetch: FetchPage, page_size: int) -> list[dict[str, Any]]:
         """Read all pages of one category and check them against its declared ``total_count``.
 
