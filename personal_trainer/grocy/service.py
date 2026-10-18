@@ -393,6 +393,7 @@ class GrocyService:
 
     def _delete_recipe(self, recipe_id: int, row_ids: list[int], cause: GrocyError) -> None:
         """Delete a recipe left half written, its rows first; raises ``RecipeWriteError`` if that fails."""
+        # Grocy keeps the recipes_pos rows of a deleted recipe (checked on the real instance, 2026-10-18).
         try:
             for row_id in row_ids:
                 self._client.delete_object(RECIPES_POS, row_id)
