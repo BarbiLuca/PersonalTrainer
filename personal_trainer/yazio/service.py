@@ -96,6 +96,30 @@ class YazioService:
         rows = self._client.search_products(words, settings.sex, settings.countries, settings.locales)
         return [ProductCandidate.from_api(row) for row in rows]
 
+    def find_product_by_ean(self, ean: str, settings: YazioSearchSettings) -> ProductCandidate | None:
+        """The YAZIO product carrying a barcode, found by searching the EAN as a name.
+
+        YAZIO has no barcode endpoint (``GET /products/barcode/<ean>`` answers 404, checked
+        2026-10-17), but its search matches EANs: a result is taken only if its detail lists
+        the EAN in ``eans``. Two products can share one EAN; the first in YAZIO order wins.
+
+        @param ean: Barcode digits.
+        @param settings: ``sex``, ``countries`` and ``locales`` sent with the search.
+        @return: The product with name, brand and id, or ``None`` when no result carries the EAN.
+        @throws ValueError: If ``ean`` is blank; YAZIO is not called.
+        @throws YazioAuthError: If the client is not logged in.
+        @throws YazioError: If the search or a detail read fails.
+        """
+        for candidate in self.search_products(ean, settings):
+            try:
+                detail = self._client.get_product(candidate.product_id)
+            except YazioNotFoundError:
+                # A result whose detail is gone carries no EAN to check: the next one may.
+                continue
+            if ean.strip() in (detail.get("eans") or []):
+                return candidate
+        return None
+
     def meal_entries(self, start: date, end: date) -> list[MealEntry]:
         """Every food logged in the range, day by day and meal by meal, with scaled nutrients.
 

@@ -1088,7 +1088,7 @@ def grocy_products():
     return [
         PantryProduct(
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
-            "<p>355 g a bottiglia</p>",
+            "<p>355 g a bottiglia</p>", ("8001120722416",),
         ),
         PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
     ]
@@ -1109,7 +1109,7 @@ def test_main_grocy_list_prints_one_row_per_product_without_the_description(monk
     assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
 
 
-def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypatch, capsys):
+def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barcodes(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list", "--json"], FakeGrocyService(products=grocy_products())) == 0
     assert json.loads(capsys.readouterr().out) == [
         {
@@ -1123,6 +1123,7 @@ def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypat
             "location": "Dispensa",
             "created_on": "2026-10-13",
             "description": "<p>355 g a bottiglia</p>",
+            "barcodes": ["8001120722416"],
         },
         {
             "id": 8,
@@ -1135,6 +1136,7 @@ def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypat
             "location": "Fridge",
             "created_on": "2026-10-13",
             "description": None,
+            "barcodes": [],
         },
     ]
 
@@ -1210,6 +1212,125 @@ def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monk
     assert exit_info.value.code == 2
     assert service.calls == []
 
+
+class FakeEanService:
+    """Records ``find_or_add_product`` calls and answers with ``result``, or raises ``error``."""
+
+    def __init__(self, result=None, error=None):
+        self._result, self._error = result, error
+        self.calls = []
+
+    def find_or_add_product(self, ean, location, name=None, always_home=False, note=None):
+        self.calls.append((ean, location, name, always_home, note))
+        if self._error:
+            raise self._error
+        return self._result
+
+
+def run_ean_cli(monkeypatch, argv, service):
+    import personal_trainer.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_grocy_ean_service", lambda: service)
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: pytest.fail("the EAN path must not use the plain Grocy service"))
+    return cli_module.main(argv)
+
+
+def chickpeas(yazio="ceci (Coop)", yazio_id="c9119336"):
+    from personal_trainer.grocy.models import PantryProduct
+
+    return PantryProduct(12, "ceci", False, 0, None, yazio, yazio_id, "Dispensa", date(2026, 10, 18), None, ("8001120722416",))
+
+
+def test_main_grocy_product_add_ean_without_a_name_prints_the_created_product(monkeypatch, capsys):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome.CREATED, chickpeas()))
+    argv = ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"]
+    assert run_ean_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("8001120722416", "Dispensa", None, False, None)]
+    message, header, _, row = capsys.readouterr().out.splitlines()
+    assert message == "Created product 12 'ceci' with barcode 8001120722416, mapped to YAZIO 'ceci (Coop)'."
+    assert header.split()[:2] == ["id", "name"]
+    assert row.split() == ["12", "ceci", "False", "0", "-", "ceci", "(Coop)", "c9119336", "Dispensa", "2026-10-18"]
+
+
+def test_main_grocy_product_add_ean_passes_the_name_and_the_options(monkeypatch):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome.CREATED, chickpeas()))
+    argv = ["grocy", "product", "add", "Ceci", "--ean", "8001120722416", "--location", "Dispensa", "--always-home", "--note", "x"]
+    assert run_ean_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("8001120722416", "Dispensa", "Ceci", True, "x")]
+
+
+@pytest.mark.parametrize(
+    "outcome, product, message",
+    [
+        ("created", chickpeas(None, None), "Created product 12 'ceci' with barcode 8001120722416, not found in YAZIO: "
+         "map it with 'pt grocy product update 12 --yazio ... --yazio-id ...' once it is in the diary."),
+        ("existing", chickpeas(), "Product 12 'ceci' already has barcode 8001120722416: nothing changed."),
+        ("barcode_added", chickpeas(), "Product 12 'ceci' already has the YAZIO product of barcode 8001120722416: "
+         "added the barcode."),
+    ],
+)
+def test_main_grocy_product_add_ean_says_what_it_did(monkeypatch, capsys, outcome, product, message):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome(outcome), product))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"], service) == 0
+    assert capsys.readouterr().out.splitlines()[0] == message
+
+
+def test_main_grocy_product_add_ean_invalid_input_exits_2_with_the_problems(monkeypatch, capsys):
+    from personal_trainer.grocy.service import InvalidProductError
+
+    service = FakeEanService(error=InvalidProductError(["EAN 8009999999999 is neither in YAZIO nor in the EasyCoop catalogue"]))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8009999999999", "--location", "Dispensa"], service) == 2
+    err = capsys.readouterr().err
+    assert "Nothing changed" in err
+    assert "neither in YAZIO nor in the EasyCoop catalogue" in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "--ean", "8001120722416"],
+        ["grocy", "product", "add", "--location", "Dispensa"],
+        ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa", "--yazio", "ceci (Coop)"],
+        ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa", "--yazio-id", "c9119336"],
+    ],
+)
+def test_main_grocy_product_add_malformed_ean_arguments_exit_2_before_calling_any_service(monkeypatch, argv):
+    service = FakeEanService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_ean_cli(monkeypatch, argv, service)
+    assert exit_info.value.code == 2
+    assert service.calls == []
+
+
+
+def test_main_grocy_product_add_ean_exits_5_when_the_catalogue_copy_cannot_be_read(monkeypatch, capsys):
+    import sqlite3
+
+    service = FakeEanService(error=sqlite3.OperationalError("database is locked"))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"], service) == 5
+    assert "Nothing changed, the EasyCoop catalogue copy could not be read: database is locked" in capsys.readouterr().err
+
+
+def test_main_grocy_product_add_ean_exits_2_on_missing_search_settings_before_grocy_or_yazio(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.config import ConfigError
+
+    def missing_settings():
+        raise ConfigError("YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES must be set in .env")
+
+    calls = []
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", missing_settings)
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: calls.append("grocy"))
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: calls.append("yazio"))
+    assert cli_module.main(["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"]) == 2
+    assert calls == []
+    assert "YAZIO_SEARCH_SEX" in capsys.readouterr().err
 
 RECIPE_FILE = {
     "name": "Piselli allo skyr",

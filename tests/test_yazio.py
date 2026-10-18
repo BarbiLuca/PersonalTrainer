@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from personal_trainer.config import YazioSearchSettings, YazioSettings
-from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient
+from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient, YazioNotFoundError
 from personal_trainer.yazio.models import DailyGoals, DailyIntake, ProductCandidate
 from personal_trainer.yazio.service import YazioService
 
@@ -337,6 +337,64 @@ def test_search_products_rejects_a_blank_query_without_calling_yazio(query):
     with pytest.raises(ValueError, match="query"):
         YazioService(client).search_products(query, SEARCH_SETTINGS)
     assert client.calls == []
+
+
+CHICKPEAS_EAN = "8001120722416"
+# The live search for that EAN on 2026-10-17 returned one row, "ceci" by Coop; its detail
+# carries the EAN in ``eans``.
+RAW_CHICKPEAS = {
+    "score": 100.0, "name": "ceci", "product_id": "c9119336-c651-42ef-8b01-1ca31e103341", "base_unit": "g",
+    "producer": "Coop", "is_verified": False, "countries": ["IT"], "language": "it",
+    "nutrients": {"energy.energy": 1.19, "nutrient.carb": 0.161, "nutrient.fat": 0.021, "nutrient.protein": 0.068},
+}
+
+
+class EanSearchClient(SearchClient):
+    """A search that also serves product details, with the ``eans`` given per product id."""
+
+    def __init__(self, rows, eans):
+        super().__init__(rows)
+        self.eans, self.details = eans, []
+
+    def get_product(self, product_id):
+        self.details.append(product_id)
+        if product_id not in self.eans:
+            raise YazioNotFoundError(f"product {product_id} not found (HTTP 404)")
+        return {"name": "detail", "eans": self.eans[product_id]}
+
+
+def test_find_product_by_ean_accepts_a_result_whose_detail_has_the_ean():
+    client = EanSearchClient([RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN]})
+    found = YazioService(client).find_product_by_ean(CHICKPEAS_EAN, SEARCH_SETTINGS)
+    assert client.calls == [(CHICKPEAS_EAN, "male", "IT", "it_IT")]
+    assert (found.name, found.brand, found.product_id) == ("ceci", "Coop", "c9119336-c651-42ef-8b01-1ca31e103341")
+
+
+def test_find_product_by_ean_skips_results_without_the_ean_and_takes_the_first_with_it():
+    # The live search for 8024241002618 returned two products, both with that EAN: YAZIO order wins.
+    other = {**RAW_ZUCCHINE, "product_id": "other"}
+    second = {**RAW_CHICKPEAS, "product_id": "second"}
+    eans = {"other": ["8000000000001"], RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN], "second": [CHICKPEAS_EAN]}
+    client = EanSearchClient([other, RAW_CHICKPEAS, second], eans)
+    found = YazioService(client).find_product_by_ean(CHICKPEAS_EAN, SEARCH_SETTINGS)
+    assert found.product_id == RAW_CHICKPEAS["product_id"]
+    assert client.details == ["other", RAW_CHICKPEAS["product_id"]]
+
+
+@pytest.mark.parametrize("eans", [["8000000000001"], [], None])
+def test_find_product_by_ean_is_none_when_no_result_has_the_ean(eans):
+    client = EanSearchClient([RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: eans})
+    assert YazioService(client).find_product_by_ean(CHICKPEAS_EAN, SEARCH_SETTINGS) is None
+
+
+def test_find_product_by_ean_skips_a_result_whose_detail_is_gone():
+    gone = {**RAW_CHICKPEAS, "product_id": "gone"}
+    client = EanSearchClient([gone, RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN]})
+    assert YazioService(client).find_product_by_ean(CHICKPEAS_EAN, SEARCH_SETTINGS).product_id == RAW_CHICKPEAS["product_id"]
+
+
+def test_find_product_by_ean_is_none_when_the_search_finds_nothing():
+    assert YazioService(EanSearchClient([], {})).find_product_by_ean(CHICKPEAS_EAN, SEARCH_SETTINGS) is None
 
 
 # Shapes as returned by the live API on 2026-09-23: product nutrients are per base

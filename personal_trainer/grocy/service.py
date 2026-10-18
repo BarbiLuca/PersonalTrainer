@@ -29,6 +29,7 @@ QUANTITY_UNITS = "quantity_units"
 USERFIELDS = "userfields"
 RECIPES = "recipes"
 RECIPES_POS = "recipes_pos"
+PRODUCT_BARCODES = "product_barcodes"
 # Grocy also stores meal plan days as recipes; the ones people write are of this type.
 NORMAL_RECIPE = "normal"
 # A Grocy recipe is a record only: "Consuma" (consume) would take off the stock grams
@@ -77,7 +78,7 @@ class InvalidRecipeError(InvalidInputError):
 
 
 class ProductWriteError(GrocyError):
-    """A product was created but its userfields could not be written, and deleting it failed too."""
+    """A product was created but its userfields or barcode could not be written, and deleting it failed too."""
 
 
 class RecipeWriteError(GrocyError):
@@ -140,14 +141,15 @@ class GrocyService:
         return SetupResult(created=created, existing=existing)
 
     def add_product(self, product: NewProduct) -> int:
-        """Create a pantry product in grams, with its userfields and its note as description; no quantity.
+        """Create a pantry product in grams, with its userfields, its note as description and its
+        barcode, if any; no quantity.
 
         @param product: The product to create.
         @return: Id of the created product.
         @throws InvalidProductError: If a check fails; nothing is written.
         @throws GrocyAuthError: If the API key is rejected.
         @throws GrocyApiError: If Grocy refuses a read or a write; a product created before
-            its userfields failed is deleted again.
+            its userfields or its barcode failed is deleted again.
         @throws ProductWriteError: If that deletion fails too; the message names the command to run.
         """
         problems: list[str] = []
@@ -167,20 +169,54 @@ class GrocyService:
         userfields: dict[str, Any] = {ALWAYS_HOME: _checkbox(product.always_home)}
         if yazio:
             userfields = {YAZIO: yazio, YAZIO_ID: yazio_id, **userfields}
+        barcode = _clean(product.barcode)
         try:
             self._client.set_userfields(PRODUCTS, product_id, userfields)
+            if barcode:
+                self._create_barcode(product_id, barcode)
         except GrocyError as exc:
             # A product without its userfields would be wrongly counted as not always
-            # at home and never matched to the diary: take it back out.
+            # at home and never matched to the diary, and one without its barcode would
+            # be created again by the next 'product add --ean': take it back out.
             try:
                 self._client.delete_object(PRODUCTS, product_id)
             except GrocyError as cleanup_exc:
                 raise ProductWriteError(
-                    f"{exc}; product {product_id} was created without its userfields and could not be "
+                    f"{exc}; product {product_id} was created without its userfields or barcode and could not be "
                     f"deleted ({cleanup_exc}): delete it with 'pt grocy product delete {product_id}'"
                 ) from exc
             raise
         return product_id
+
+    def add_barcode(self, product_id: int, barcode: str) -> None:
+        """Add a barcode (EAN) to a product's barcodes.
+
+        @param product_id: Id of the product.
+        @param barcode: The barcode; surrounding spaces are ignored.
+        @throws InvalidProductError: If no product has this id or the barcode is blank; nothing is written.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses the read or the write.
+        """
+        code = _clean(barcode)
+        if not code:
+            raise InvalidProductError(["the barcode is empty"])
+        _find_product(self._client.get_objects(PRODUCTS), product_id)
+        self._create_barcode(product_id, code)
+
+    def find_product_by_barcode(self, barcode: str) -> PantryProduct | None:
+        """The pantry product with this barcode among its barcodes.
+
+        @param barcode: The barcode; surrounding spaces are ignored.
+        @return: The product as ``list_products`` gives it, or ``None`` when no product has it.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read, or names no time zone this machine knows.
+        """
+        code = _clean(barcode)
+        return next((product for product in self.list_products() if code in product.barcodes), None)
+
+    def _create_barcode(self, product_id: int, barcode: str) -> None:
+        # Grocy fills the barcode's unit (qu_id) with the product's own (checked 2026-10-18).
+        self._client.create_object(PRODUCT_BARCODES, {"product_id": product_id, "barcode": barcode})
 
     def product_setup_problems(self, location: str) -> list[str]:
         """What keeps ``add_product`` from creating products at this location: a missing location or gram unit.
@@ -258,7 +294,7 @@ class GrocyService:
 
     def list_products(self) -> list[PantryProduct]:
         """Every product of the pantry with its userfields, grams in stock, nearest due date,
-        location and local creation day.
+        location, local creation day and barcodes.
 
         @return: Products sorted by name, case ignored.
         @throws GrocyAuthError: If the API key is rejected.
@@ -266,9 +302,18 @@ class GrocyService:
         """
         locations = {int(location["id"]): location["name"] for location in self._client.get_objects(LOCATIONS)}
         stock = {int(row["product_id"]): row for row in self._client.get_stock()}
+        barcodes: dict[int, list[str]] = {}
+        for row in sorted(self._client.get_objects(PRODUCT_BARCODES), key=lambda row: int(row["id"])):
+            barcodes.setdefault(int(row["product_id"]), []).append(str(row["barcode"]))
         instance_zone = self._instance_zone()
         products = [
-            self._to_pantry_product(row, stock.get(int(row["id"])), locations, self._created_on(row, instance_zone))
+            self._to_pantry_product(
+                row,
+                stock.get(int(row["id"])),
+                locations,
+                self._created_on(row, instance_zone),
+                tuple(barcodes.get(int(row["id"]), ())),
+            )
             for row in self._client.get_objects(PRODUCTS)
         ]
         return sorted(products, key=lambda product: product.name.casefold())
@@ -459,7 +504,11 @@ class GrocyService:
 
     @staticmethod
     def _to_pantry_product(
-        row: dict[str, Any], stock: dict[str, Any] | None, locations: dict[int, str], created_on: date
+        row: dict[str, Any],
+        stock: dict[str, Any] | None,
+        locations: dict[int, str],
+        created_on: date,
+        barcodes: tuple[str, ...],
     ) -> PantryProduct:
         # The userfields of a product never edited since its creation can be null.
         userfields = row.get("userfields") or {}
@@ -482,6 +531,7 @@ class GrocyService:
             location=locations.get(int(row["location_id"])) if row.get("location_id") is not None else None,
             created_on=created_on,
             description=row.get("description") or None,
+            barcodes=barcodes,
         )
 
 
