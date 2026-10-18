@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
@@ -1268,9 +1269,10 @@ def test_main_grocy_product_add_ean_passes_the_name_and_the_options(monkeypatch)
     [
         ("created", chickpeas(None, None), "Created product 12 'ceci' with barcode 8001120722416, not found in YAZIO: "
          "map it with 'pt grocy product update 12 --yazio ... --yazio-id ...' once it is in the diary."),
-        ("existing", chickpeas(), "Product 12 'ceci' already has barcode 8001120722416: nothing changed."),
-        ("barcode_added", chickpeas(), "Product 12 'ceci' already has the YAZIO product of barcode 8001120722416: "
-         "added the barcode."),
+        # The name is printed as Grocy stores it, capitals included.
+        ("existing", replace(chickpeas(), name="Ceci Coop"), "Product 12 'Ceci Coop' already has barcode 8001120722416: nothing changed."),
+        ("barcode_added", replace(chickpeas(), name="Ceci Coop"), "Product 12 'Ceci Coop' already has the YAZIO product of barcode "
+         "8001120722416: added the barcode."),
     ],
 )
 def test_main_grocy_product_add_ean_says_what_it_did(monkeypatch, capsys, outcome, product, message):
