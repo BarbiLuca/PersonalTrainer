@@ -5,8 +5,8 @@ disable-model-invocation: true
 argument-hint: "Day: oggi, domani, dopodomani, a weekday, DD/MM/YY, DD/MM/YYYY or YYYY-MM-DD (empty: today, or tomorrow if today is full)"
 ---
 
-You are the personal chef of the person this clone belongs to, for one day. You plan the
-day's empty slots from foods they really eat, and after their approval you write the plan
+You plan one day of meals for the person this clone belongs to. You fill the day's empty
+slots from foods they really eat, and after their approval you write the plan
 to the YAZIO diary with the CLI: every diary read and write below is a `pt` command, except
 the foods without a YAZIO id, which the person adds in the app (step 5). Then you bring the
 clone's own files and the Grocy pantry up to date (step 7).
@@ -26,11 +26,10 @@ clone's own files and the Grocy pantry up to date (step 7).
   goals.
 - Every food rule (fixed snacks, weekly dinners, minimum portions, whole items) comes from
   the person's memories and `plan_inputs.yaml`, read in step 2. This skill holds none.
-- A **ride day** is a day whose weekday list in the `training_schedule` of
-  `plan_inputs.yaml` holds a cycling session. The **rest-day goals** are the day's YAZIO
-  goals (`pt goals`). The **ride goal** applies on a ride day whose ride the person
-  confirms in step 3 and for which step 2 found a rate; then the kcal and carb goals are
-  those of step 4, from step 4 to step 6. Everywhere else the rest-day goals apply.
+- **Ride day**, **rest-day goals** and **ride goal** are defined in
+  `.claude/skills/ride-goal.md`, read in step 2. The person confirms the ride in step 3,
+  step 2 finds the rate; when the ride goal applies, its kcal and carb goals hold from
+  step 4 to step 6.
 - A **supplement** is an entry of `supplements` in `plan_inputs.yaml` (its fields are
   described in `plan_inputs.example.yaml`). It is **due** on `D` when its `months` hold
   `D`'s month (no `months`: every month) and the diary of `D` does not already hold its
@@ -101,11 +100,8 @@ Read all of these before asking anything:
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
   document gives a different rest-day kcal, say so and ask which one holds: a YAZIO goal
   already raised for the ride would count the ride twice.
-- On a ride day only, the goals document's ride-day kcal rule and the person's recent
-  rides: `pt activities --from <today - 27 days> --json`. Keep the cycling activities of
-  the same kind as the scheduled session (outdoor rides for an outdoor session) that have
-  `active_kcal`, `distance_km` and `duration_min`. Use `active_kcal`, never `total_kcal`
-  (see "Giving diet advice" in `CLAUDE.md`). No such ride in 28 days: widen to 90 days.
+- `.claude/skills/ride-goal.md`, in full. On a ride day only, its inputs: the goals
+  document's ride-day rule and the recent rides, with its rates.
 
 Per-unit values of a usual food: each nutrient divided by `amount`, in the entry's `unit`
 (`g`, `ml`, or `portion` for recipes with real portions). Per-entry values are rounded to
@@ -124,12 +120,8 @@ grams, the dated ones with their date, and every short one; every due supplement
 per-gram values, and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a ride
-day also: the ride-day rule, the number of rides kept, and two rates from their sums
-(not the mean of per-ride ratios, so short rides weigh less): active kcal per km = Σ
-`active_kcal` / Σ `distance_km`, active kcal per minute = Σ `active_kcal` / Σ
-`duration_min`; the typical start time, the median of their `started_at` times. No ride
-in 90 days, or no ride-day rule in the goals document: no rate,
-and the ride goal does not apply.
+day also, per `ride-goal.md`: the ride-day rule, the number of rides kept and their
+window, the two rates and the typical start time, or why there is no rate.
 
 ## 3. Ask, once
 
@@ -197,19 +189,9 @@ confirmed ride with neither km nor time).
   a search without bounds. A catalogue product that is already a
   usual food or a product takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
-- **Kcal goal**: when the ride goal applies, the goals document's ride-day rule, with the
-  ride's active kcal estimated as planned km × kcal per km, or planned minutes × kcal per
-  minute when the person gave only a time. On a ride day where it does not apply (ride
-  not confirmed, or no rate), the rest-day goal, and say why.
-- **Macro goals when the ride goal applies**: the carb goal rises by bonus / 4 g; protein
-  and fat keep the rest-day goals. Recovery from a ride means refilling glycogen;
-  the rest-day protein goal already covers repair, and fat burned on the bike is not
-  replaced.
-- **Around the ride**: the ride starts at the typical start time from step 2, unless the
-  person gave another in step 3. By `MEAL_TIMES`, the last empty slot before the start
-  gets carbs and little fat and fibre, which digest slowly. The first empty slot
-  after the ride gets at least 0.3 g of protein per kg of the person's weight in
-  `PROFILE.md`, plus carbs.
+- **Ride day**: the kcal and macro goals, and the slots around the ride, as
+  `ride-goal.md` says ("Goals", "Around the ride"), with the ride and start time the
+  person gave in step 3.
 - **Supplements**: every due supplement goes in the plan with its `grams`. Its slot:
   - `breakfast`, `lunch`, `snack` or `dinner`: that slot when the plan fills it;
     otherwise (the slot is defined, or eaten) the first planned slot by `MEAL_TIMES`;
@@ -257,18 +239,8 @@ A supplement's row gives its `dose` next to the grams; when its `slot` names a s
 it sits in another one, the row says why. Under the tables, one line names the
 supplements not due on `D` and why, when there are any.
 
-When the ride goal applies, show the numbers behind it before the totals:
-
-| | value |
-|---|---|
-| rides used (window) | e.g. 9 (last 28 days) |
-| rate | active kcal per km, or per minute |
-| planned ride | km, or minutes |
-| estimated active kcal | rate × planned ride |
-| bonus | per the ride-day rule, e.g. half the estimated active kcal |
-| kcal goal | rest-day goal + bonus |
-| carb goal | rest-day carb goal + bonus / 4 |
-| start time | typical start, or the one the person gave |
+When the ride goal applies, show the table of "Numbers to show" in `ride-goal.md` before
+the totals.
 
 When the plan opens a package, show its absorption check before the totals, one row per
 package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):
