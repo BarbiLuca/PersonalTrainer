@@ -109,7 +109,8 @@ the sandbox disabled there.
    the person say is at home. A **shopping plan** may use any catalogue product; make
    one only when the person says they are going shopping or asks to optimise cost.
    When unsure which, ask "devi andare a fare la spesa?". A `/chef` Recipe is always a
-   shopping plan, with the pantry's foods as the ingredients to prefer. In a shopping plan:
+   shopping plan, with the pantry's foods as the ingredients to prefer. In a shopping
+   plan:
    - optimised on cost: run `catalog sync --prices-only` first; if it fails, use the
      stored prices and give their date;
    - in SQL a promo stays in `special_price` outside its dates: quote it only while
@@ -191,8 +192,9 @@ entries and plans written ahead for later days are left out (README, "Usage").
    add`, with the location where it is kept (names as `grocy list` shows them; ask when
    unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
    when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
-   instead of the YAZIO product, which it finds from the EAN. Then load its grams as in
-   rule 3.
+   instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
+   says so and exits with code 2): add the food without `--ean`. Then load its grams as
+   in rule 3.
 3. A purchase: `grocy stock add ID GRAMS`, in grams (drained weight for cans, the grams
    logged in YAZIO), with `--best-before` the printed date for a perishable. Ask for the
    package grams and, for perishables, the printed date when the diary or YAZIO product
@@ -201,9 +203,10 @@ entries and plans written ahead for later days are left out (README, "Usage").
    `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
    window as already eaten, so when today's diary holds a portion of it not eaten yet (a
    plan written ahead), pass the counted grams minus that portion.
-5. A product the person created in Grocy without `yazio_id` gets it from the diary at
-   the first chance: `grocy product update ID --yazio "Name (Brand)" --yazio-id ID`, the
-   `food_id` of `meals --json`. Until then the sync cannot take its grams off.
+5. A product without `yazio_id` (created by the person in Grocy, or by `--ean` for an
+   EAN YAZIO lacks) gets it from the diary at the first chance: `grocy product update
+   ID --yazio "Name (Brand)" --yazio-id ID`, the `food_id` of `meals --json`. Until
+   then the sync cannot take its grams off.
 6. The `description` holds notes on the food (package grams, values per 100 g) and the
    rule reference of an adopted rule ("Nutritionist"). Grocy stores it as HTML
    (Summernote editor): the CLI writes plain text, but one the person edited in the
