@@ -957,7 +957,7 @@ def render_recipes(recipes: Sequence[GrocyRecipe]) -> str:
     blocks: list[str] = []
     for recipe in recipes:
         servings = "serving" if recipe.base_servings == 1 else "servings"
-        lines = [f"{recipe.id}  {recipe.name}  ({recipe.base_servings} {servings})"]
+        lines = [f"{recipe.id}  {recipe.name}  ({recipe.base_servings:g} {servings})"]
         width = max((len(f"{line.grams:g}") for line in recipe.ingredients), default=0)
         lines += [
             f"    {line.grams:>{width}g} g  {line.product or 'deleted product'} (product {line.product_id})"

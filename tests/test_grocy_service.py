@@ -463,6 +463,12 @@ KONJAC_RECIPE = {"id": 1, "name": "Noodles di konjac con pollo, piselli e ceci",
         ({"steps": []}, "steps must be a list of one or more non-empty texts"),
         ({"source_url": ""}, "source_url must be a non-empty text or null"),
         ({"per_serving": {"kcal": 210, "protein_g": 18}}, "per_serving needs carbs_g, fat_g as numbers of 0 or more"),
+        # json.load reads NaN and Infinity as floats, which pass any comparison with 0 they should fail.
+        (
+            {"per_serving": {**RECIPE["per_serving"], "kcal": float("nan")}},
+            "per_serving needs kcal as numbers of 0 or more",
+        ),
+        ({"ingredients": [{"product_id": 9, "grams": float("inf")}]}, "ingredient 1: grams must be a number above 0, not inf"),
     ],
 )
 def test_add_recipe_rejects_invalid_input_without_writing(changes, problem):
@@ -557,3 +563,9 @@ def test_list_recipes_reads_back_a_recipe_just_added():
     assert GrocyService(client).list_recipes() == [
         GrocyRecipe(recipe_id, "Piselli allo skyr", 2, [RecipeLine(9, "Piselli", 280), RecipeLine(8, "Skyr", 150.5)], RECIPE_DESCRIPTION)
     ]
+
+
+def test_list_recipes_keeps_a_fraction_of_servings():
+    # Grocy stores base_servings as a decimal number: 1.5 set in the UI must not read 1.
+    recipes = [{**KONJAC_RECIPE, "base_servings": 1.5}, {**KONJAC_RECIPE, "id": 2, "name": "Avena", "base_servings": 2.0}]
+    assert [r.base_servings for r in GrocyService(cookbook(recipes)).list_recipes()] == [2, 1.5]

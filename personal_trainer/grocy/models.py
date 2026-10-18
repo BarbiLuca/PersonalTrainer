@@ -181,6 +181,6 @@ class GrocyRecipe:
 
     id: int
     name: str
-    base_servings: int
+    base_servings: float  # Grocy stores a decimal number; a whole one reads as an int
     ingredients: list[RecipeLine]
     description: str | None  # plain text when written by the CLI, HTML once edited in the Grocy UI

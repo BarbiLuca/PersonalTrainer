@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, tzinfo
 from typing import Any, Mapping, TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -335,7 +336,7 @@ class GrocyService:
             GrocyRecipe(
                 id=int(recipe["id"]),
                 name=recipe["name"],
-                base_servings=int(recipe["base_servings"]),
+                base_servings=_number(recipe["base_servings"]),
                 ingredients=[
                     RecipeLine(int(row["product_id"]), names.get(int(row["product_id"])), _number(row["amount"]))
                     for row in sorted(rows, key=lambda row: int(row["id"]))
@@ -351,8 +352,8 @@ class GrocyService:
     def _checked_recipe(
         self, raw: Mapping[str, Any], products: dict[int, dict[str, Any]], problems: list[str]
     ) -> NewRecipe | None:
-        """The recipe file as a ``NewRecipe``; adds one problem per failed check, ``None`` if any failed."""
-        before = len(problems)
+        """The recipe file as a ``NewRecipe``; adds one problem per failed check to an empty
+        ``problems``, ``None`` if any failed."""
         name = raw.get("name")
         if isinstance(name, str):
             name = self._checked_name(name, self._client.get_objects(RECIPES), problems, noun="recipe")
@@ -370,8 +371,9 @@ class GrocyService:
             problems.append("steps must be a list of one or more non-empty texts")
         per_serving = _serving_values(raw.get("per_serving"), problems)
         ingredients = _ingredients(raw.get("ingredients"), products, problems)
+        # The isinstance checks only repeat failed checks above, for the type checker.
         if (
-            len(problems) > before
+            problems
             or not isinstance(name, str)
             or not _is_int(base_servings)
             or day is None
@@ -512,7 +514,8 @@ def _is_int(value: Any) -> TypeGuard[int]:
 
 
 def _is_number(value: Any) -> TypeGuard[float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    # json.load reads NaN and Infinity, which pass the comparisons with 0 they should fail.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _recipe_day(value: Any, problems: list[str]) -> date | None:
