@@ -317,6 +317,71 @@ def test_add_product_names_the_delete_command_when_the_cleanup_fails_too():
         GrocyService(client).add_product(NewProduct(name="Ceci", location="Dispensa"))
 
 
+CHICKPEAS_EAN = "8001120722416"
+
+
+def barcode(row_id, product_id, code):
+    # Shape of a product_barcodes row on the real instance (2026-10-18): Grocy fills qu_id itself.
+    return {"id": row_id, "product_id": product_id, "barcode": code, "qu_id": 4, "amount": None, "note": None}
+
+
+def test_list_products_gives_each_product_its_barcodes():
+    client = pantry()
+    client.objects["product_barcodes"] = [barcode(1, 9, CHICKPEAS_EAN), barcode(2, 7, "8000000000001"), barcode(3, 9, "8000000000002")]
+    barcodes = {p.name: p.barcodes for p in GrocyService(client).list_products()}
+    assert barcodes == {"Piselli": (CHICKPEAS_EAN, "8000000000002"), "Sciroppo Zero": ("8000000000001",), "Skyr": ()}
+
+
+def test_find_product_by_barcode_gives_the_product_or_none():
+    client = pantry()
+    client.objects["product_barcodes"] = [barcode(1, 9, CHICKPEAS_EAN)]
+    service = GrocyService(client)
+    assert service.find_product_by_barcode(f" {CHICKPEAS_EAN} ").id == 9
+    assert service.find_product_by_barcode("8000000000001") is None
+    assert client.writes == []
+
+
+def test_find_product_by_barcode_ignores_a_barcode_of_a_deleted_product():
+    client = pantry()
+    client.objects["product_barcodes"] = [barcode(1, 99, CHICKPEAS_EAN)]
+    assert GrocyService(client).find_product_by_barcode(CHICKPEAS_EAN) is None
+
+
+def test_add_barcode_adds_it_to_the_product():
+    client = pantry()
+    GrocyService(client).add_barcode(9, f" {CHICKPEAS_EAN} ")
+    assert client.writes == [("create_object", "product_barcodes", {"product_id": 9, "barcode": CHICKPEAS_EAN})]
+    assert GrocyService(client).find_product_by_barcode(CHICKPEAS_EAN).name == "Piselli"
+
+
+@pytest.mark.parametrize(
+    "product_id, code, problem",
+    [(99, CHICKPEAS_EAN, "no product with id 99"), (9, "  ", "the barcode is empty")],
+)
+def test_add_barcode_rejects_invalid_input_without_writing(product_id, code, problem):
+    client = pantry()
+    with pytest.raises(InvalidProductError) as error:
+        GrocyService(client).add_barcode(product_id, code)
+    assert error.value.problems == [problem]
+    assert client.writes == []
+
+
+def test_add_product_with_a_barcode_writes_it_after_the_userfields():
+    client = pantry()
+    GrocyService(client).add_product(NewProduct(name="Ceci", location="Dispensa", barcode=CHICKPEAS_EAN))
+    assert client.writes[1:] == [
+        ("set_userfields", "products", 10, {"always_home": "0"}),
+        ("create_object", "product_barcodes", {"product_id": 10, "barcode": CHICKPEAS_EAN}),
+    ]
+
+
+def test_add_product_deletes_the_new_product_when_its_barcode_cannot_be_written():
+    client = pantry(fail_on={"create_object:product_barcodes"})
+    with pytest.raises(GrocyError, match="create_object failed"):
+        GrocyService(client).add_product(NewProduct(name="Ceci", location="Dispensa", barcode=CHICKPEAS_EAN))
+    assert [row["name"] for row in client.objects["products"]] == ["Sciroppo Zero", "Skyr", "Piselli"]
+
+
 MAPPED = {
     7: {"yazio": "Sciroppo Zero (Prozis)", "yazio_id": "a1", "always_home": "0"},
     8: {"yazio": "Skyr (Milbona)", "yazio_id": "b2", "always_home": "1"},

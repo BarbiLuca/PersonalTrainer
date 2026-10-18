@@ -88,9 +88,9 @@ command from. Values are stored in plain text: keep the file private.
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
 | `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
-| `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
-| `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
+| `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search` and `grocy product add --ean`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
 | `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
@@ -205,9 +205,19 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy setup
 
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
-# Grocy UI); create, change or delete one (locations by name, created in Grocy)
+# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy)
 .venv/bin/python -m personal_trainer.cli grocy list [--json]
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
+# A product from the barcode (EAN) on its package; the name is optional. Runs outside the
+# sandbox (it searches YAZIO; needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES) and reads
+# the EasyCoop catalogue copy. A product with that barcode: printed, nothing changes. A
+# product with the yazio_id of the YAZIO product carrying the EAN (YAZIO has no barcode
+# endpoint: the EAN is searched as a name and a result is kept only if its detail lists
+# the EAN): it gets the barcode. Otherwise a product is created at 0 g with the barcode,
+# mapped to that YAZIO product, or, when YAZIO has none, named after the catalogue product
+# with that EAN and without yazio_id. An EAN in neither, or invalid input: nothing written,
+# exit code 2. --yazio and --yazio-id do not go with --ean.
+.venv/bin/python -m personal_trainer.cli grocy product add [NAME] --ean 8001120722416 --location Dispensa [--always-home] [--note TEXT]
 .venv/bin/python -m personal_trainer.cli grocy product update 7 [--name ...] [--location ...] [--yazio ...] [--yazio-id ...] [--always-home/--no-always-home] [--note ...]
 .venv/bin/python -m personal_trainer.cli grocy product delete 7
 

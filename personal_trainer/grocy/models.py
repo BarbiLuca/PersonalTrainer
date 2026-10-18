@@ -33,6 +33,7 @@ class PantryProduct:
     ``created_on`` is the local day the product was created in Grocy: ``grocy sync``
     takes off no diary entry of an earlier day. ``description`` is the note as Grocy
     stores it: plain text when written by the CLI, HTML once edited in the Grocy UI.
+    ``barcodes`` are the product's barcodes (EANs), in the order they were added.
     """
 
     id: int
@@ -45,6 +46,7 @@ class PantryProduct:
     location: str | None
     created_on: date
     description: str | None
+    barcodes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,7 @@ class NewProduct:
     yazio_id: str | None = None
     always_home: bool = False
     note: str | None = None  # stored as the product description
+    barcode: str | None = None  # EAN stored in the product's barcodes
 
 
 @dataclass(frozen=True)
@@ -184,3 +187,19 @@ class GrocyRecipe:
     base_servings: float  # Grocy stores a decimal number; a whole one reads as an int
     ingredients: list[RecipeLine]
     description: str | None  # plain text when written by the CLI, HTML once edited in the Grocy UI
+
+
+class EanOutcome(StrEnum):
+    """What ``grocy product add --ean`` did."""
+
+    CREATED = "created"  # new product at 0 g, with the EAN as its barcode
+    EXISTING = "existing"  # a product already had the EAN among its barcodes: nothing written
+    BARCODE_ADDED = "barcode_added"  # a product already had the YAZIO id of the EAN: it got the barcode
+
+
+@dataclass(frozen=True)
+class EanProduct:
+    """The product ``grocy product add --ean`` created or found, as ``grocy list`` shows it."""
+
+    outcome: EanOutcome
+    product: PantryProduct
