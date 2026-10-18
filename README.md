@@ -231,6 +231,19 @@ pt() {
 # name (case ignored) is skipped, so a second run duplicates nothing; one left without
 # grams by a run stopped halfway gets them. --dry-run writes nothing.
 .venv/bin/python -m personal_trainer.cli grocy import [--dry-run] --location Dispensa
+
+# Grocy recipes: store a Recipe the Chef wrote and the person approved, a record only,
+# never used to take food off the stock ('Consuma' in Grocy would take off again the
+# grams `grocy sync` takes off through the diary; the description says so). RECIPE.json
+# lives in the session scratchpad, never in the repo: name, base_servings, date,
+# source_url (or null), steps, per_serving {kcal, protein_g, carbs_g, fat_g}, ingredients
+# [{product_id, grams}]. One row per ingredient in grams; an ingredient of a product always
+# at home is not checked against the stock. Invalid input (empty or already used name,
+# unknown product, no ingredients, grams 0 or less, base_servings below 1) writes nothing and
+# exits with code 2; a failed ingredient row deletes the recipe again. `recipe list`
+# prints id, name, portions, ingredients with grams and product, description.
+.venv/bin/python -m personal_trainer.cli grocy recipe add RECIPE.json
+.venv/bin/python -m personal_trainer.cli grocy recipe list [--json]
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -339,7 +352,8 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
-  grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
+  grocy/            Grocy pantry client, models, service (instance setup, product list and edits,
+                    recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
 .claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone

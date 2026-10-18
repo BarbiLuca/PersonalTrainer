@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, tzinfo
-from typing import Any
+from typing import Any, Mapping, TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from personal_trainer.grocy.client import GrocyApiError, GrocyClient, GrocyError
-from personal_trainer.grocy.models import NewProduct, PantryProduct, ProductChanges, SetupResult, UserfieldSpec
+from personal_trainer.grocy.models import (
+    GrocyRecipe,
+    NewProduct,
+    NewRecipe,
+    PantryProduct,
+    ProductChanges,
+    RecipeIngredient,
+    RecipeLine,
+    ServingValues,
+    SetupResult,
+    UserfieldSpec,
+)
 
 # Every pantry quantity is in grams: products use this unit for stock and purchase.
 GRAM_UNIT = "g"
@@ -15,6 +27,17 @@ PRODUCTS = "products"
 LOCATIONS = "locations"
 QUANTITY_UNITS = "quantity_units"
 USERFIELDS = "userfields"
+RECIPES = "recipes"
+RECIPES_POS = "recipes_pos"
+# Grocy also stores meal plan days as recipes; the ones people write are of this type.
+NORMAL_RECIPE = "normal"
+# A Grocy recipe is a record only: "Consuma" (consume) would take off the stock grams
+# that ``grocy sync`` already takes off through the diary.
+NO_CONSUME_WARNING = (
+    "ATTENZIONE: non usare 'Consuma' su questa ricetta: le quantità le scala già la sincronizzazione con YAZIO, "
+    "si sottrarrebbero due volte. Registra il pasto in YAZIO come sempre."
+)
+SERVING_KEYS = ("kcal", "protein_g", "carbs_g", "fat_g")
 USERFIELD_TEXT = "text-single-line"
 USERFIELD_CHECKBOX = "checkbox"
 # Userfield names of the products.
@@ -34,8 +57,8 @@ CHECKED = "1"
 UNCHECKED = "0"
 
 
-class InvalidProductError(ValueError):
-    """A product command failed validation before any write; ``problems`` lists every failed check."""
+class InvalidInputError(ValueError):
+    """A pantry command failed validation before any write; ``problems`` lists every failed check."""
 
     def __init__(self, problems: list[str]) -> None:
         """
@@ -45,8 +68,20 @@ class InvalidProductError(ValueError):
         self.problems = problems
 
 
+class InvalidProductError(InvalidInputError):
+    """A product command failed validation before any write."""
+
+
+class InvalidRecipeError(InvalidInputError):
+    """A recipe file failed validation before any write."""
+
+
 class ProductWriteError(GrocyError):
     """A product was created but its userfields could not be written, and deleting it failed too."""
+
+
+class RecipeWriteError(GrocyError):
+    """A Grocy recipe was created but an ingredient row could not be written, and deleting it failed too."""
 
 
 class GrocyService:
@@ -238,6 +273,137 @@ class GrocyService:
         ]
         return sorted(products, key=lambda product: product.name.casefold())
 
+    def add_recipe(self, raw: Mapping[str, Any]) -> int:
+        """Store an approved Recipe as a Grocy recipe: the record, then one gram row per ingredient.
+
+        The description holds the day, the steps, the values per portion, the source and
+        the warning not to use "Consuma" on it. An ingredient of a product always at home
+        is not checked against the stock, which such a product does not keep.
+
+        @param raw: The parsed ``RECIPE.json``: ``name``, ``base_servings``, ``date``,
+            ``source_url``, ``steps``, ``per_serving``, ``ingredients``.
+        @return: Id of the created Grocy recipe.
+        @throws InvalidRecipeError: If a check fails; nothing is written.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read or a write; a recipe created before an
+            ingredient row failed is deleted again, with the rows already written.
+        @throws RecipeWriteError: If that deletion fails too; the message names the recipe to delete.
+        """
+        products = {int(row["id"]): row for row in self._client.get_objects(PRODUCTS)}
+        problems: list[str] = []
+        recipe = self._checked_recipe(raw, products, problems)
+        unit_id = self._gram_unit_id(problems)
+        if problems or recipe is None:
+            raise InvalidRecipeError(problems)
+
+        payload = {
+            "name": recipe.name,
+            "description": _recipe_description(recipe),
+            "base_servings": recipe.base_servings,
+            "desired_servings": recipe.base_servings,
+        }
+        recipe_id = int(self._client.create_object(RECIPES, payload)["created_object_id"])
+        row_ids: list[int] = []
+        try:
+            for ingredient in recipe.ingredients:
+                userfields = products[ingredient.product_id].get("userfields") or {}
+                row = {
+                    "recipe_id": recipe_id,
+                    "product_id": ingredient.product_id,
+                    "amount": ingredient.grams,
+                    "qu_id": unit_id,
+                    "not_check_stock_fulfillment": 1 if userfields.get(ALWAYS_HOME) == CHECKED else 0,
+                }
+                row_ids.append(int(self._client.create_object(RECIPES_POS, row)["created_object_id"]))
+        except GrocyError as exc:
+            # Half a recipe would be proposed again with ingredients missing: take it back out.
+            self._delete_recipe(recipe_id, row_ids, exc)
+            raise
+        return recipe_id
+
+    def list_recipes(self) -> list[GrocyRecipe]:
+        """Every Grocy recipe with its ingredient rows and the names of their products.
+
+        Meal plan days, which Grocy stores as recipes of another type, are left out.
+
+        @return: Recipes sorted by name, case ignored; ingredients in the order they were written.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read.
+        """
+        names = {int(row["id"]): str(row["name"]) for row in self._client.get_objects(PRODUCTS)}
+        rows = self._client.get_objects(RECIPES_POS)
+        recipes = [
+            GrocyRecipe(
+                id=int(recipe["id"]),
+                name=recipe["name"],
+                base_servings=_number(recipe["base_servings"]),
+                ingredients=[
+                    RecipeLine(int(row["product_id"]), names.get(int(row["product_id"])), _number(row["amount"]))
+                    for row in sorted(rows, key=lambda row: int(row["id"]))
+                    if int(row["recipe_id"]) == int(recipe["id"])
+                ],
+                description=recipe.get("description") or None,
+            )
+            for recipe in self._client.get_objects(RECIPES)
+            if recipe.get("type", NORMAL_RECIPE) == NORMAL_RECIPE
+        ]
+        return sorted(recipes, key=lambda recipe: recipe.name.casefold())
+
+    def _checked_recipe(
+        self, raw: Mapping[str, Any], products: dict[int, dict[str, Any]], problems: list[str]
+    ) -> NewRecipe | None:
+        """The recipe file as a ``NewRecipe``; adds one problem per failed check to an empty
+        ``problems``, ``None`` if any failed."""
+        name = raw.get("name")
+        if isinstance(name, str):
+            name = self._checked_name(name, self._client.get_objects(RECIPES), problems, noun="recipe")
+        else:
+            problems.append("name must be text")
+        base_servings = raw.get("base_servings")
+        if not (_is_int(base_servings) and base_servings >= 1):
+            problems.append(f"base_servings must be a whole number of 1 or more, not {base_servings!r}")
+        day = _recipe_day(raw.get("date"), problems)
+        source_url = raw.get("source_url")
+        if source_url is not None and not (isinstance(source_url, str) and source_url.strip()):
+            problems.append("source_url must be a non-empty text or null")
+        steps = raw.get("steps")
+        if not (isinstance(steps, list) and steps and all(isinstance(step, str) and step.strip() for step in steps)):
+            problems.append("steps must be a list of one or more non-empty texts")
+        per_serving = _serving_values(raw.get("per_serving"), problems)
+        ingredients = _ingredients(raw.get("ingredients"), products, problems)
+        # The isinstance checks only repeat failed checks above, for the type checker.
+        if (
+            problems
+            or not isinstance(name, str)
+            or not _is_int(base_servings)
+            or day is None
+            or not isinstance(steps, list)
+            or per_serving is None
+        ):
+            return None
+        return NewRecipe(
+            name=name,
+            base_servings=base_servings,
+            day=day,
+            source_url=source_url.strip() if source_url else None,
+            steps=[step.strip() for step in steps],
+            per_serving=per_serving,
+            ingredients=ingredients,
+        )
+
+    def _delete_recipe(self, recipe_id: int, row_ids: list[int], cause: GrocyError) -> None:
+        """Delete a recipe left half written, its rows first; raises ``RecipeWriteError`` if that fails."""
+        # Grocy keeps the recipes_pos rows of a deleted recipe (checked on the real instance, 2026-10-18).
+        try:
+            for row_id in row_ids:
+                self._client.delete_object(RECIPES_POS, row_id)
+            self._client.delete_object(RECIPES, recipe_id)
+        except GrocyError as cleanup_exc:
+            raise RecipeWriteError(
+                f"{cause}; recipe {recipe_id} was created without all its ingredients and could not be deleted "
+                f"({cleanup_exc}): delete it in the Grocy UI (Recipes)"
+            ) from cause
+
     def _instance_zone(self) -> ZoneInfo:
         """The zone Grocy stamps rows in.
 
@@ -256,8 +422,10 @@ class GrocyService:
         return created.astimezone(self._local_zone).date()
 
     @staticmethod
-    def _checked_name(name: str, products: list[dict[str, Any]], problems: list[str], own_id: int | None = None) -> str:
-        """The name stripped; adds a problem if it is empty or another product already has it.
+    def _checked_name(
+        name: str, rows: list[dict[str, Any]], problems: list[str], own_id: int | None = None, noun: str = "product"
+    ) -> str:
+        """The name stripped; adds a problem if it is empty or another row already has it.
 
         Names compare ignoring case: Grocy only rejects an identical name, but two
         products differing in case are the same food entered twice.
@@ -266,9 +434,9 @@ class GrocyService:
         if not name:
             problems.append("the name is empty")
             return name
-        for row in products:
+        for row in rows:
             if row["name"].casefold() == name.casefold() and int(row["id"]) != own_id:
-                problems.append(f"a product named '{row['name']}' already exists (id {row['id']})")
+                problems.append(f"a {noun} named '{row['name']}' already exists (id {row['id']})")
         return name
 
     def _location_id(self, name: str, problems: list[str]) -> int | None:
@@ -339,6 +507,72 @@ def _check_yazio_pair(yazio: str | None, yazio_id: str | None, problems: list[st
     # one without the other is half a mapping.
     if bool(yazio) != bool(yazio_id):
         problems.append("yazio and yazio_id go together: give both or neither")
+
+
+def _is_int(value: Any) -> TypeGuard[int]:
+    # JSON true is a Python int too, and must not pass as 1 portion.
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> TypeGuard[float]:
+    # json.load reads NaN and Infinity, which pass the comparisons with 0 they should fail.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _recipe_day(value: Any, problems: list[str]) -> date | None:
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    problems.append(f"date must be a day YYYY-MM-DD, not {value!r}")
+    return None
+
+
+def _serving_values(value: Any, problems: list[str]) -> ServingValues | None:
+    if not isinstance(value, dict):
+        problems.append(f"per_serving must be an object with {', '.join(SERVING_KEYS)}")
+        return None
+    bad = [key for key in SERVING_KEYS if not _is_number(value.get(key)) or value[key] < 0]
+    if bad:
+        problems.append(f"per_serving needs {', '.join(bad)} as numbers of 0 or more")
+        return None
+    return ServingValues(**{key: value[key] for key in SERVING_KEYS})
+
+
+def _ingredients(value: Any, products: dict[int, dict[str, Any]], problems: list[str]) -> list[RecipeIngredient]:
+    if not isinstance(value, list) or not value:
+        problems.append("the recipe has no ingredients")
+        return []
+    ingredients: list[RecipeIngredient] = []
+    for number, raw in enumerate(value, start=1):
+        product_id = raw.get("product_id") if isinstance(raw, dict) else None
+        grams = raw.get("grams") if isinstance(raw, dict) else None
+        if not _is_int(product_id):
+            problems.append(f"ingredient {number}: product_id must be a Grocy product id, not {product_id!r}")
+        elif product_id not in products:
+            problems.append(f"ingredient {number}: no product with id {product_id}")
+        if not (_is_number(grams) and grams > 0):
+            problems.append(f"ingredient {number}: grams must be a number above 0, not {grams!r}")
+        elif _is_int(product_id) and product_id in products:
+            ingredients.append(RecipeIngredient(product_id, grams))
+    return ingredients
+
+
+def _recipe_description(recipe: NewRecipe) -> str:
+    """The description of a Grocy recipe, in Italian like the Grocy UI, one part per line."""
+    servings = "porzione" if recipe.base_servings == 1 else "porzioni"
+    values = recipe.per_serving
+    parts = [
+        f"Ricetta del {recipe.day.isoformat()}, per {recipe.base_servings} {servings}.",
+        "Passaggi: " + " ".join(f"{number}. {step}" for number, step in enumerate(recipe.steps, start=1)),
+        f"Per porzione: {values.kcal:g} kcal, {values.protein_g:g} g proteine, {values.carbs_g:g} g carboidrati, "
+        f"{values.fat_g:g} g grassi.",
+    ]
+    if recipe.source_url:
+        parts.append(f"Fonte: {recipe.source_url}")
+    parts.append(NO_CONSUME_WARNING)
+    return "\n".join(parts)
 
 
 def _number(value: Any) -> float:

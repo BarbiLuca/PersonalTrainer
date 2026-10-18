@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from personal_trainer.grocy.client import GrocyApiError, GrocyError
-from personal_trainer.grocy.models import NewProduct, PantryProduct, ProductChanges, SetupResult
-from personal_trainer.grocy.service import GrocyService, InvalidProductError
+from personal_trainer.grocy.models import GrocyRecipe, NewProduct, PantryProduct, ProductChanges, RecipeLine, SetupResult
+from personal_trainer.grocy.service import GrocyService, InvalidProductError, InvalidRecipeError, RecipeWriteError
 
 # The instance as found on 2026-10-15: two Italian units, no userfields.
 STOCK_UNITS = [{"id": 2, "name": "Pezzo"}, {"id": 3, "name": "Pacco"}]
@@ -20,7 +20,8 @@ class FakeClient:
     """In-memory Grocy: objects by entity, product userfields by id, and the ``/stock`` rows.
 
     ``get_objects("products")`` embeds each product's userfields, as the real instance does.
-    Every write is recorded in ``writes``; ``fail_on`` makes the named method raise.
+    Every write is recorded in ``writes``; ``fail_on`` makes the named method raise, on every
+    entity or, as ``method:entity``, on one.
     """
 
     def __init__(self, objects, userfields=None, stock=None, fail_on=(), timezone="UTC"):
@@ -96,7 +97,8 @@ class FakeClient:
             self.stock.append({"product_id": product_id, "amount": amount, "best_before_date": None})
 
     def _record(self, method, *args):
-        if method in self.fail_on:
+        # "create_object:recipes_pos" fails only the writes of that entity.
+        if method in self.fail_on or f"{method}:{args[0]}" in self.fail_on:
             raise GrocyApiError(f"Grocy API error (HTTP 500): {method} failed")
         self.writes.append((method, *args))
 
@@ -395,3 +397,175 @@ def test_delete_product_rejects_an_unknown_id_without_writing():
         GrocyService(client).delete_product(99)
     assert error.value.problems == ["no product with id 99"]
     assert client.writes == []
+
+
+# A Recipe as the Chef writes it in RECIPE.json: peas counted in grams, skyr always at home.
+RECIPE = {
+    "name": "Piselli allo skyr",
+    "base_servings": 2,
+    "date": "2026-10-18",
+    "source_url": "https://example.com/piselli-skyr",
+    "steps": ["Scalda i piselli in padella per 5 minuti.", "Togli dal fuoco e unisci lo skyr."],
+    "per_serving": {"kcal": 210, "protein_g": 18.5, "carbs_g": 20, "fat_g": 3},
+    "ingredients": [{"product_id": 9, "grams": 280}, {"product_id": 8, "grams": 150.5}],
+}
+RECIPE_DESCRIPTION = (
+    "Ricetta del 2026-10-18, per 2 porzioni.\n"
+    "Passaggi: 1. Scalda i piselli in padella per 5 minuti. 2. Togli dal fuoco e unisci lo skyr.\n"
+    "Per porzione: 210 kcal, 18.5 g proteine, 20 g carboidrati, 3 g grassi.\n"
+    "Fonte: https://example.com/piselli-skyr\n"
+    "ATTENZIONE: non usare 'Consuma' su questa ricetta: le quantità le scala già la sincronizzazione "
+    "con YAZIO, si sottrarrebbero due volte. Registra il pasto in YAZIO come sempre."
+)
+
+
+def cookbook(recipes=(), recipe_rows=(), fail_on=()):
+    """The pantry of the product tests, skyr always at home, with the given Grocy recipes."""
+    client = pantry(userfields={8: {"always_home": "1"}, 9: {"always_home": "0"}}, fail_on=fail_on)
+    client.objects["recipes"] = [dict(row) for row in recipes]
+    client.objects["recipes_pos"] = [dict(row) for row in recipe_rows]
+    return client
+
+
+def test_add_recipe_writes_the_record_and_one_gram_row_per_ingredient():
+    client = cookbook()
+    assert GrocyService(client).add_recipe(RECIPE) == 1
+    assert client.writes == [
+        (
+            "create_object",
+            "recipes",
+            {"name": "Piselli allo skyr", "description": RECIPE_DESCRIPTION, "base_servings": 2, "desired_servings": 2},
+        ),
+        # A product always at home keeps no stock: Grocy must not flag it as missing.
+        ("create_object", "recipes_pos", {"recipe_id": 1, "product_id": 9, "amount": 280, "qu_id": 4, "not_check_stock_fulfillment": 0}),
+        ("create_object", "recipes_pos", {"recipe_id": 1, "product_id": 8, "amount": 150.5, "qu_id": 4, "not_check_stock_fulfillment": 1}),
+    ]
+    assert "non usare 'Consuma'" in client.objects["recipes"][0]["description"]
+
+
+KONJAC_RECIPE = {"id": 1, "name": "Noodles di konjac con pollo, piselli e ceci", "description": "x", "base_servings": 1, "type": "normal"}
+
+
+@pytest.mark.parametrize(
+    "changes, problem",
+    [
+        ({"ingredients": [{"product_id": 99, "grams": 100}]}, "ingredient 1: no product with id 99"),
+        ({"name": "  "}, "the name is empty"),
+        (
+            {"name": "noodles di konjac con pollo, piselli e ceci"},
+            "a recipe named 'Noodles di konjac con pollo, piselli e ceci' already exists (id 1)",
+        ),
+        ({"ingredients": []}, "the recipe has no ingredients"),
+        ({"ingredients": [{"product_id": 9, "grams": 0}]}, "ingredient 1: grams must be a number above 0, not 0"),
+        ({"base_servings": 0}, "base_servings must be a whole number of 1 or more, not 0"),
+        ({"base_servings": True}, "base_servings must be a whole number of 1 or more, not True"),
+        ({"date": "18/10/2026"}, "date must be a day YYYY-MM-DD, not '18/10/2026'"),
+        ({"steps": []}, "steps must be a list of one or more non-empty texts"),
+        ({"source_url": ""}, "source_url must be a non-empty text or null"),
+        ({"per_serving": {"kcal": 210, "protein_g": 18}}, "per_serving needs carbs_g, fat_g as numbers of 0 or more"),
+        # json.load reads NaN and Infinity as floats, which pass any comparison with 0 they should fail.
+        (
+            {"per_serving": {**RECIPE["per_serving"], "kcal": float("nan")}},
+            "per_serving needs kcal as numbers of 0 or more",
+        ),
+        ({"ingredients": [{"product_id": 9, "grams": float("inf")}]}, "ingredient 1: grams must be a number above 0, not inf"),
+    ],
+)
+def test_add_recipe_rejects_invalid_input_without_writing(changes, problem):
+    client = cookbook(recipes=[KONJAC_RECIPE])
+    with pytest.raises(InvalidRecipeError) as error:
+        GrocyService(client).add_recipe({**RECIPE, **changes})
+    assert error.value.problems == [problem]
+    assert client.writes == []
+
+
+def test_add_recipe_reports_every_problem_at_once():
+    client = cookbook()
+    recipe = {**RECIPE, "name": "", "ingredients": [{"product_id": 99, "grams": -5}]}
+    with pytest.raises(InvalidRecipeError) as error:
+        GrocyService(client).add_recipe(recipe)
+    assert error.value.problems == [
+        "the name is empty",
+        "ingredient 1: no product with id 99",
+        "ingredient 1: grams must be a number above 0, not -5",
+    ]
+
+
+def test_add_recipe_without_a_source_leaves_the_source_line_out():
+    client = cookbook()
+    GrocyService(client).add_recipe({**RECIPE, "source_url": None, "base_servings": 1})
+    description = client.objects["recipes"][0]["description"]
+    assert description.startswith("Ricetta del 2026-10-18, per 1 porzione.\n")
+    assert "Fonte" not in description
+
+
+def test_add_recipe_deletes_the_recipe_and_its_rows_when_an_ingredient_cannot_be_written():
+    client = cookbook()
+    client.fail_on = {"create_object:recipes_pos"}
+    with pytest.raises(GrocyApiError, match="create_object failed"):
+        GrocyService(client).add_recipe(RECIPE)
+    assert client.writes == [("create_object", "recipes", client.created[0][1]), ("delete_object", "recipes", 1)]
+    assert client.objects["recipes"] == []
+
+
+def test_add_recipe_deletes_the_rows_already_written_before_the_failure():
+    client = cookbook()
+    service = GrocyService(client)
+    create = client.create_object
+
+    def fail_on_second_row(entity, payload):
+        if entity == "recipes_pos" and payload["product_id"] == 8:
+            raise GrocyApiError("Grocy API error (HTTP 500): create_object failed")
+        return create(entity, payload)
+
+    client.create_object = fail_on_second_row
+    with pytest.raises(GrocyApiError):
+        service.add_recipe(RECIPE)
+    assert client.writes[-2:] == [("delete_object", "recipes_pos", 1), ("delete_object", "recipes", 1)]
+    assert client.objects["recipes"] == client.objects["recipes_pos"] == []
+
+
+def test_add_recipe_names_the_recipe_to_delete_when_the_cleanup_fails_too():
+    client = cookbook(fail_on=("create_object:recipes_pos", "delete_object"))
+    with pytest.raises(RecipeWriteError, match="recipe 1 was created without all its ingredients .* delete it in the Grocy UI"):
+        GrocyService(client).add_recipe(RECIPE)
+
+
+def test_list_recipes_gives_the_ingredients_with_grams_and_product_names():
+    rows = [
+        {"id": 2, "recipe_id": 1, "product_id": 8, "amount": 150.5, "qu_id": 4},
+        {"id": 1, "recipe_id": 1, "product_id": 9, "amount": 280.0, "qu_id": 4},
+        # Its product was deleted after the recipe was written.
+        {"id": 3, "recipe_id": 1, "product_id": 42, "amount": 3, "qu_id": 4},
+        {"id": 4, "recipe_id": 5, "product_id": 7, "amount": 20, "qu_id": 4},
+    ]
+    recipes = [
+        KONJAC_RECIPE,
+        {"id": 5, "name": "avena allo sciroppo", "description": "", "base_servings": 2, "type": "normal"},
+        # Grocy keeps a meal plan day as a recipe of its own type.
+        {"id": 6, "name": "2026-10-18", "description": None, "base_servings": 1, "type": "mealplan-day"},
+    ]
+    assert GrocyService(cookbook(recipes, rows)).list_recipes() == [
+        GrocyRecipe(5, "avena allo sciroppo", 2, [RecipeLine(7, "Sciroppo Zero", 20)], None),
+        GrocyRecipe(
+            1,
+            "Noodles di konjac con pollo, piselli e ceci",
+            1,
+            [RecipeLine(9, "Piselli", 280), RecipeLine(8, "Skyr", 150.5), RecipeLine(42, None, 3)],
+            "x",
+        ),
+    ]
+
+
+def test_list_recipes_reads_back_a_recipe_just_added():
+    client = cookbook()
+    recipe_id = GrocyService(client).add_recipe(RECIPE)
+    assert GrocyService(client).list_recipes() == [
+        GrocyRecipe(recipe_id, "Piselli allo skyr", 2, [RecipeLine(9, "Piselli", 280), RecipeLine(8, "Skyr", 150.5)], RECIPE_DESCRIPTION)
+    ]
+
+
+def test_list_recipes_keeps_a_fraction_of_servings():
+    # Grocy stores base_servings as a decimal number: 1.5 set in the UI must not read 1.
+    recipes = [{**KONJAC_RECIPE, "base_servings": 1.5}, {**KONJAC_RECIPE, "id": 2, "name": "Avena", "base_servings": 2.0}]
+    assert [r.base_servings for r in GrocyService(cookbook(recipes)).list_recipes()] == [2, 1.5]

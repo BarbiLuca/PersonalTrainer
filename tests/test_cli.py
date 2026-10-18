@@ -898,11 +898,12 @@ def test_main_routes_research_to_the_pubmed_service(monkeypatch, capsys):
 
 
 class FakeGrocyService:
-    """Records the product calls; ``error`` is raised by every method."""
+    """Records the product and recipe calls; ``error`` is raised by every method."""
 
-    def __init__(self, result=None, error=None, products=()):
+    def __init__(self, result=None, error=None, products=(), recipes=()):
         self._result, self._error = result, error
         self._products = list(products)
+        self._recipes = list(recipes)
         self.calls = []
 
     def setup(self):
@@ -921,6 +922,12 @@ class FakeGrocyService:
 
     def delete_product(self, product_id):
         return self._call("delete", product_id) or "Skyr"
+
+    def add_recipe(self, recipe):
+        return self._call("add_recipe", recipe) or 2
+
+    def list_recipes(self):
+        return self._call("list_recipes") or self._recipes
 
     def _call(self, *call):
         self.calls.append(call)
@@ -1107,6 +1114,100 @@ def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monk
         run_grocy_cli(monkeypatch, argv, service)
     assert exit_info.value.code == 2
     assert service.calls == []
+
+
+RECIPE_FILE = {
+    "name": "Piselli allo skyr",
+    "base_servings": 2,
+    "date": "2026-10-18",
+    "source_url": None,
+    "steps": ["Scalda i piselli.", "Unisci lo skyr."],
+    "per_serving": {"kcal": 210, "protein_g": 18.5, "carbs_g": 20, "fat_g": 3},
+    "ingredients": [{"product_id": 9, "grams": 280}, {"product_id": 8, "grams": 150.5}],
+}
+
+
+def test_main_grocy_recipe_add_passes_the_file_and_prints_the_new_id(monkeypatch, capsys, tmp_path):
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(RECIPE_FILE), encoding="utf-8")
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service) == 0
+    assert service.calls == [("add_recipe", RECIPE_FILE)]
+    assert capsys.readouterr().out.strip() == "Created Grocy recipe 2 'Piselli allo skyr'."
+
+
+def test_main_grocy_recipe_add_invalid_recipe_exits_2_with_the_problems(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.service import InvalidRecipeError
+
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps({**RECIPE_FILE, "ingredients": []}), encoding="utf-8")
+    service = FakeGrocyService(error=InvalidRecipeError(["the recipe has no ingredients"]))
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Nothing written, invalid input:\n  the recipe has no ingredients" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [(None, "cannot read"), ("{not json", "is not valid JSON"), ("[1, 2]", "must be a JSON object")],
+)
+def test_main_grocy_recipe_add_unreadable_file_exits_2_before_calling_grocy(monkeypatch, capsys, tmp_path, content, message):
+    path = tmp_path / "recipe.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    service = FakeGrocyService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service)
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    assert service.calls == []
+
+
+def grocy_recipes():
+    from personal_trainer.grocy.models import GrocyRecipe, RecipeLine
+
+    return [
+        GrocyRecipe(
+            1,
+            "Noodles di konjac",
+            1,
+            [RecipeLine(36, "Noodles di konjac Prozis", 400), RecipeLine(26, "Olio EVO", 3), RecipeLine(42, None, 1.5)],
+            "Ricetta del 2026-10-17, per 1 porzione.\nATTENZIONE: non usare 'Consuma' su questa ricetta.",
+        ),
+        GrocyRecipe(2, "Piselli allo skyr", 2, [RecipeLine(9, "Piselli", 280)], None),
+    ]
+
+
+def test_main_grocy_recipe_list_prints_each_recipe_with_its_ingredients_and_description(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list"], FakeGrocyService(recipes=grocy_recipes())) == 0
+    assert capsys.readouterr().out == (
+        "1  Noodles di konjac  (1 serving)\n"
+        "    400 g  Noodles di konjac Prozis (product 36)\n"
+        "      3 g  Olio EVO (product 26)\n"
+        "    1.5 g  deleted product (product 42)\n"
+        "  Ricetta del 2026-10-17, per 1 porzione.\n"
+        "  ATTENZIONE: non usare 'Consuma' su questa ricetta.\n"
+        "\n"
+        "2  Piselli allo skyr  (2 servings)\n"
+        "    280 g  Piselli (product 9)\n"
+    )
+
+
+def test_main_grocy_recipe_list_json_has_the_same_fields(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list", "--json"], FakeGrocyService(recipes=grocy_recipes())) == 0
+    assert json.loads(capsys.readouterr().out)[1] == {
+        "id": 2,
+        "name": "Piselli allo skyr",
+        "base_servings": 2,
+        "ingredients": [{"product_id": 9, "product": "Piselli", "grams": 280}],
+        "description": None,
+    }
+
+
+def test_main_grocy_recipe_list_says_when_there_are_none(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list"], FakeGrocyService()) == 0
+    assert capsys.readouterr().out.strip() == "No Grocy recipes."
 
 
 def run_grocy_stock_cli(monkeypatch, tmp_path, argv, diary_entries=()):
