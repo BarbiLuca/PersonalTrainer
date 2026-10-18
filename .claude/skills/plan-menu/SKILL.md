@@ -120,8 +120,8 @@ grams, the dated ones with their date, and every short one; every due supplement
 per-gram values, and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a ride
-day also, per `ride-goal.md`: the ride-day rule, the number of rides kept and their
-window, the two rates and the typical start time, or why there is no rate.
+day also, per `.claude/skills/ride-goal.md`: the ride-day rule, the number of rides
+kept, the two rates and the typical start time, or why there is no rate.
 
 ## 3. Ask, once
 
@@ -190,8 +190,8 @@ confirmed ride with neither km nor time).
   usual food or a product takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
 - **Ride day**: the kcal and macro goals, and the slots around the ride, as
-  `ride-goal.md` says ("Goals", "Around the ride"), with the ride and start time the
-  person gave in step 3.
+  `.claude/skills/ride-goal.md` says ("Goals", "Around the ride"), with the ride and
+  start time the person gave in step 3.
 - **Supplements**: every due supplement goes in the plan with its `grams`. Its slot:
   - `breakfast`, `lunch`, `snack` or `dinner`: that slot when the plan fills it;
     otherwise (the slot is defined, or eaten) the first planned slot by `MEAL_TIMES`;
@@ -239,8 +239,8 @@ A supplement's row gives its `dose` next to the grams; when its `slot` names a s
 it sits in another one, the row says why. Under the tables, one line names the
 supplements not due on `D` and why, when there are any.
 
-When the ride goal applies, show the table of "Numbers to show" in `ride-goal.md` before
-the totals.
+When the ride goal applies, show the table of "Numbers to show" in
+`.claude/skills/ride-goal.md` before the totals.
 
 When the plan opens a package, show its absorption check before the totals, one row per
 package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):

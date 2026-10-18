@@ -2,18 +2,18 @@
 
 The kcal and macro goals of a day with a planned bike ride, and the meals around the
 ride. The skills that plan or check a day's food read this file, so they give the same
-numbers for the same day. `D` is the day being planned.
+numbers for the same day.
 
 ## Terms
 
 - A **ride day** is a day whose weekday list in the `training_schedule` of
   `plan_inputs.yaml` holds a cycling session.
-- The **rest-day goals** are the day's YAZIO goals: `pt goals --date D --json` (kcal,
-  protein, carbs, fat).
-- The **ride goal** applies on a ride day whose ride the person confirms and for which
-  the recent rides give a rate ("Rates"). Then the kcal and carb goals are those of
-  "Goals". Everywhere else the rest-day goals apply; on a ride day where the ride goal
-  does not apply (ride not confirmed, or no rate), say why.
+- The **rest-day goals** are the day's YAZIO goals (`pt goals`).
+- The **ride goal** applies on a ride day whose ride the person confirms, when the goals
+  document has a ride-day kcal rule and the recent rides give a rate ("Rates"). Then the
+  kcal and carb goals are those of "Goals". Everywhere else the rest-day goals apply.
+- A **slot** is one of the four diary compartments: `breakfast`, `lunch`, `snack`,
+  `dinner`. A **planned slot** is one the plan fills.
 
 ## Inputs
 
@@ -37,12 +37,13 @@ short rides weigh less):
 - active kcal per minute = Σ `active_kcal` / Σ `duration_min`.
 
 The **typical start time** is the median of their `started_at` times. No ride in 90
-days, or no ride-day rule in the goals document: no rate, and the ride goal does not
-apply.
+days: no rate, and the ride goal does not apply.
 
 ## Goals
 
-When the ride goal applies:
+On a ride day where the ride goal does not apply (ride not confirmed, no ride-day rule,
+or no rate), the rest-day goals hold: say why with the goals. When the ride goal
+applies:
 
 - **Kcal goal**: the goals document's ride-day rule, with the ride's active kcal
   estimated as planned km × kcal per km, or planned minutes × kcal per minute when the
@@ -55,9 +56,9 @@ When the ride goal applies:
 ## Around the ride
 
 The ride starts at the typical start time, unless the person gave another. By the slot
-times in `MEAL_TIMES` (`personal_trainer/yazio/service.py`), the last slot to plan
+times in `MEAL_TIMES` (`personal_trainer/yazio/service.py`), the last planned slot
 before the start gets carbs and little fat and fibre, which digest slowly. The first
-slot to plan after the ride gets at least 0.3 g of protein per kg of the person's weight
+planned slot after the ride gets at least 0.3 g of protein per kg of the person's weight
 in `PROFILE.md`, plus carbs.
 
 ## Numbers to show
