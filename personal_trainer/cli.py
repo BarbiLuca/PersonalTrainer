@@ -48,6 +48,7 @@ from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyErro
 from personal_trainer.grocy.importer import ImportRecordError, PantryImporter
 from personal_trainer.grocy.models import (
     Consumption,
+    GrocyRecipe,
     ImportedEntry,
     ImportOutcome,
     NewProduct,
@@ -56,7 +57,7 @@ from personal_trainer.grocy.models import (
     StockChange,
 )
 from personal_trainer.grocy.repository import ConsumedRepository
-from personal_trainer.grocy.service import GrocyService, InvalidProductError
+from personal_trainer.grocy.service import GrocyService, InvalidInputError, InvalidProductError
 from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
@@ -157,6 +158,12 @@ EXAMPLES = {
     "grocy stock set": "pt grocy stock set 7 319",
     "grocy sync": "pt grocy sync --dry-run\n  pt grocy sync",
     "grocy import": "pt grocy import --dry-run --location Dispensa\n  pt grocy import --location Dispensa",
+    "grocy recipe add": "pt grocy recipe add recipe.json\n"
+    '  with recipe.json: {"name": "Piselli allo skyr", "base_servings": 2, "date": "2026-10-18",\n'
+    '    "source_url": null, "steps": ["Scalda i piselli.", "Unisci lo skyr."],\n'
+    '    "per_serving": {"kcal": 210, "protein_g": 18.5, "carbs_g": 20, "fat_g": 3},\n'
+    '    "ingredients": [{"product_id": 9, "grams": 280}, {"product_id": 8, "grams": 150}]}',
+    "grocy recipe list": "pt grocy recipe list --json",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
 }
@@ -334,7 +341,9 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     grocy = _add_command(
-        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync, import."
+        sub,
+        "grocy",
+        "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync, import, recipe.",
     )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
@@ -450,6 +459,40 @@ def build_parser() -> argparse.ArgumentParser:
     grocy_import.add_argument(
         "--dry-run", action="store_true", help="Print the same lines without writing to Grocy or to grocy_consumed."
     )
+    recipe = _add_command(
+        grocy_sub, "recipe", "Store approved Recipes as Grocy recipes, a record only, or list them. Subcommands: add, list."
+    )
+    recipe_sub = recipe.add_subparsers(
+        dest="recipe_command", required=True, metavar="<subcommand>", help="Run 'pt grocy recipe <subcommand> --help' for its options."
+    )
+    recipe_add = _add_command(
+        recipe_sub,
+        "add",
+        "Store an approved Recipe as a Grocy recipe: the record, then one row per ingredient in grams (unit "
+        "'g'); an ingredient of a product always at home is not checked against the stock. The description "
+        "holds the date, the steps, the values per portion, the source and the warning not to use 'Consuma' "
+        "(consume) on it, since 'grocy sync' already takes the diary grams off. Checked first: the name is not "
+        "empty and no Grocy recipe has it (case ignored), base_servings is 1 or more, the date is a day, at "
+        "least one step and one ingredient, every product_id exists, grams above 0. Invalid input writes "
+        "nothing and exits with code 2. If an ingredient row fails, the recipe is deleted again.",
+        example_key="grocy recipe add",
+    )
+    recipe_add.add_argument(
+        "recipe",
+        type=read_recipe_file,
+        metavar="RECIPE",
+        help="JSON file, kept in the session scratchpad, never in the repo: 'name', 'base_servings' (portions, "
+        "whole number), 'date' (YYYY-MM-DD), 'source_url' (text or null), 'steps' (list of texts), "
+        "'per_serving' ('kcal', 'protein_g', 'carbs_g', 'fat_g'), 'ingredients' (list of 'product_id', the "
+        "Grocy id of 'grocy list', and 'grams' for all the portions).",
+    )
+    recipe_list = _add_command(
+        recipe_sub,
+        "list",
+        "Every Grocy recipe, by name: id, name, portions, ingredients with grams and product, description.",
+        example_key="grocy recipe list",
+    )
+    recipe_list.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     return parser
 
@@ -500,6 +543,20 @@ def read_plan_file(path: str) -> dict[str, object]:
     @return: The parsed top-level object.
     @throws argparse.ArgumentTypeError: Unreadable file, invalid JSON, or not a JSON object.
     """
+    return _read_json_object(path, "'date' and 'entries'")
+
+
+def read_recipe_file(path: str) -> dict[str, object]:
+    """Load a ``grocy recipe add`` file; used as an argparse ``type``, so errors exit with code 2.
+
+    @param path: Path of the JSON file.
+    @return: The parsed top-level object.
+    @throws argparse.ArgumentTypeError: Unreadable file, invalid JSON, or not a JSON object.
+    """
+    return _read_json_object(path, "'name', 'ingredients' and the other recipe fields")
+
+
+def _read_json_object(path: str, fields: str) -> dict[str, object]:
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -508,7 +565,7 @@ def read_plan_file(path: str) -> dict[str, object]:
     except json.JSONDecodeError as exc:
         raise argparse.ArgumentTypeError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
-        raise argparse.ArgumentTypeError(f"{path} must be a JSON object with 'date' and 'entries'")
+        raise argparse.ArgumentTypeError(f"{path} must be a JSON object with {fields}")
     return data
 
 
@@ -857,11 +914,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
-    """Handle ``grocy setup``, ``grocy list`` and ``grocy product add/update/delete``.
+    """Handle ``grocy setup``, ``grocy list``, ``grocy product add/update/delete`` and ``grocy recipe add/list``.
 
     @param args: Parsed CLI arguments for the ``grocy`` command.
     @param service: Grocy service.
-    @return: Process exit code: 0 on success, 2 on invalid product input (nothing changed).
+    @return: Process exit code: 0 on success, 2 on invalid product or recipe input (nothing changed).
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     """
     if args.grocy_command == "setup":
@@ -870,13 +927,45 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
         products = service.list_products()
         # A description can be a paragraph of HTML: the JSON holds it, the table does not.
         print(_to_json(products) if args.json else render_table(products, skip=("description",)))
+    elif args.grocy_command == "recipe" and args.recipe_command == "list":
+        recipes = service.list_recipes()
+        print(_to_json(recipes) if args.json else render_recipes(recipes))
+    elif args.grocy_command == "recipe":
+        try:
+            recipe_id = service.add_recipe(args.recipe)
+        except InvalidInputError as exc:
+            print(f"Nothing written, {exc}", file=sys.stderr)
+            return 2
+        print(f"Created Grocy recipe {recipe_id} '{str(args.recipe['name']).strip()}'.")
     else:
         try:
             print(_run_grocy_product(args, service))
-        except InvalidProductError as exc:
+        except InvalidInputError as exc:
             print(f"Nothing changed, {exc}", file=sys.stderr)
             return 2
     return 0
+
+
+def render_recipes(recipes: Sequence[GrocyRecipe]) -> str:
+    """Describe each Grocy recipe: a heading, one line per ingredient, then the description.
+
+    @param recipes: Recipes as ``GrocyService.list_recipes`` returns them.
+    @return: One block per recipe, separated by a blank line.
+    """
+    if not recipes:
+        return "No Grocy recipes."
+    blocks: list[str] = []
+    for recipe in recipes:
+        servings = "serving" if recipe.base_servings == 1 else "servings"
+        lines = [f"{recipe.id}  {recipe.name}  ({recipe.base_servings} {servings})"]
+        width = max((len(f"{line.grams:g}") for line in recipe.ingredients), default=0)
+        lines += [
+            f"    {line.grams:>{width}g} g  {line.product or 'deleted product'} (product {line.product_id})"
+            for line in recipe.ingredients
+        ]
+        lines += [f"  {text}" for text in (recipe.description or "").splitlines()]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:

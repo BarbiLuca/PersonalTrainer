@@ -133,3 +133,54 @@ class ImportedEntry:
     grams: float | None  # grams left by the count, loaded unless EMPTY; ``None`` for always at home or EXISTING
     best_before: date | None  # ``use_by`` of the stock; ``None`` loads the never-expires date
     recorded: int  # diary entries recorded in ``grocy_consumed`` (that a dry run would record)
+
+
+@dataclass(frozen=True)
+class ServingValues:
+    """Energy and macros of one portion of a Recipe, as the Chef computed them."""
+
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+@dataclass(frozen=True)
+class RecipeIngredient:
+    """One ingredient of a Recipe: a pantry product and its grams for all the portions."""
+
+    product_id: int
+    grams: float
+
+
+@dataclass(frozen=True)
+class NewRecipe:
+    """An approved Recipe to store as a Grocy recipe with ``grocy recipe add``, checked already."""
+
+    name: str
+    base_servings: int
+    day: date  # the day the Recipe was approved
+    source_url: str | None
+    steps: list[str]
+    per_serving: ServingValues
+    ingredients: list[RecipeIngredient]
+
+
+@dataclass(frozen=True)
+class RecipeLine:
+    """One ingredient row of a Grocy recipe, as ``grocy recipe list`` shows it."""
+
+    product_id: int
+    product: str | None  # ``None`` when the product was deleted after the recipe was written
+    grams: float
+
+
+@dataclass(frozen=True)
+class GrocyRecipe:
+    """A Grocy recipe, as ``grocy recipe list`` shows it."""
+
+    id: int
+    name: str
+    base_servings: int
+    ingredients: list[RecipeLine]
+    description: str | None  # plain text when written by the CLI, HTML once edited in the Grocy UI
