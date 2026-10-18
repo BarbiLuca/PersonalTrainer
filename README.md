@@ -45,6 +45,14 @@ Once adopted, a rule changes by hand: ask in a normal session (e.g. another dose
 the advisor rewrites the rule, keeps its reference, and records the change with its date
 in the proposal's `Adoption` line.
 
+Ask for a dish to cook ("fammi una ricetta col branzino per cena") and Claude Code loads
+`/chef` (you can also type it): it proposes a Recipe for that day and meal from the
+pantry and the EasyCoop catalogue, has two subagents check it in parallel (technique and
+health claims; the portion against what is left of the day's goals), and after your ok
+writes it to the YAZIO diary, stores it as a Grocy recipe and creates the new
+ingredients in Grocy from their EAN. A question on technique alone ("a che temperatura
+cuocio il branzino?") gets a direct answer instead.
+
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
 
@@ -53,7 +61,7 @@ git-ignored files that you create (see "Your personal files").
 | Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
-| YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries | Unofficial mobile-app endpoints |
+| YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries; searches the food database by name | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
 | Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
@@ -88,7 +96,9 @@ command from. Values are stored in plain text: keep the file private.
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
 | `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
+| `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search` and `grocy product add --ean`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
 | `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
@@ -119,6 +129,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
+| `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
@@ -168,6 +179,9 @@ pt() {
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# YAZIO products by name, best match first: brand, id, language, values per 100 g (ml);
+# languages are mixed, pick the Italian product yourself
+.venv/bin/python -m personal_trainer.cli yazio search "zucchine" [--json]
 # `log` and `diary write` run `grocy sync` (below) after a successful write; a sync
 # failure prints what to run next (`pt grocy sync`, or the recount `grocy sync` itself
 # would ask for) and leaves the exit code of the write as it is
@@ -200,9 +214,19 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy setup
 
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
-# Grocy UI); create, change or delete one (locations by name, created in Grocy)
+# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy)
 .venv/bin/python -m personal_trainer.cli grocy list [--json]
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
+# A product from the barcode (EAN) on its package; the name is optional. Runs outside the
+# sandbox (it searches YAZIO; needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES) and reads
+# the EasyCoop catalogue copy. A product with that barcode: printed, nothing changes. A
+# product with the yazio_id of the YAZIO product carrying the EAN (YAZIO has no barcode
+# endpoint: the EAN is searched as a name and a result is kept only if its detail lists
+# the EAN): it gets the barcode. Otherwise a product is created at 0 g with the barcode,
+# mapped to that YAZIO product, or, when YAZIO has none, named after the catalogue product
+# with that EAN and without yazio_id. An EAN in neither, or invalid input: nothing written,
+# exit code 2. --yazio and --yazio-id do not go with --ean.
+.venv/bin/python -m personal_trainer.cli grocy product add [NAME] --ean 8001120722416 --location Dispensa [--always-home] [--note TEXT]
 .venv/bin/python -m personal_trainer.cli grocy product update 7 [--name ...] [--location ...] [--yazio ...] [--yazio-id ...] [--always-home/--no-always-home] [--note ...]
 .venv/bin/python -m personal_trainer.cli grocy product delete 7
 
@@ -231,6 +255,19 @@ pt() {
 # name (case ignored) is skipped, so a second run duplicates nothing; one left without
 # grams by a run stopped halfway gets them. --dry-run writes nothing.
 .venv/bin/python -m personal_trainer.cli grocy import [--dry-run] --location Dispensa
+
+# Grocy recipes: store a Recipe the Chef wrote and the person approved, a record only,
+# never used to take food off the stock ('Consuma' in Grocy would take off again the
+# grams `grocy sync` takes off through the diary; the description says so). RECIPE.json
+# lives in the session scratchpad, never in the repo: name, base_servings, date,
+# source_url (or null), steps, per_serving {kcal, protein_g, carbs_g, fat_g}, ingredients
+# [{product_id, grams}]. One row per ingredient in grams; an ingredient of a product always
+# at home is not checked against the stock. Invalid input (empty or already used name,
+# unknown product, no ingredients, grams 0 or less, base_servings below 1) writes nothing and
+# exits with code 2; a failed ingredient row deletes the recipe again. `recipe list`
+# prints id, name, portions, ingredients with grams and product, description.
+.venv/bin/python -m personal_trainer.cli grocy recipe add RECIPE.json
+.venv/bin/python -m personal_trainer.cli grocy recipe list [--json]
 ```
 
 Date ranges default to the last seven days. `--json` prints machine-readable output; in
@@ -280,7 +317,8 @@ routines (`HevyClient.update_routine`).
 ### Several people
 
 One clone per person. The code is the same everywhere and is updated with `git pull`;
-the personal files exist only in that person's clone. The CLI reads `.env` and the
+the personal files (the table in "Your personal files") exist only in that person's
+clone. The CLI reads `.env` and the
 database from the folder of the code it runs, so run it from the person's own clone (with
 a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
 clone, commit, and `git pull` in the others.
@@ -339,11 +377,12 @@ personal_trainer/
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
-  grocy/            Grocy pantry client, models, service (instance setup, product list and edits),
+  grocy/            Grocy pantry client, models, service (instance setup, product list and edits,
+                    recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
-.claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
+.claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
 evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")

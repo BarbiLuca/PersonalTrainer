@@ -26,6 +26,7 @@ readonly LINKED_PATHS=(
     PROFILE.md
     plan_inputs.yaml
     open_items.md
+    personal_chef_resources.md
     CONTEXT.md
     docs
     .ai

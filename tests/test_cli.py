@@ -1,11 +1,13 @@
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 
 import pytest
 
 from personal_trainer.cli import build_parser, render_table, resolve_range
+from personal_trainer.config import YazioSearchSettings
 from personal_trainer.garmin.models import WeighIn
-from personal_trainer.yazio.models import DailyGoals
+from personal_trainer.yazio.models import DailyGoals, ProductCandidate
 
 
 def test_resolve_range_defaults_to_last_seven_days():
@@ -525,6 +527,100 @@ def test_main_maps_yazio_auth_error_on_goals_to_exit_code_3(monkeypatch, capsys)
     assert "Authentication failed" in capsys.readouterr().err
 
 
+SEARCH_SETTINGS = YazioSearchSettings(sex="male", countries="IT", locales="it_IT")
+ZUCCHINE = ProductCandidate(
+    name="Zucchine crude", brand=None, product_id="9d64035c-becf-11e6-920c-e0071b8a8723", language="it",
+    verified=True, base_unit="g", kcal=17, protein_g=1.2, carb_g=3.1, fat_g=0.3,
+)
+
+
+class FakeProductSearchService:
+    def __init__(self, candidates=(ZUCCHINE,)):
+        self.candidates, self.calls = list(candidates), []
+
+    def search_products(self, query, settings):
+        self.calls.append((query, settings))
+        return self.candidates
+
+
+def test_yazio_search_help_shows_its_own_example():
+    yazio = dict(_subparsers(build_parser()))["yazio"]
+    search = dict(_subparsers(yazio))["search"]
+    assert 'pt yazio search "zucchine"' in search.epilog
+
+
+def test_run_yazio_search_prints_one_row_per_candidate(capsys):
+    from personal_trainer.cli import run_yazio_search
+
+    service = FakeProductSearchService()
+    assert run_yazio_search(build_parser().parse_args(["yazio", "search", "zucchine"]), service, SEARCH_SETTINGS) == 0
+    assert service.calls == [("zucchine", SEARCH_SETTINGS)]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == [
+        "name", "brand", "product_id", "language", "verified", "base_unit", "kcal", "protein_g", "carb_g", "fat_g",
+    ]
+    assert lines[2].split() == [
+        "Zucchine", "crude", "-", "9d64035c-becf-11e6-920c-e0071b8a8723", "it", "True", "g", "17", "1.2", "3.1", "0.3",
+    ]
+
+
+def test_run_yazio_search_prints_json(capsys):
+    from personal_trainer.cli import run_yazio_search
+
+    args = build_parser().parse_args(["yazio", "search", "zucchine", "--json"])
+    assert run_yazio_search(args, FakeProductSearchService(), SEARCH_SETTINGS) == 0
+    assert json.loads(capsys.readouterr().out) == [{
+        "name": "Zucchine crude", "brand": None, "product_id": "9d64035c-becf-11e6-920c-e0071b8a8723", "language": "it",
+        "verified": True, "base_unit": "g", "kcal": 17, "protein_g": 1.2, "carb_g": 3.1, "fat_g": 0.3,
+    }]
+
+
+def test_run_yazio_search_prints_no_data_when_nothing_matches(capsys):
+    from personal_trainer.cli import run_yazio_search
+
+    args = build_parser().parse_args(["yazio", "search", "xyzzy"])
+    assert run_yazio_search(args, FakeProductSearchService(candidates=[]), SEARCH_SETTINGS) == 0
+    assert capsys.readouterr().out.strip() == "(no data)"
+
+
+def test_main_exits_2_on_a_blank_query_without_logging_in(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+
+    logins = []
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", lambda: SEARCH_SETTINGS)
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: logins.append(1))
+    with pytest.raises(SystemExit) as exit_info:
+        cli_module.main(["yazio", "search", "  "])
+    assert exit_info.value.code == 2
+    assert logins == []
+    assert "query is empty" in capsys.readouterr().err
+
+
+def test_main_routes_yazio_search_with_the_search_settings(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+
+    service = FakeProductSearchService()
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", lambda: SEARCH_SETTINGS)
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: service)
+    assert cli_module.main(["yazio", "search", "zucchine"]) == 0
+    assert service.calls == [("zucchine", SEARCH_SETTINGS)]
+
+
+def test_main_exits_2_on_missing_search_settings_without_logging_in(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.config import ConfigError
+
+    def missing_settings():
+        raise ConfigError("YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES must be set in .env")
+
+    logins = []
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", missing_settings)
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: logins.append(1))
+    assert cli_module.main(["yazio", "search", "zucchine"]) == 2
+    assert logins == []
+    assert "YAZIO_SEARCH_SEX" in capsys.readouterr().err
+
+
 def test_parser_reads_diary_write_plan_file_and_flags(tmp_path):
     plan_file = tmp_path / "plan.json"
     plan_file.write_text('{"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "p", "grams": 80}]}')
@@ -898,11 +994,12 @@ def test_main_routes_research_to_the_pubmed_service(monkeypatch, capsys):
 
 
 class FakeGrocyService:
-    """Records the product calls; ``error`` is raised by every method."""
+    """Records the product and recipe calls; ``error`` is raised by every method."""
 
-    def __init__(self, result=None, error=None, products=()):
+    def __init__(self, result=None, error=None, products=(), recipes=()):
         self._result, self._error = result, error
         self._products = list(products)
+        self._recipes = list(recipes)
         self.calls = []
 
     def setup(self):
@@ -921,6 +1018,12 @@ class FakeGrocyService:
 
     def delete_product(self, product_id):
         return self._call("delete", product_id) or "Skyr"
+
+    def add_recipe(self, recipe):
+        return self._call("add_recipe", recipe) or 2
+
+    def list_recipes(self):
+        return self._call("list_recipes") or self._recipes
 
     def _call(self, *call):
         self.calls.append(call)
@@ -986,7 +1089,7 @@ def grocy_products():
     return [
         PantryProduct(
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
-            "<p>355 g a bottiglia</p>",
+            "<p>355 g a bottiglia</p>", ("8001120722416",),
         ),
         PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
     ]
@@ -1007,7 +1110,7 @@ def test_main_grocy_list_prints_one_row_per_product_without_the_description(monk
     assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
 
 
-def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypatch, capsys):
+def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barcodes(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list", "--json"], FakeGrocyService(products=grocy_products())) == 0
     assert json.loads(capsys.readouterr().out) == [
         {
@@ -1021,6 +1124,7 @@ def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypat
             "location": "Dispensa",
             "created_on": "2026-10-13",
             "description": "<p>355 g a bottiglia</p>",
+            "barcodes": ["8001120722416"],
         },
         {
             "id": 8,
@@ -1033,6 +1137,7 @@ def test_main_grocy_list_json_has_the_table_fields_and_the_description(monkeypat
             "location": "Fridge",
             "created_on": "2026-10-13",
             "description": None,
+            "barcodes": [],
         },
     ]
 
@@ -1107,6 +1212,220 @@ def test_main_grocy_product_malformed_arguments_exit_2_before_calling_grocy(monk
         run_grocy_cli(monkeypatch, argv, service)
     assert exit_info.value.code == 2
     assert service.calls == []
+
+
+class FakeEanService:
+    """Records ``find_or_add_product`` calls and answers with ``result``, or raises ``error``."""
+
+    def __init__(self, result=None, error=None):
+        self._result, self._error = result, error
+        self.calls = []
+
+    def find_or_add_product(self, ean, location, name=None, always_home=False, note=None):
+        self.calls.append((ean, location, name, always_home, note))
+        if self._error:
+            raise self._error
+        return self._result
+
+
+def run_ean_cli(monkeypatch, argv, service):
+    import personal_trainer.cli as cli_module
+
+    monkeypatch.setattr(cli_module, "_grocy_ean_service", lambda: service)
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: pytest.fail("the EAN path must not use the plain Grocy service"))
+    return cli_module.main(argv)
+
+
+def chickpeas(yazio="ceci (Coop)", yazio_id="c9119336"):
+    from personal_trainer.grocy.models import PantryProduct
+
+    return PantryProduct(12, "ceci", False, 0, None, yazio, yazio_id, "Dispensa", date(2026, 10, 18), None, ("8001120722416",))
+
+
+def test_main_grocy_product_add_ean_without_a_name_prints_the_created_product(monkeypatch, capsys):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome.CREATED, chickpeas()))
+    argv = ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"]
+    assert run_ean_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("8001120722416", "Dispensa", None, False, None)]
+    message, header, _, row = capsys.readouterr().out.splitlines()
+    assert message == "Created product 12 'ceci' with barcode 8001120722416, mapped to YAZIO 'ceci (Coop)'."
+    assert header.split()[:2] == ["id", "name"]
+    assert row.split() == ["12", "ceci", "False", "0", "-", "ceci", "(Coop)", "c9119336", "Dispensa", "2026-10-18"]
+
+
+def test_main_grocy_product_add_ean_passes_the_name_and_the_options(monkeypatch):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome.CREATED, chickpeas()))
+    argv = ["grocy", "product", "add", "Ceci", "--ean", "8001120722416", "--location", "Dispensa", "--always-home", "--note", "x"]
+    assert run_ean_cli(monkeypatch, argv, service) == 0
+    assert service.calls == [("8001120722416", "Dispensa", "Ceci", True, "x")]
+
+
+@pytest.mark.parametrize(
+    "outcome, product, message",
+    [
+        ("created", chickpeas(None, None), "Created product 12 'ceci' with barcode 8001120722416, not found in YAZIO: "
+         "map it with 'pt grocy product update 12 --yazio ... --yazio-id ...' once it is in the diary."),
+        # The name is printed as Grocy stores it, capitals included.
+        ("existing", replace(chickpeas(), name="Ceci Coop"), "Product 12 'Ceci Coop' already has barcode 8001120722416: nothing changed."),
+        ("barcode_added", replace(chickpeas(), name="Ceci Coop"), "Product 12 'Ceci Coop' already has the YAZIO product of barcode "
+         "8001120722416: added the barcode."),
+    ],
+)
+def test_main_grocy_product_add_ean_says_what_it_did(monkeypatch, capsys, outcome, product, message):
+    from personal_trainer.grocy.models import EanOutcome, EanProduct
+
+    service = FakeEanService(EanProduct(EanOutcome(outcome), product))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"], service) == 0
+    assert capsys.readouterr().out.splitlines()[0] == message
+
+
+def test_main_grocy_product_add_ean_invalid_input_exits_2_with_the_problems(monkeypatch, capsys):
+    from personal_trainer.grocy.service import InvalidProductError
+
+    service = FakeEanService(error=InvalidProductError(["EAN 8009999999999 is neither in YAZIO nor in the EasyCoop catalogue"]))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8009999999999", "--location", "Dispensa"], service) == 2
+    err = capsys.readouterr().err
+    assert "Nothing changed" in err
+    assert "neither in YAZIO nor in the EasyCoop catalogue" in err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["grocy", "product", "add", "--ean", "8001120722416"],
+        ["grocy", "product", "add", "--location", "Dispensa"],
+        ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa", "--yazio", "ceci (Coop)"],
+        ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa", "--yazio-id", "c9119336"],
+    ],
+)
+def test_main_grocy_product_add_malformed_ean_arguments_exit_2_before_calling_any_service(monkeypatch, argv):
+    service = FakeEanService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_ean_cli(monkeypatch, argv, service)
+    assert exit_info.value.code == 2
+    assert service.calls == []
+
+
+
+def test_main_grocy_product_add_ean_exits_5_when_the_catalogue_copy_cannot_be_read(monkeypatch, capsys):
+    import sqlite3
+
+    service = FakeEanService(error=sqlite3.OperationalError("database is locked"))
+    assert run_ean_cli(monkeypatch, ["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"], service) == 5
+    assert "Nothing changed, the EasyCoop catalogue copy could not be read: database is locked" in capsys.readouterr().err
+
+
+def test_main_grocy_product_add_ean_exits_2_on_missing_search_settings_before_grocy_or_yazio(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
+    from personal_trainer.config import ConfigError
+
+    def missing_settings():
+        raise ConfigError("YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES must be set in .env")
+
+    calls = []
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", missing_settings)
+    monkeypatch.setattr(cli_module, "_grocy_service", lambda: calls.append("grocy"))
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: calls.append("yazio"))
+    assert cli_module.main(["grocy", "product", "add", "--ean", "8001120722416", "--location", "Dispensa"]) == 2
+    assert calls == []
+    assert "YAZIO_SEARCH_SEX" in capsys.readouterr().err
+
+RECIPE_FILE = {
+    "name": "Piselli allo skyr",
+    "base_servings": 2,
+    "date": "2026-10-18",
+    "source_url": None,
+    "steps": ["Scalda i piselli.", "Unisci lo skyr."],
+    "per_serving": {"kcal": 210, "protein_g": 18.5, "carbs_g": 20, "fat_g": 3},
+    "ingredients": [{"product_id": 9, "grams": 280}, {"product_id": 8, "grams": 150.5}],
+}
+
+
+def test_main_grocy_recipe_add_passes_the_file_and_prints_the_new_id(monkeypatch, capsys, tmp_path):
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(RECIPE_FILE), encoding="utf-8")
+    service = FakeGrocyService()
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service) == 0
+    assert service.calls == [("add_recipe", RECIPE_FILE)]
+    assert capsys.readouterr().out.strip() == "Created Grocy recipe 2 'Piselli allo skyr'."
+
+
+def test_main_grocy_recipe_add_invalid_recipe_exits_2_with_the_problems(monkeypatch, capsys, tmp_path):
+    from personal_trainer.grocy.service import InvalidRecipeError
+
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps({**RECIPE_FILE, "ingredients": []}), encoding="utf-8")
+    service = FakeGrocyService(error=InvalidRecipeError(["the recipe has no ingredients"]))
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Nothing written, invalid input:\n  the recipe has no ingredients" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [(None, "cannot read"), ("{not json", "is not valid JSON"), ("[1, 2]", "must be a JSON object")],
+)
+def test_main_grocy_recipe_add_unreadable_file_exits_2_before_calling_grocy(monkeypatch, capsys, tmp_path, content, message):
+    path = tmp_path / "recipe.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
+    service = FakeGrocyService()
+    with pytest.raises(SystemExit) as exit_info:
+        run_grocy_cli(monkeypatch, ["grocy", "recipe", "add", str(path)], service)
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+    assert service.calls == []
+
+
+def grocy_recipes():
+    from personal_trainer.grocy.models import GrocyRecipe, RecipeLine
+
+    return [
+        GrocyRecipe(
+            1,
+            "Noodles di konjac",
+            1,
+            [RecipeLine(36, "Noodles di konjac Prozis", 400), RecipeLine(26, "Olio EVO", 3), RecipeLine(42, None, 1.5)],
+            "Ricetta del 2026-10-17, per 1 porzione.\nATTENZIONE: non usare 'Consuma' su questa ricetta.",
+        ),
+        GrocyRecipe(2, "Piselli allo skyr", 2, [RecipeLine(9, "Piselli", 280)], None),
+    ]
+
+
+def test_main_grocy_recipe_list_prints_each_recipe_with_its_ingredients_and_description(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list"], FakeGrocyService(recipes=grocy_recipes())) == 0
+    assert capsys.readouterr().out == (
+        "1  Noodles di konjac  (1 serving)\n"
+        "    400 g  Noodles di konjac Prozis (product 36)\n"
+        "      3 g  Olio EVO (product 26)\n"
+        "    1.5 g  deleted product (product 42)\n"
+        "  Ricetta del 2026-10-17, per 1 porzione.\n"
+        "  ATTENZIONE: non usare 'Consuma' su questa ricetta.\n"
+        "\n"
+        "2  Piselli allo skyr  (2 servings)\n"
+        "    280 g  Piselli (product 9)\n"
+    )
+
+
+def test_main_grocy_recipe_list_json_has_the_same_fields(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list", "--json"], FakeGrocyService(recipes=grocy_recipes())) == 0
+    assert json.loads(capsys.readouterr().out)[1] == {
+        "id": 2,
+        "name": "Piselli allo skyr",
+        "base_servings": 2,
+        "ingredients": [{"product_id": 9, "product": "Piselli", "grams": 280}],
+        "description": None,
+    }
+
+
+def test_main_grocy_recipe_list_says_when_there_are_none(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "recipe", "list"], FakeGrocyService()) == 0
+    assert capsys.readouterr().out.strip() == "No Grocy recipes."
 
 
 def run_grocy_stock_cli(monkeypatch, tmp_path, argv, diary_entries=()):
