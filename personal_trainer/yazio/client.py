@@ -122,6 +122,24 @@ class YazioClient:
         """
         return self._get(f"/products/{product_id}", {})
 
+    def search_products(self, query: str, sex: str, countries: str, locales: str | None = None) -> list[dict[str, Any]]:
+        """Products of the food database matching a name, best match first.
+
+        @param query: Words to search; YAZIO answers an empty one with HTTP 400.
+        @param sex: ``male`` or ``female``; required by YAZIO, it changes the ranking.
+        @param countries: Country code such as ``IT``; required by YAZIO, it decides which
+            languages come back (``IT`` gives Italian and German products, ``DE`` only German).
+        @param locales: Locale such as ``it_IT``; left out of the request when ``None``.
+        @return: Raw list, up to 50 rows, each with ``product_id``, ``name``, ``producer``
+            (brand, may be ``null``), ``language``, ``is_verified``, ``base_unit`` and
+            ``nutrients`` per ONE base unit, as in ``get_product``.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        params = {"query": query, "sex": sex, "countries": countries}
+        if locales is not None:
+            params["locales"] = locales
+        return self._get("/products/search", params)
+
     def get_recipe(self, recipe_id: str) -> dict[str, Any]:
         """One recipe, the user's own or a public one.
 
