@@ -45,6 +45,14 @@ Once adopted, a rule changes by hand: ask in a normal session (e.g. another dose
 the advisor rewrites the rule, keeps its reference, and records the change with its date
 in the proposal's `Adoption` line.
 
+Ask for a dish to cook ("fammi una ricetta col branzino per cena") and Claude Code loads
+`/chef` (you can also type it): it proposes a Recipe for that day and meal from the
+pantry and the EasyCoop catalogue, has two subagents check it in parallel (technique and
+health claims; the portion against what is left of the day's goals), and after your ok
+writes it to the YAZIO diary, stores it as a Grocy recipe and creates the new
+ingredients in Grocy from their EAN. A question on technique alone ("a che temperatura
+cuocio il branzino?") gets a direct answer instead.
+
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
 
@@ -121,6 +129,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
+| `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
@@ -308,7 +317,8 @@ routines (`HevyClient.update_routine`).
 ### Several people
 
 One clone per person. The code is the same everywhere and is updated with `git pull`;
-the personal files exist only in that person's clone. The CLI reads `.env` and the
+the personal files (the table in "Your personal files") exist only in that person's
+clone. The CLI reads `.env` and the
 database from the folder of the code it runs, so run it from the person's own clone (with
 a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
 clone, commit, and `git pull` in the others.
@@ -371,8 +381,8 @@ personal_trainer/
                     recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /nutritionist, /adopt-report), shared by every clone
-.claude/agents/     Claude Code project subagents (e.g. nutrition-researcher), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
+.claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls
 evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
