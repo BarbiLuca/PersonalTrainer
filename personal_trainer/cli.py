@@ -250,7 +250,7 @@ def build_parser() -> argparse.ArgumentParser:
         "Needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES in .env. A blank query exits with code 2.",
         example_key="yazio search",
     )
-    yazio_search.add_argument("query", metavar="QUERY", help="Words to search, e.g. a food name.")
+    yazio_search.add_argument("query", type=search_query, metavar="QUERY", help="Words to search, e.g. a food name.")
     yazio_search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     measure = _add_command(sub, "measure", "Body circumferences (tape measure), stored locally. Subcommands: add, list.")
@@ -531,6 +531,19 @@ def read_plan_file(path: str) -> dict[str, object]:
     return data
 
 
+def search_query(value: str) -> str:
+    """Check a ``yazio search`` query; used as an argparse ``type``, so a blank one exits with code 2 before the login.
+
+    @param value: The query as typed.
+    @return: The query without surrounding spaces.
+    @throws argparse.ArgumentTypeError: The query is blank.
+    """
+    words = value.strip()
+    if not words:
+        raise argparse.ArgumentTypeError("the search query is empty")
+    return words
+
+
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
     """Fill in missing bounds: default is the last ``DEFAULT_DAYS`` days up to today.
 
@@ -732,14 +745,10 @@ def run_yazio_search(args: argparse.Namespace, service: YazioService, settings: 
     @param args: Parsed CLI arguments for the ``yazio search`` command.
     @param service: YAZIO service with a logged-in client.
     @param settings: ``sex``, ``countries`` and ``locales`` sent with the query.
-    @return: Process exit code: 0 on success, 2 on a blank query (YAZIO not called).
+    @return: Process exit code 0; a blank query never gets here (``search_query`` rejects it).
     @throws YazioError: The search failed; ``main`` maps it to exit code 3 or 5.
     """
-    try:
-        candidates = service.search_products(args.query, settings)
-    except ValueError as exc:
-        print(f"Nothing searched, {exc}.", file=sys.stderr)
-        return 2
+    candidates = service.search_products(args.query, settings)
     print(_to_json(candidates) if args.json else render_table(candidates))
     return 0
 
@@ -853,7 +862,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return code
         if args.command == "goals":
             return run_goals(args, _yazio_service())
-        if args.command == "yazio":
+        if args.command == "yazio" and args.yazio_command == "search":
             # Settings first: a missing one exits 2 before the login round-trip.
             search_settings = load_yazio_search_settings()
             return run_yazio_search(args, _yazio_service(), search_settings)

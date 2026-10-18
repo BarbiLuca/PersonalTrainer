@@ -127,18 +127,24 @@ class YazioSearchSettings:
     countries: str
     locales: str | None
 
+    SEXES = ("male", "female")
+
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "YazioSearchSettings":
         """Build settings from environment variables.
 
         @param env: Mapping of environment variables (usually ``os.environ``).
         @return: Validated settings; ``locales`` is ``None`` when ``YAZIO_SEARCH_LOCALES`` is missing or blank.
-        @throws ConfigError: If ``YAZIO_SEARCH_SEX`` or ``YAZIO_SEARCH_COUNTRIES`` is missing or blank.
+        @throws ConfigError: If ``YAZIO_SEARCH_SEX`` or ``YAZIO_SEARCH_COUNTRIES`` is missing or blank,
+            or ``YAZIO_SEARCH_SEX`` is not ``male`` or ``female``.
         """
         sex = (env.get("YAZIO_SEARCH_SEX") or "").strip()
         countries = (env.get("YAZIO_SEARCH_COUNTRIES") or "").strip()
         if not sex or not countries:
             raise ConfigError("YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES must be set in .env")
+        # Caught here, a typo exits before the login instead of as an HTTP 400 from YAZIO.
+        if sex not in cls.SEXES:
+            raise ConfigError(f"YAZIO_SEARCH_SEX must be male or female, got {sex!r}")
         return cls(sex=sex, countries=countries, locales=(env.get("YAZIO_SEARCH_LOCALES") or "").strip() or None)
 
 

@@ -286,7 +286,8 @@ def test_search_products_leaves_out_locales_when_not_given():
 
 
 SEARCH_SETTINGS = YazioSearchSettings(sex="male", countries="IT", locales="it_IT")
-# Rows as returned by the live API on 2026-10-18: nutrients per base unit, ``producer`` may be null.
+# Shape of the live API rows on 2026-10-18: nutrients per base unit, ``producer`` may be null.
+# RAW_ZUCCHINE is a real row; RAW_SKYR_DRINK is made up, to cover a branded product in ml.
 RAW_ZUCCHINE = {
     "score": 94.5, "name": "Zucchine crude", "product_id": "9d64035c-becf-11e6-920c-e0071b8a8723",
     "serving": "whole.regular", "serving_quantity": 1, "amount": 260, "base_unit": "g", "producer": None,

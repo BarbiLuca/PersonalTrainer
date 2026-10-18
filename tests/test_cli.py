@@ -539,8 +539,6 @@ class FakeProductSearchService:
 
     def search_products(self, query, settings):
         self.calls.append((query, settings))
-        if not query.strip():
-            raise ValueError("the search query is empty")
         return self.candidates
 
 
@@ -584,12 +582,17 @@ def test_run_yazio_search_prints_no_data_when_nothing_matches(capsys):
     assert capsys.readouterr().out.strip() == "(no data)"
 
 
-def test_run_yazio_search_exits_2_on_a_blank_query(capsys):
-    from personal_trainer.cli import run_yazio_search
+def test_main_exits_2_on_a_blank_query_without_logging_in(monkeypatch, capsys):
+    import personal_trainer.cli as cli_module
 
-    assert run_yazio_search(build_parser().parse_args(["yazio", "search", "  "]), FakeProductSearchService(), SEARCH_SETTINGS) == 2
-    captured = capsys.readouterr()
-    assert captured.out == "" and "query is empty" in captured.err
+    logins = []
+    monkeypatch.setattr(cli_module, "load_yazio_search_settings", lambda: SEARCH_SETTINGS)
+    monkeypatch.setattr(cli_module, "_yazio_service", lambda: logins.append(1))
+    with pytest.raises(SystemExit) as exit_info:
+        cli_module.main(["yazio", "search", "  "])
+    assert exit_info.value.code == 2
+    assert logins == []
+    assert "query is empty" in capsys.readouterr().err
 
 
 def test_main_routes_yazio_search_with_the_search_settings(monkeypatch, capsys):

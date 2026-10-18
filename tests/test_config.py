@@ -176,3 +176,10 @@ def test_yazio_search_from_env_requires_sex_and_countries(env):
 
     with pytest.raises(ConfigError, match="YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES"):
         YazioSearchSettings.from_env(env)
+
+
+def test_yazio_search_from_env_rejects_a_sex_yazio_does_not_know():
+    from personal_trainer.config import YazioSearchSettings
+
+    with pytest.raises(ConfigError, match="YAZIO_SEARCH_SEX must be male or female"):
+        YazioSearchSettings.from_env({"YAZIO_SEARCH_SEX": "m", "YAZIO_SEARCH_COUNTRIES": "IT"})
