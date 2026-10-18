@@ -20,6 +20,7 @@ from garminconnect import (
 
 from personal_trainer.config import (
     ConfigError,
+    YazioSearchSettings,
     load_database_path,
     load_easycoop_settings,
     load_garmin_settings,
@@ -27,6 +28,7 @@ from personal_trainer.config import (
     load_hevy_settings,
     load_pubmed_settings,
     load_technogym_settings,
+    load_yazio_search_settings,
     load_yazio_settings,
 )
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
@@ -166,6 +168,7 @@ EXAMPLES = {
     "grocy recipe list": "pt grocy recipe list --json",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
+    "yazio search": 'pt yazio search "zucchine"\n  pt yazio search "petto di pollo" --json',
 }
 
 
@@ -240,6 +243,22 @@ def build_parser() -> argparse.ArgumentParser:
     write.add_argument("--json", action="store_true", help="Print JSON instead of a table; the sync report goes to stderr.")
     delete = _add_command(diary_sub, "delete", "Delete diary entries by id, e.g. the ones 'diary write' printed.")
     delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
+
+    yazio = _add_command(sub, "yazio", "Read-only lookups in the YAZIO food database. Subcommands: search.")
+    yazio_sub = yazio.add_subparsers(
+        dest="yazio_command", required=True, metavar="<subcommand>", help="Run 'pt yazio search --help' for its options."
+    )
+    yazio_search = _add_command(
+        yazio_sub,
+        "search",
+        "Find YAZIO products by name, best match first (up to 50): name, brand, product_id, language, "
+        "verified, base_unit, then kcal, protein, carbs and fat per 100 g (per 100 ml when base_unit is ml). "
+        "Results can mix languages (with YAZIO_SEARCH_COUNTRIES=IT, 'zucchine' returns German products too): pick the Italian one. "
+        "Needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES in .env. A blank query exits with code 2.",
+        example_key="yazio search",
+    )
+    yazio_search.add_argument("query", type=search_query, metavar="QUERY", help="Words to search, e.g. a food name.")
+    yazio_search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     measure = _add_command(sub, "measure", "Body circumferences (tape measure), stored locally. Subcommands: add, list.")
     measure_sub = measure.add_subparsers(
@@ -569,6 +588,19 @@ def _read_json_object(path: str, fields: str) -> dict[str, object]:
     return data
 
 
+def search_query(value: str) -> str:
+    """Check a ``yazio search`` query; used as an argparse ``type``, so a blank one exits with code 2 before the login.
+
+    @param value: The query as typed.
+    @return: The query without surrounding spaces.
+    @throws argparse.ArgumentTypeError: The query is blank.
+    """
+    words = value.strip()
+    if not words:
+        raise argparse.ArgumentTypeError("the search query is empty")
+    return words
+
+
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
     """Fill in missing bounds: default is the last ``DEFAULT_DAYS`` days up to today.
 
@@ -764,6 +796,20 @@ def run_goals(args: argparse.Namespace, service: YazioService) -> int:
     return 0
 
 
+def run_yazio_search(args: argparse.Namespace, service: YazioService, settings: YazioSearchSettings) -> int:
+    """Handle ``yazio search``: print the products matching a name as a table or JSON.
+
+    @param args: Parsed CLI arguments for the ``yazio search`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param settings: ``sex``, ``countries`` and ``locales`` sent with the query.
+    @return: Process exit code 0; a blank query never gets here (``search_query`` rejects it).
+    @throws YazioError: The search failed; ``main`` maps it to exit code 3 or 5.
+    """
+    candidates = service.search_products(args.query, settings)
+    print(_to_json(candidates) if args.json else render_table(candidates))
+    return 0
+
+
 def run_log(args: argparse.Namespace, service: YazioService) -> int:
     """Handle ``log``: write one quick entry and print its id.
 
@@ -873,6 +919,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             return code
         if args.command == "goals":
             return run_goals(args, _yazio_service())
+        if args.command == "yazio" and args.yazio_command == "search":
+            # Settings first: a missing one exits 2 before the login round-trip.
+            search_settings = load_yazio_search_settings()
+            return run_yazio_search(args, _yazio_service(), search_settings)
         if args.command == "grocy" and args.grocy_command == "stock":
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "sync":

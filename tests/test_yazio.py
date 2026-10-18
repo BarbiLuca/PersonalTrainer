@@ -2,9 +2,9 @@ from datetime import date
 
 import pytest
 
-from personal_trainer.config import YazioSettings
+from personal_trainer.config import YazioSearchSettings, YazioSettings
 from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient
-from personal_trainer.yazio.models import DailyGoals, DailyIntake
+from personal_trainer.yazio.models import DailyGoals, DailyIntake, ProductCandidate
 from personal_trainer.yazio.service import YazioService
 
 SETTINGS = YazioSettings(login="me@example.com", password="pw")
@@ -268,6 +268,75 @@ def test_get_product_and_recipe_use_id_in_path():
     assert http.calls[-1] == (f"{BASE_URL}/products/p-1", {})
     client.get_recipe("r-1")
     assert http.calls[-1] == (f"{BASE_URL}/recipes/r-1", {})
+
+
+def test_search_products_passes_query_sex_countries_and_locales():
+    client, http = logged_in_client()
+    client.search_products("zucchine", "male", "IT", "it_IT")
+    assert http.calls[-1] == (
+        f"{BASE_URL}/products/search",
+        {"query": "zucchine", "sex": "male", "countries": "IT", "locales": "it_IT"},
+    )
+
+
+def test_search_products_leaves_out_locales_when_not_given():
+    client, http = logged_in_client()
+    client.search_products("zucchine", "female", "IT")
+    assert http.calls[-1] == (f"{BASE_URL}/products/search", {"query": "zucchine", "sex": "female", "countries": "IT"})
+
+
+SEARCH_SETTINGS = YazioSearchSettings(sex="male", countries="IT", locales="it_IT")
+# Shape of the live API rows on 2026-10-18: nutrients per base unit, ``producer`` may be null.
+# RAW_ZUCCHINE is a real row; RAW_SKYR_DRINK is made up, to cover a branded product in ml.
+RAW_ZUCCHINE = {
+    "score": 94.5, "name": "Zucchine crude", "product_id": "9d64035c-becf-11e6-920c-e0071b8a8723",
+    "serving": "whole.regular", "serving_quantity": 1, "amount": 260, "base_unit": "g", "producer": None,
+    "is_verified": True, "countries": [], "language": "it",
+    "nutrients": {"energy.energy": 0.17, "nutrient.carb": 0.0311, "nutrient.fat": 0.0032, "nutrient.protein": 0.0121},
+}
+RAW_SKYR_DRINK = {
+    "score": 60.2, "name": "Skyr Drink Vanille", "product_id": "0b6c1f7e-3d1a-4e8b-9c2f-5a7d8e9f0a1b",
+    "serving": "bottle", "serving_quantity": 1, "amount": 350, "base_unit": "ml", "producer": "Arla",
+    "is_verified": False, "countries": [], "language": "de",
+    "nutrients": {"energy.energy": 0.62, "nutrient.carb": 0.081, "nutrient.fat": 0.002, "nutrient.protein": 0.068},
+}
+
+
+class SearchClient:
+    def __init__(self, rows):
+        self.rows, self.calls = rows, []
+
+    def search_products(self, query, sex, countries, locales=None):
+        self.calls.append((query, sex, countries, locales))
+        return self.rows
+
+
+def test_search_products_maps_candidates_per_100_base_units_in_yazio_order():
+    client = SearchClient([RAW_ZUCCHINE, RAW_SKYR_DRINK])
+    candidates = YazioService(client).search_products(" zucchine ", SEARCH_SETTINGS)
+    assert client.calls == [("zucchine", "male", "IT", "it_IT")]
+    assert candidates == [
+        ProductCandidate(
+            name="Zucchine crude", brand=None, product_id="9d64035c-becf-11e6-920c-e0071b8a8723", language="it",
+            verified=True, base_unit="g", kcal=17, protein_g=1.2, carb_g=3.1, fat_g=0.3,
+        ),
+        ProductCandidate(
+            name="Skyr Drink Vanille", brand="Arla", product_id="0b6c1f7e-3d1a-4e8b-9c2f-5a7d8e9f0a1b", language="de",
+            verified=False, base_unit="ml", kcal=62, protein_g=6.8, carb_g=8.1, fat_g=0.2,
+        ),
+    ]
+
+
+def test_search_products_returns_an_empty_list_when_nothing_matches():
+    assert YazioService(SearchClient([])).search_products("xyzzy", SEARCH_SETTINGS) == []
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_search_products_rejects_a_blank_query_without_calling_yazio(query):
+    client = SearchClient([RAW_ZUCCHINE])
+    with pytest.raises(ValueError, match="query"):
+        YazioService(client).search_products(query, SEARCH_SETTINGS)
+    assert client.calls == []
 
 
 # Shapes as returned by the live API on 2026-09-23: product nutrients are per base
