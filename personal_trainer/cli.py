@@ -1069,9 +1069,9 @@ def render_ean_product(result: EanProduct, ean: str) -> str:
     product = result.product
     label = f"product {product.id} '{product.name}'"
     if result.outcome == EanOutcome.EXISTING:
-        message = f"{label.capitalize()} already has barcode {ean}: nothing changed."
+        message = f"Product {product.id} '{product.name}' already has barcode {ean}: nothing changed."
     elif result.outcome == EanOutcome.BARCODE_ADDED:
-        message = f"{label.capitalize()} already has the YAZIO product of barcode {ean}: added the barcode."
+        message = f"Product {product.id} '{product.name}' already has the YAZIO product of barcode {ean}: added the barcode."
     elif product.yazio_id:
         message = f"Created {label} with barcode {ean}, mapped to YAZIO '{product.yazio}'."
     else:
