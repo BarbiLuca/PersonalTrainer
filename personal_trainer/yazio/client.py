@@ -126,9 +126,9 @@ class YazioClient:
         """Products of the food database matching a name, best match first.
 
         @param query: Words to search; YAZIO answers an empty one with HTTP 400.
-        @param sex: ``male`` or ``female``; required by YAZIO, it changes the ranking.
+        @param sex: ``male`` or ``female``; required by YAZIO (its effect on the results is not verified).
         @param countries: Country code such as ``IT``; required by YAZIO, it decides which
-            languages come back (``IT`` gives Italian and German products, ``DE`` only German).
+            languages come back (``IT`` gives a mix, e.g. Italian and German for ``zucchine``; ``DE`` only German).
         @param locales: Locale such as ``it_IT``; left out of the request when ``None``.
         @return: Raw list, up to 50 rows, each with ``product_id``, ``name``, ``producer``
             (brand, may be ``null``), ``language``, ``is_verified``, ``base_unit`` and

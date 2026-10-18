@@ -116,7 +116,7 @@ class YazioSettings:
 
 @dataclass(frozen=True)
 class YazioSearchSettings:
-    """Parameters YAZIO's product search takes besides the query; they shape the ranking and the languages.
+    """Parameters YAZIO's product search takes besides the query; ``countries`` decides the languages returned.
 
     Kept apart from ``YazioSettings`` so the diary commands work without them. No defaults:
     ``sex`` belongs to the person of this clone, and YAZIO rejects a search without

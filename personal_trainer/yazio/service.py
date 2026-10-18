@@ -81,7 +81,7 @@ class YazioService:
     def search_products(self, query: str, settings: YazioSearchSettings) -> list[ProductCandidate]:
         """Products of the YAZIO food database matching a name, in YAZIO's order (best match first).
 
-        The results mix languages (``countries=IT`` returns German products too): each
+        The results can mix languages (``countries=IT`` returns German products too for ``zucchine``): each
         candidate carries its ``language``, and the choice is left to the reader.
 
         @param query: Words to search; surrounding spaces are ignored.

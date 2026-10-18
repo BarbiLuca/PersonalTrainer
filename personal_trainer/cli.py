@@ -246,7 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
         "search",
         "Find YAZIO products by name, best match first (up to 50): name, brand, product_id, language, "
         "verified, base_unit, then kcal, protein, carbs and fat per 100 g (per 100 ml when base_unit is ml). "
-        "Results mix languages (YAZIO_SEARCH_COUNTRIES=IT returns German products too): pick the Italian one. "
+        "Results can mix languages (with YAZIO_SEARCH_COUNTRIES=IT, 'zucchine' returns German products too): pick the Italian one. "
         "Needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES in .env. A blank query exits with code 2.",
         example_key="yazio search",
     )
