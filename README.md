@@ -372,8 +372,9 @@ Each external service has a client (one method per HTTP endpoint) and a service
 personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
-                    yazio, measure, catalog, pubmed, grocy) registers its commands and prints their
-                    output, common.py holds the shared helpers (tables, JSON, date range, exit codes)
+                    diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
+                    grocy) registers its commands and prints their output, common.py holds the
+                    shared helpers (tables, JSON, date range, exit codes)
   config.py         .env loading and validation
   plan_inputs.py    reads the old `pantry` of plan_inputs.yaml (for the one-off `grocy import`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
