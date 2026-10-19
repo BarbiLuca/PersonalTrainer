@@ -29,3 +29,28 @@ The review of a Recipe for technical mistakes and claims without scientific basi
 **Nutrition check**:
 The review of a Recipe's portion against the meal and the day it belongs to.
 _Avoid_: Nutritionist analysis (the Nutritionist is the monthly diet review)
+
+## Diary
+
+**Usual food**:
+A product or YAZIO recipe in the diary of the last 28 days, quick entries and
+supplements left out. The only foods a meal plan may use besides those at home.
+_Avoid_: habitual food, frequent food
+
+**Fixed food**:
+A food the person eats in the same meal slot every day (e.g. the evening apple).
+_Avoid_: staple
+
+**Complete day**:
+A diary day of 1000 kcal or more. A shorter day is an incomplete log, not a fast.
+
+**Slot median**:
+The median daily total of one meal slot over the complete days of the last 28, fixed
+foods and supplements left out; a complete day with the slot empty counts 0.
+
+## Pantry
+
+**Opened package**:
+A package of a pantry product with grams that has been opened: it keeps its own,
+earlier use-by date and is eaten before the closed ones.
+_Avoid_: open item, opened perishable
