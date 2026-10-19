@@ -370,7 +370,10 @@ Each external service has a client (one method per HTTP endpoint) and a service
 
 ```
 personal_trainer/
-  cli.py            command-line entry point
+  cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
+                    parser and runs a command, one module per data source (garmin, hevy, technogym,
+                    yazio, measure, catalog, pubmed, grocy) registers its commands and prints their
+                    output, common.py holds the shared helpers (tables, JSON, date range, exit codes)
   config.py         .env loading and validation
   plan_inputs.py    reads the old `pantry` of plan_inputs.yaml (for the one-off `grocy import`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
@@ -384,7 +387,7 @@ personal_trainer/
 .claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
-tests/              pytest suite, no network calls
+tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
 evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 ```
 
