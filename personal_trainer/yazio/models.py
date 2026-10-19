@@ -150,6 +150,55 @@ class MealEntry:
         )
 
 
+@dataclass(frozen=True)
+class ProductCandidate:
+    """One product of a YAZIO name search, values per 100 of its ``base_unit`` (g or ml).
+
+    ``language`` is the language YAZIO gives the product (``it``, ``de``...); picking the
+    Italian product among the candidates is left to the reader.
+    """
+
+    name: str
+    brand: str | None
+    product_id: str
+    language: str | None
+    verified: bool
+    base_unit: str | None
+    kcal: int
+    protein_g: float
+    carb_g: float
+    fat_g: float
+
+    @property
+    def diary_name(self) -> str:
+        """The product as the YAZIO diary shows it, "Name (Brand)", or the name alone without a brand."""
+        return f"{self.name} ({self.brand})" if self.brand else self.name
+
+    @classmethod
+    def from_api(cls, row: dict[str, Any]) -> "ProductCandidate":
+        """Map one row of ``YazioClient.search_products``.
+
+        @param row: Raw row with ``product_id``, ``name`` and ``nutrients`` per one base unit.
+        @return: Candidate with kcal rounded to an integer and macros to one decimal; a
+            missing nutrient counts as zero.
+        @throws KeyError: If ``product_id`` or ``name`` is missing.
+        """
+        nutrients = row.get("nutrients") or {}
+        per_100 = lambda key: (nutrients.get(key) or 0) * 100  # noqa: E731
+        return cls(
+            name=row["name"],
+            brand=row.get("producer") or None,
+            product_id=row["product_id"],
+            language=row.get("language"),
+            verified=bool(row.get("is_verified")),
+            base_unit=row.get("base_unit"),
+            kcal=round(per_100("energy.energy")),
+            protein_g=round(per_100("nutrient.protein"), 1),
+            carb_g=round(per_100("nutrient.carb"), 1),
+            fat_g=round(per_100("nutrient.fat"), 1),
+        )
+
+
 def _round_or_none(value: float | None) -> int | None:
     return None if value is None else round(value)
 

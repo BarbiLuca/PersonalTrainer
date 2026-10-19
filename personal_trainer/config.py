@@ -115,6 +115,40 @@ class YazioSettings:
 
 
 @dataclass(frozen=True)
+class YazioSearchSettings:
+    """Parameters YAZIO's product search takes besides the query; ``countries`` decides the languages returned.
+
+    Kept apart from ``YazioSettings`` so the diary commands work without them. No defaults:
+    ``sex`` belongs to the person of this clone, and YAZIO rejects a search without
+    ``sex`` or ``countries`` (HTTP 400, verified 2026-10-18).
+    """
+
+    sex: str
+    countries: str
+    locales: str | None
+
+    SEXES = ("male", "female")
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "YazioSearchSettings":
+        """Build settings from environment variables.
+
+        @param env: Mapping of environment variables (usually ``os.environ``).
+        @return: Validated settings; ``locales`` is ``None`` when ``YAZIO_SEARCH_LOCALES`` is missing or blank.
+        @throws ConfigError: If ``YAZIO_SEARCH_SEX`` or ``YAZIO_SEARCH_COUNTRIES`` is missing or blank,
+            or ``YAZIO_SEARCH_SEX`` is not ``male`` or ``female``.
+        """
+        sex = (env.get("YAZIO_SEARCH_SEX") or "").strip()
+        countries = (env.get("YAZIO_SEARCH_COUNTRIES") or "").strip()
+        if not sex or not countries:
+            raise ConfigError("YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES must be set in .env")
+        # Caught here, a typo exits before the login instead of as an HTTP 400 from YAZIO.
+        if sex not in cls.SEXES:
+            raise ConfigError(f"YAZIO_SEARCH_SEX must be male or female, got {sex!r}")
+        return cls(sex=sex, countries=countries, locales=(env.get("YAZIO_SEARCH_LOCALES") or "").strip() or None)
+
+
+@dataclass(frozen=True)
 class HevySettings:
     """API key for the Hevy workout tracker (https://api.hevyapp.com)."""
 
@@ -287,6 +321,17 @@ def load_yazio_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> YazioSetti
     """
     load_dotenv(dotenv_path)
     return YazioSettings.from_env(os.environ)
+
+
+def load_yazio_search_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> YazioSearchSettings:
+    """Load ``.env`` from disk and return the YAZIO product search settings.
+
+    @param dotenv_path: Path of the ``.env`` file to read.
+    @return: Validated search settings.
+    @throws ConfigError: If ``YAZIO_SEARCH_SEX`` or ``YAZIO_SEARCH_COUNTRIES`` is missing.
+    """
+    load_dotenv(dotenv_path)
+    return YazioSearchSettings.from_env(os.environ)
 
 
 def load_hevy_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> HevySettings:

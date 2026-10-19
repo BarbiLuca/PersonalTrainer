@@ -37,6 +37,7 @@ def repo(tmp_path: Path) -> tuple[Path, Path]:
 
     (main / ".env").write_text("HEVY_API_KEY=x\n")
     (main / "PROFILE.md").write_text("# Profile\n")
+    (main / "personal_chef_resources.md").write_text("# Personal chef resources\n")
     (main / ".venv" / "bin").mkdir(parents=True)
     (main / ".garmin_tokens").mkdir()
     (main / ".ai").mkdir()
@@ -55,7 +56,7 @@ def test_setup_links_existing_personal_files(repo: tuple[Path, Path], tmp_path: 
     result = _run_setup(main, worktree, cwd=tmp_path)
 
     assert result.returncode == 0, result.stderr
-    for name in (".env", "PROFILE.md", ".venv", "docs", ".claude/settings.local.json"):
+    for name in (".env", "PROFILE.md", "personal_chef_resources.md", ".venv", "docs", ".claude/settings.local.json"):
         link = worktree / name
         assert link.is_symlink(), name
         assert link.resolve() == (main / name).resolve()

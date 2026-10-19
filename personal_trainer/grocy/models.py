@@ -33,6 +33,7 @@ class PantryProduct:
     ``created_on`` is the local day the product was created in Grocy: ``grocy sync``
     takes off no diary entry of an earlier day. ``description`` is the note as Grocy
     stores it: plain text when written by the CLI, HTML once edited in the Grocy UI.
+    ``barcodes`` are the product's barcodes (EANs), in the order they were added.
     """
 
     id: int
@@ -45,6 +46,7 @@ class PantryProduct:
     location: str | None
     created_on: date
     description: str | None
+    barcodes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,7 @@ class NewProduct:
     yazio_id: str | None = None
     always_home: bool = False
     note: str | None = None  # stored as the product description
+    barcode: str | None = None  # EAN stored in the product's barcodes
 
 
 @dataclass(frozen=True)
@@ -133,3 +136,70 @@ class ImportedEntry:
     grams: float | None  # grams left by the count, loaded unless EMPTY; ``None`` for always at home or EXISTING
     best_before: date | None  # ``use_by`` of the stock; ``None`` loads the never-expires date
     recorded: int  # diary entries recorded in ``grocy_consumed`` (that a dry run would record)
+
+
+@dataclass(frozen=True)
+class ServingValues:
+    """Energy and macros of one portion of a Recipe, as the Chef computed them."""
+
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+@dataclass(frozen=True)
+class RecipeIngredient:
+    """One ingredient of a Recipe: a pantry product and its grams for all the portions."""
+
+    product_id: int
+    grams: float
+
+
+@dataclass(frozen=True)
+class NewRecipe:
+    """An approved Recipe to store as a Grocy recipe with ``grocy recipe add``, checked already."""
+
+    name: str
+    base_servings: int
+    day: date  # the day the Recipe was approved
+    source_url: str | None
+    steps: list[str]
+    per_serving: ServingValues
+    ingredients: list[RecipeIngredient]
+
+
+@dataclass(frozen=True)
+class RecipeLine:
+    """One ingredient row of a Grocy recipe, as ``grocy recipe list`` shows it."""
+
+    product_id: int
+    product: str | None  # ``None`` when the product was deleted after the recipe was written
+    grams: float
+
+
+@dataclass(frozen=True)
+class GrocyRecipe:
+    """A Grocy recipe, as ``grocy recipe list`` shows it."""
+
+    id: int
+    name: str
+    base_servings: float  # Grocy stores a decimal number; a whole one reads as an int
+    ingredients: list[RecipeLine]
+    description: str | None  # plain text when written by the CLI, HTML once edited in the Grocy UI
+
+
+class EanOutcome(StrEnum):
+    """What ``grocy product add --ean`` did."""
+
+    CREATED = "created"  # new product at 0 g, with the EAN as its barcode
+    EXISTING = "existing"  # a product already had the EAN among its barcodes: nothing written
+    BARCODE_ADDED = "barcode_added"  # a product already had the YAZIO id of the EAN: it got the barcode
+
+
+@dataclass(frozen=True)
+class EanProduct:
+    """The product ``grocy product add --ean`` created or found, as ``grocy list`` shows it."""
+
+    outcome: EanOutcome
+    product: PantryProduct

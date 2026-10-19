@@ -7,8 +7,17 @@ import uuid
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Literal, Mapping, Sequence, TypeVar
 
+from personal_trainer.config import YazioSearchSettings
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
-from personal_trainer.yazio.models import DailyGoals, DailyIntake, MealEntry, PlanEntry, PlanFoodKind, WrittenEntry
+from personal_trainer.yazio.models import (
+    DailyGoals,
+    DailyIntake,
+    MealEntry,
+    PlanEntry,
+    PlanFoodKind,
+    ProductCandidate,
+    WrittenEntry,
+)
 
 PlanKey = TypeVar("PlanKey", bound=str)
 # How a plan entry gives its quantity.
@@ -68,6 +77,48 @@ class YazioService:
         @throws YazioAuthError: If the client is not logged in.
         """
         return DailyGoals.from_api(day, self._client.get_goals(day))
+
+    def search_products(self, query: str, settings: YazioSearchSettings) -> list[ProductCandidate]:
+        """Products of the YAZIO food database matching a name, in YAZIO's order (best match first).
+
+        The results can mix languages (``countries=IT`` returns German products too for ``zucchine``): each
+        candidate carries its ``language``, and the choice is left to the reader.
+
+        @param query: Words to search; surrounding spaces are ignored.
+        @param settings: ``sex``, ``countries`` and ``locales`` sent with the query.
+        @return: Candidates with name, brand, id and values per 100 g (or ml); empty when nothing matches.
+        @throws ValueError: If ``query`` is blank; YAZIO is not called.
+        @throws YazioAuthError: If the client is not logged in.
+        """
+        words = query.strip()
+        if not words:
+            raise ValueError("the search query is empty")
+        rows = self._client.search_products(words, settings.sex, settings.countries, settings.locales)
+        return [ProductCandidate.from_api(row) for row in rows]
+
+    def find_product_by_ean(self, ean: str, settings: YazioSearchSettings) -> ProductCandidate | None:
+        """The YAZIO product carrying a barcode, found by searching the EAN as a name.
+
+        YAZIO has no barcode endpoint (``GET /products/barcode/<ean>`` answers 404, checked
+        2026-10-17), but its search matches EANs: a result is taken only if its detail lists
+        the EAN in ``eans``. Two products can share one EAN; the first in YAZIO order wins.
+
+        @param ean: Barcode digits.
+        @param settings: ``sex``, ``countries`` and ``locales`` sent with the search.
+        @return: The product with name, brand and id, or ``None`` when no result carries the EAN.
+        @throws ValueError: If ``ean`` is blank; YAZIO is not called.
+        @throws YazioAuthError: If the client is not logged in.
+        @throws YazioError: If the search or a detail read fails.
+        """
+        for candidate in self.search_products(ean, settings):
+            try:
+                detail = self._client.get_product(candidate.product_id)
+            except YazioNotFoundError:
+                # A result whose detail is gone carries no EAN to check: the next one may.
+                continue
+            if ean.strip() in (detail.get("eans") or []):
+                return candidate
+        return None
 
     def meal_entries(self, start: date, end: date) -> list[MealEntry]:
         """Every food logged in the range, day by day and meal by meal, with scaled nutrients.

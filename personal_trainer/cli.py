@@ -20,6 +20,7 @@ from garminconnect import (
 
 from personal_trainer.config import (
     ConfigError,
+    YazioSearchSettings,
     load_database_path,
     load_easycoop_settings,
     load_garmin_settings,
@@ -27,6 +28,7 @@ from personal_trainer.config import (
     load_hevy_settings,
     load_pubmed_settings,
     load_technogym_settings,
+    load_yazio_search_settings,
     load_yazio_settings,
 )
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
@@ -45,9 +47,13 @@ from personal_trainer.easycoop.service import (
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.grocy.client import GrocyAuthError, GrocyClient, GrocyError
+from personal_trainer.grocy.ean import EanProductService
 from personal_trainer.grocy.importer import ImportRecordError, PantryImporter
 from personal_trainer.grocy.models import (
     Consumption,
+    EanOutcome,
+    EanProduct,
+    GrocyRecipe,
     ImportedEntry,
     ImportOutcome,
     NewProduct,
@@ -56,7 +62,7 @@ from personal_trainer.grocy.models import (
     StockChange,
 )
 from personal_trainer.grocy.repository import ConsumedRepository
-from personal_trainer.grocy.service import GrocyService, InvalidProductError
+from personal_trainer.grocy.service import GrocyService, InvalidInputError, InvalidProductError
 from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.hevy.client import HevyAuthError, HevyClient, HevyError
 from personal_trainer.hevy.service import HevyService
@@ -125,6 +131,9 @@ YAZIO_COMMANDS = {
 
 
 PROG = "pt"
+# Pantry product fields left out of table rows (a description can be a paragraph of HTML,
+# barcodes are a list): --json holds them.
+PRODUCT_TABLE_SKIP = ("description", "barcodes")
 # One usage example per command, shown at the bottom of ``pt <command> --help``.
 EXAMPLES = {
     "login": "pt login",
@@ -150,15 +159,22 @@ EXAMPLES = {
     "setup": "pt grocy setup",
     "grocy list": "pt grocy list --json",
     "grocy product add": 'pt grocy product add "Skyr" --location Fridge --yazio "Skyr (Milbona)" --yazio-id <YAZIO product id> '
-    "--always-home",
+    "--always-home\n  pt grocy product add --ean 8001120722416 --location Dispensa",
     "grocy product update": 'pt grocy product update 7 --location Dispensa --note "(P2, report 2026-10-12)"',
     "grocy product delete": "pt grocy product delete 7",
     "grocy stock add": "pt grocy stock add 7 355 --best-before 2027-03-01",
     "grocy stock set": "pt grocy stock set 7 319",
     "grocy sync": "pt grocy sync --dry-run\n  pt grocy sync",
     "grocy import": "pt grocy import --dry-run --location Dispensa\n  pt grocy import --location Dispensa",
+    "grocy recipe add": "pt grocy recipe add recipe.json\n"
+    '  with recipe.json: {"name": "Piselli allo skyr", "base_servings": 2, "date": "2026-10-18",\n'
+    '    "source_url": null, "steps": ["Scalda i piselli.", "Unisci lo skyr."],\n'
+    '    "per_serving": {"kcal": 210, "protein_g": 18.5, "carbs_g": 20, "fat_g": 3},\n'
+    '    "ingredients": [{"product_id": 9, "grams": 280}, {"product_id": 8, "grams": 150}]}',
+    "grocy recipe list": "pt grocy recipe list --json",
     "search": 'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
     '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
+    "yazio search": 'pt yazio search "zucchine"\n  pt yazio search "petto di pollo" --json',
 }
 
 
@@ -233,6 +249,22 @@ def build_parser() -> argparse.ArgumentParser:
     write.add_argument("--json", action="store_true", help="Print JSON instead of a table; the sync report goes to stderr.")
     delete = _add_command(diary_sub, "delete", "Delete diary entries by id, e.g. the ones 'diary write' printed.")
     delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
+
+    yazio = _add_command(sub, "yazio", "Read-only lookups in the YAZIO food database. Subcommands: search.")
+    yazio_sub = yazio.add_subparsers(
+        dest="yazio_command", required=True, metavar="<subcommand>", help="Run 'pt yazio search --help' for its options."
+    )
+    yazio_search = _add_command(
+        yazio_sub,
+        "search",
+        "Find YAZIO products by name, best match first (up to 50): name, brand, product_id, language, "
+        "verified, base_unit, then kcal, protein, carbs and fat per 100 g (per 100 ml when base_unit is ml). "
+        "Results can mix languages (with YAZIO_SEARCH_COUNTRIES=IT, 'zucchine' returns German products too): pick the Italian one. "
+        "Needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES in .env. A blank query exits with code 2.",
+        example_key="yazio search",
+    )
+    yazio_search.add_argument("query", type=search_query, metavar="QUERY", help="Words to search, e.g. a food name.")
+    yazio_search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
 
     measure = _add_command(sub, "measure", "Body circumferences (tape measure), stored locally. Subcommands: add, list.")
     measure_sub = measure.add_subparsers(
@@ -334,7 +366,9 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     grocy = _add_command(
-        sub, "grocy", "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync, import."
+        sub,
+        "grocy",
+        "The household pantry on the Grocy instance set in .env. Subcommands: setup, list, product, stock, sync, import, recipe.",
     )
     grocy_sub = grocy.add_subparsers(
         dest="grocy_command", required=True, metavar="<subcommand>", help="Run 'pt grocy <subcommand> --help' for its options."
@@ -351,8 +385,8 @@ def build_parser() -> argparse.ArgumentParser:
         "list",
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
         "yazio_id, location, created_on (local day of its creation in Grocy); --json adds the description, "
-        "HTML once edited in the Grocy UI. An always_home product shows no grams; any other product out of "
-        "stock shows 0.",
+        "HTML once edited in the Grocy UI, and the barcodes (EANs). An always_home product shows no grams; any "
+        "other product out of stock shows 0.",
         example_key="grocy list",
     )
     grocy_list.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
@@ -365,11 +399,21 @@ def build_parser() -> argparse.ArgumentParser:
         "add",
         "Create a product in grams (stock and purchase unit 'g'), with no quantity. Checked first: the name "
         "is not empty and no product has it (case ignored), the location exists, --yazio and --yazio-id come "
-        "together. Invalid input writes nothing and exits with code 2.",
+        "together. Invalid input writes nothing and exits with code 2. With --ean (YAZIO is called: run it "
+        "outside the sandbox): a product with that barcode is printed and nothing changes; else a product "
+        "with the yazio_id of the YAZIO product carrying the EAN gets the barcode; else a product is created "
+        "with the barcode, mapped to that YAZIO product, or named after the EasyCoop catalogue product with "
+        "the EAN when YAZIO has none. An EAN in neither writes nothing and exits with code 2.",
         example_key="grocy product add",
     )
-    product_add.add_argument("name", metavar="NAME", help="Product name, unique in Grocy.")
+    product_add.add_argument(
+        "name", nargs="?", metavar="NAME",
+        help="Product name, unique in Grocy. Optional with --ean: the YAZIO name, else the catalogue name.",
+    )
     product_add.add_argument("--location", required=True, help="Name of an existing Grocy location. Required.")
+    product_add.add_argument(
+        "--ean", help="Barcode digits on the package; the YAZIO mapping comes from it, so not with --yazio or --yazio-id."
+    )
     _add_product_fields(product_add)
     product_add.add_argument(
         "--always-home", action="store_true", help="Always at home (always rebought, or shared): no quantity is kept."
@@ -450,6 +494,40 @@ def build_parser() -> argparse.ArgumentParser:
     grocy_import.add_argument(
         "--dry-run", action="store_true", help="Print the same lines without writing to Grocy or to grocy_consumed."
     )
+    recipe = _add_command(
+        grocy_sub, "recipe", "Store approved Recipes as Grocy recipes, a record only, or list them. Subcommands: add, list."
+    )
+    recipe_sub = recipe.add_subparsers(
+        dest="recipe_command", required=True, metavar="<subcommand>", help="Run 'pt grocy recipe <subcommand> --help' for its options."
+    )
+    recipe_add = _add_command(
+        recipe_sub,
+        "add",
+        "Store an approved Recipe as a Grocy recipe: the record, then one row per ingredient in grams (unit "
+        "'g'); an ingredient of a product always at home is not checked against the stock. The description "
+        "holds the date, the steps, the values per portion, the source and the warning not to use 'Consuma' "
+        "(consume) on it, since 'grocy sync' already takes the diary grams off. Checked first: the name is not "
+        "empty and no Grocy recipe has it (case ignored), base_servings is 1 or more, the date is a day, at "
+        "least one step and one ingredient, every product_id exists, grams above 0. Invalid input writes "
+        "nothing and exits with code 2. If an ingredient row fails, the recipe is deleted again.",
+        example_key="grocy recipe add",
+    )
+    recipe_add.add_argument(
+        "recipe",
+        type=read_recipe_file,
+        metavar="RECIPE",
+        help="JSON file, kept in the session scratchpad, never in the repo: 'name', 'base_servings' (portions, "
+        "whole number), 'date' (YYYY-MM-DD), 'source_url' (text or null), 'steps' (list of texts), "
+        "'per_serving' ('kcal', 'protein_g', 'carbs_g', 'fat_g'), 'ingredients' (list of 'product_id', the "
+        "Grocy id of 'grocy list', and 'grams' for all the portions).",
+    )
+    recipe_list = _add_command(
+        recipe_sub,
+        "list",
+        "Every Grocy recipe, by name: id, name, portions, ingredients with grams and product, description.",
+        example_key="grocy recipe list",
+    )
+    recipe_list.add_argument("--json", action="store_true", help="Print JSON instead of text.")
 
     return parser
 
@@ -500,6 +578,20 @@ def read_plan_file(path: str) -> dict[str, object]:
     @return: The parsed top-level object.
     @throws argparse.ArgumentTypeError: Unreadable file, invalid JSON, or not a JSON object.
     """
+    return _read_json_object(path, "'date' and 'entries'")
+
+
+def read_recipe_file(path: str) -> dict[str, object]:
+    """Load a ``grocy recipe add`` file; used as an argparse ``type``, so errors exit with code 2.
+
+    @param path: Path of the JSON file.
+    @return: The parsed top-level object.
+    @throws argparse.ArgumentTypeError: Unreadable file, invalid JSON, or not a JSON object.
+    """
+    return _read_json_object(path, "'name', 'ingredients' and the other recipe fields")
+
+
+def _read_json_object(path: str, fields: str) -> dict[str, object]:
     try:
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
@@ -508,8 +600,21 @@ def read_plan_file(path: str) -> dict[str, object]:
     except json.JSONDecodeError as exc:
         raise argparse.ArgumentTypeError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(data, dict):
-        raise argparse.ArgumentTypeError(f"{path} must be a JSON object with 'date' and 'entries'")
+        raise argparse.ArgumentTypeError(f"{path} must be a JSON object with {fields}")
     return data
+
+
+def search_query(value: str) -> str:
+    """Check a ``yazio search`` query; used as an argparse ``type``, so a blank one exits with code 2 before the login.
+
+    @param value: The query as typed.
+    @return: The query without surrounding spaces.
+    @throws argparse.ArgumentTypeError: The query is blank.
+    """
+    words = value.strip()
+    if not words:
+        raise argparse.ArgumentTypeError("the search query is empty")
+    return words
 
 
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
@@ -661,6 +766,19 @@ def _grocy_service() -> GrocyService:
     return GrocyService(GrocyClient(load_grocy_settings()))
 
 
+def _catalogue_service() -> CatalogueService:
+    settings = load_easycoop_settings()
+    repository = CatalogueRepository(load_database_path())
+    return CatalogueService(EasyCoopClient(settings), repository, settings.page_size, settings.prices_page_size)
+
+
+def _grocy_ean_service() -> EanProductService:
+    # Settings first: a missing one exits 2 before any Grocy call or YAZIO login.
+    search_settings = load_yazio_search_settings()
+    # YAZIO is logged in to only when the EAN is not among the Grocy barcodes.
+    return EanProductService(_grocy_service(), _catalogue_service(), _yazio_service, search_settings)
+
+
 def _grocy_stock_service(diary: Callable[[], DiaryReader] | None = None) -> GrocyStockService:
     settings = load_grocy_settings()
     client = GrocyClient(settings)
@@ -704,6 +822,20 @@ def run_goals(args: argparse.Namespace, service: YazioService) -> int:
     """
     goals = service.daily_goals(args.day or date.today())
     print(_dump_json(asdict(goals)) if args.json else render_table([goals]))
+    return 0
+
+
+def run_yazio_search(args: argparse.Namespace, service: YazioService, settings: YazioSearchSettings) -> int:
+    """Handle ``yazio search``: print the products matching a name as a table or JSON.
+
+    @param args: Parsed CLI arguments for the ``yazio search`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param settings: ``sex``, ``countries`` and ``locales`` sent with the query.
+    @return: Process exit code 0; a blank query never gets here (``search_query`` rejects it).
+    @throws YazioError: The search failed; ``main`` maps it to exit code 3 or 5.
+    """
+    candidates = service.search_products(args.query, settings)
+    print(_to_json(candidates) if args.json else render_table(candidates))
     return 0
 
 
@@ -785,17 +917,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     @param argv: Arguments without the program name; ``None`` reads ``sys.argv``.
     @return: Process exit code.
     """
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    product_add = args.command == "grocy" and args.grocy_command == "product" and args.product_command == "add"
+    if product_add:
+        _check_product_add(parser, args)
     if args.command == "measure":
         return run_measure(args, MeasurementRepository(load_database_path()))
     if args.command == "catalog":
         try:
-            settings = load_easycoop_settings()
+            service = _catalogue_service()
         except ConfigError as exc:
             print(f"Configuration error: {exc}", file=sys.stderr)
             return 2
-        repository = CatalogueRepository(load_database_path())
-        service = CatalogueService(EasyCoopClient(settings), repository, settings.page_size, settings.prices_page_size)
         return run_catalog(args, service)
     if args.command == "research":
         return run_research(args, _pubmed_service(), date.today())
@@ -816,12 +950,18 @@ def main(argv: Sequence[str] | None = None) -> int:
             return code
         if args.command == "goals":
             return run_goals(args, _yazio_service())
+        if args.command == "yazio" and args.yazio_command == "search":
+            # Settings first: a missing one exits 2 before the login round-trip.
+            search_settings = load_yazio_search_settings()
+            return run_yazio_search(args, _yazio_service(), search_settings)
         if args.command == "grocy" and args.grocy_command == "stock":
             return run_grocy_stock(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "sync":
             return run_grocy_sync(args, _grocy_stock_service(), date.today())
         if args.command == "grocy" and args.grocy_command == "import":
             return run_grocy_import(args, _grocy_importer(), date.today())
+        if product_add and args.ean is not None:
+            return run_grocy_ean(args, _grocy_ean_service())
         if args.command == "grocy":
             return run_grocy(args, _grocy_service())
         if args.command in WORKOUT_COMMANDS:
@@ -857,26 +997,112 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
-    """Handle ``grocy setup``, ``grocy list`` and ``grocy product add/update/delete``.
+    """Handle ``grocy setup``, ``grocy list``, ``grocy product add/update/delete`` and ``grocy recipe add/list``.
 
     @param args: Parsed CLI arguments for the ``grocy`` command.
     @param service: Grocy service.
-    @return: Process exit code: 0 on success, 2 on invalid product input (nothing changed).
+    @return: Process exit code: 0 on success, 2 on invalid product or recipe input (nothing changed).
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     """
     if args.grocy_command == "setup":
         print(render_setup(service.setup()))
     elif args.grocy_command == "list":
         products = service.list_products()
-        # A description can be a paragraph of HTML: the JSON holds it, the table does not.
-        print(_to_json(products) if args.json else render_table(products, skip=("description",)))
+        print(_to_json(products) if args.json else render_table(products, skip=PRODUCT_TABLE_SKIP))
+    elif args.grocy_command == "recipe" and args.recipe_command == "list":
+        recipes = service.list_recipes()
+        print(_to_json(recipes) if args.json else render_recipes(recipes))
+    elif args.grocy_command == "recipe":
+        try:
+            recipe_id = service.add_recipe(args.recipe)
+        except InvalidInputError as exc:
+            print(f"Nothing written, {exc}", file=sys.stderr)
+            return 2
+        print(f"Created Grocy recipe {recipe_id} '{str(args.recipe['name']).strip()}'.")
     else:
         try:
             print(_run_grocy_product(args, service))
-        except InvalidProductError as exc:
+        except InvalidInputError as exc:
             print(f"Nothing changed, {exc}", file=sys.stderr)
             return 2
     return 0
+
+
+def _check_product_add(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Reject the ``grocy product add`` argument combinations argparse cannot express; exits with code 2."""
+    if args.ean is None and args.name is None:
+        parser.error("grocy product add needs NAME or --ean")
+    if args.ean is not None and (args.yazio is not None or args.yazio_id is not None):
+        parser.error("--ean looks up the YAZIO product itself: leave out --yazio and --yazio-id")
+
+
+def run_grocy_ean(args: argparse.Namespace, service: EanProductService) -> int:
+    """Handle ``grocy product add --ean``: find or create the product with that barcode and print it.
+
+    @param args: Parsed CLI arguments for ``grocy product add`` with ``--ean``.
+    @param service: The EAN path over Grocy, YAZIO and the catalogue.
+    @return: Process exit code: 0 on success, 2 on invalid input or an EAN in neither YAZIO nor
+        the catalogue, 5 if the catalogue copy cannot be read (nothing changed in either case).
+    @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
+    @throws YazioError: The YAZIO search failed; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        result = service.find_or_add_product(args.ean, args.location, args.name, args.always_home, args.note)
+    except InvalidInputError as exc:
+        print(f"Nothing changed, {exc}", file=sys.stderr)
+        return 2
+    except sqlite3.Error as exc:
+        # The catalogue is read only when YAZIO has no product with the EAN, before any write.
+        print(f"Nothing changed, the EasyCoop catalogue copy could not be read: {exc}", file=sys.stderr)
+        return 5
+    print(render_ean_product(result, args.ean.strip()))
+    return 0
+
+
+def render_ean_product(result: EanProduct, ean: str) -> str:
+    """Describe what ``grocy product add --ean`` did, then the product as a ``grocy list`` row.
+
+    @param result: Outcome of ``EanProductService.find_or_add_product``.
+    @param ean: The barcode looked up.
+    @return: Text for the terminal.
+    """
+    product = result.product
+    label = f"product {product.id} '{product.name}'"
+    if result.outcome == EanOutcome.EXISTING:
+        message = f"Product {product.id} '{product.name}' already has barcode {ean}: nothing changed."
+    elif result.outcome == EanOutcome.BARCODE_ADDED:
+        message = f"Product {product.id} '{product.name}' already has the YAZIO product of barcode {ean}: added the barcode."
+    elif product.yazio_id:
+        message = f"Created {label} with barcode {ean}, mapped to YAZIO '{product.yazio}'."
+    else:
+        # Rule 5 of "Pantry": until it has a yazio_id, the sync cannot take its grams off.
+        message = (
+            f"Created {label} with barcode {ean}, not found in YAZIO: map it with "
+            f"'{PROG} grocy product update {product.id} --yazio ... --yazio-id ...' once it is in the diary."
+        )
+    return "\n".join([message, render_table([product], skip=PRODUCT_TABLE_SKIP)])
+
+
+def render_recipes(recipes: Sequence[GrocyRecipe]) -> str:
+    """Describe each Grocy recipe: a heading, one line per ingredient, then the description.
+
+    @param recipes: Recipes as ``GrocyService.list_recipes`` returns them.
+    @return: One block per recipe, separated by a blank line.
+    """
+    if not recipes:
+        return "No Grocy recipes."
+    blocks: list[str] = []
+    for recipe in recipes:
+        servings = "serving" if recipe.base_servings == 1 else "servings"
+        lines = [f"{recipe.id}  {recipe.name}  ({recipe.base_servings:g} {servings})"]
+        width = max((len(f"{line.grams:g}") for line in recipe.ingredients), default=0)
+        lines += [
+            f"    {line.grams:>{width}g} g  {line.product or 'deleted product'} (product {line.product_id})"
+            for line in recipe.ingredients
+        ]
+        lines += [f"  {text}" for text in (recipe.description or "").splitlines()]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks)
 
 
 def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:

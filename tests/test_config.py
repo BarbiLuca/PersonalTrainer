@@ -150,3 +150,36 @@ def test_grocy_from_env_rejects_non_positive_or_non_integer_lookback(days):
     env = {"GROCY_URL": "https://g.test", "GROCY_API_KEY": "k", "GROCY_SYNC_LOOKBACK_DAYS": days}
     with pytest.raises(ConfigError, match="GROCY_SYNC_LOOKBACK_DAYS"):
         GrocySettings.from_env(env)
+
+
+def test_yazio_search_from_env_reads_sex_countries_and_locales():
+    from personal_trainer.config import YazioSearchSettings
+
+    env = {"YAZIO_SEARCH_SEX": " male ", "YAZIO_SEARCH_COUNTRIES": " IT ", "YAZIO_SEARCH_LOCALES": " it_IT "}
+    assert YazioSearchSettings.from_env(env) == YazioSearchSettings(sex="male", countries="IT", locales="it_IT")
+
+
+def test_yazio_search_from_env_treats_missing_or_blank_locales_as_none():
+    from personal_trainer.config import YazioSearchSettings
+
+    env = {"YAZIO_SEARCH_SEX": "female", "YAZIO_SEARCH_COUNTRIES": "IT"}
+    assert YazioSearchSettings.from_env(env).locales is None
+    assert YazioSearchSettings.from_env({**env, "YAZIO_SEARCH_LOCALES": "  "}).locales is None
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{}, {"YAZIO_SEARCH_SEX": "male"}, {"YAZIO_SEARCH_COUNTRIES": "IT"}, {"YAZIO_SEARCH_SEX": " ", "YAZIO_SEARCH_COUNTRIES": "IT"}],
+)
+def test_yazio_search_from_env_requires_sex_and_countries(env):
+    from personal_trainer.config import YazioSearchSettings
+
+    with pytest.raises(ConfigError, match="YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES"):
+        YazioSearchSettings.from_env(env)
+
+
+def test_yazio_search_from_env_rejects_a_sex_yazio_does_not_know():
+    from personal_trainer.config import YazioSearchSettings
+
+    with pytest.raises(ConfigError, match="YAZIO_SEARCH_SEX must be male or female"):
+        YazioSearchSettings.from_env({"YAZIO_SEARCH_SEX": "m", "YAZIO_SEARCH_COUNTRIES": "IT"})
