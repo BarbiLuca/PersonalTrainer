@@ -347,11 +347,11 @@ clone, commit, and `git pull` in the others.
 - **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
   once, but appear in the app's meal lists only after logging out of YAZIO and back in.
   Closing the app or switching day is not enough.
-- **`meals` and `diary write` assume a way of logging your own recipes.** The
+- **`meals`, `diary write` and `yazio recipe` assume a way of logging your own recipes.** The
   "cooked-weight method": ingredients weighed raw, the cooked dish weighed, and the
   recipe's portion count set to the cooked grams, so 1 portion = 1 g eaten; dishes over
-  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. Both commands infer
-  which one applies from the cooked/raw ratio. Recipes logged with normal portions (e.g.
+  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. The three commands infer
+  which one applies from the cooked/raw ratio (`yazio recipe` prints the result). Recipes logged with normal portions (e.g.
   "4 slices") are shown in portions, not grams, which is correct but less useful, and
   `diary write` takes them only in portions.
 - **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a
