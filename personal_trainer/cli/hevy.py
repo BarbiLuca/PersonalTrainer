@@ -293,10 +293,10 @@ def render_edit(edit: RoutineEdit, dry_run: bool) -> str:
     @param dry_run: Whether nothing was written on purpose.
     @return: Text.
     """
+    if not edit.changes and edit.backup_id is None:
+        return f"{edit.title}: nothing to change, nothing written."
     if dry_run:
         head = f"{edit.title}, dry run (nothing written):"
-    elif edit.backup_id is None:
-        return f"{edit.title}: nothing to change, nothing written."
     elif not edit.changes:
         head = f"{edit.title}, written to Hevy, but its answer shows no change:"
     else:

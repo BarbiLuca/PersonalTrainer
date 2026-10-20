@@ -285,3 +285,11 @@ def test_workouts_json_has_set_type_rpe_notes_and_description():
     assert row["description"] == "Gambe stanche."
     assert row["exercises"][0]["notes"] == "Nota."
     assert row["exercises"][0]["sets"] == [{"reps": 8, "weight_kg": 24, "duration_s": None, "set_type": "normal", "rpe": 8.5}]
+
+
+def test_run_routine_set_dry_run_with_no_real_change_says_nothing_to_change(tmp_path, capsys):
+    editor, _, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_set(routine_args("set", "Seduta B", "--exercise", "4", "--weight", "24", "--dry-run"), editor) == 0
+
+    assert capsys.readouterr().out.strip() == "Seduta B: nothing to change, nothing written."
