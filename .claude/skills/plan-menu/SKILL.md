@@ -106,7 +106,7 @@ A usual food's values are those of `foods usual`: kcal and macros per its `per` 
 portion. A product `description` giving values per 100 g wins over them (it may be
 HTML: "Pantry", rule 6, in `CLAUDE.md`). A due supplement with a `yazio_id` and `grams`
 needs no values here: it goes in `PLAN.json`, and the dry run of step 4 counts it from
-YAZIO. Without either, its values are unknown: step 4 counts it as 0 kcal and says so,
+YAZIO. Without a `yazio_id` or without `grams`, its values are unknown: step 4 counts it as 0 kcal and says so,
 with no label question (a dose weighs a few grams), and step 6 reads the real totals.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
