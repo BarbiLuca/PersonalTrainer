@@ -359,6 +359,9 @@ def render_backups(rows: Sequence[RoutineBackup], tz: tzinfo | None = None) -> s
 def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None) -> str:
     """Format gym sessions as a header line per session plus one line per exercise.
 
+    Hevy sessions add the description under the header, the set type (when not ``normal``) and
+    RPE on each set, and the exercise note under its line.
+
     Start times are shown in local time: Hevy reports UTC, so printing the raw
     value put a 14:00 session at 12:00. Naive datetimes are taken as already local.
 
@@ -374,13 +377,24 @@ def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None
             f"{s.started_at.astimezone(tz):%Y-%m-%d %H:%M}  {s.name}  {cell(s.duration_min)} min  "
             f"{cell(s.kcal)} kcal  volume {s.volume_kg:.0f} kg"
         )
+        if s.description:
+            out.append(f"    description: {s.description}")
         for e in s.exercises:
             sets = ", ".join(_format_set(w) for w in e.sets) or "-"
             out.append(f"    {e.name} [{e.equipment}]: {sets}")
+            if e.notes:
+                out.append(f"        note: {e.notes}")
     return "\n".join(out)
 
 
 def _format_set(w: WorkSet) -> str:
+    # Hevy's set type is shown only when it is not a plain working set, its RPE when logged.
+    kind = f"{w.set_type} " if w.set_type and w.set_type != "normal" else ""
+    rpe = f" @{w.rpe:g}" if w.rpe is not None else ""
+    return f"{kind}{_format_amount(w)}{rpe}"
+
+
+def _format_amount(w: WorkSet) -> str:
     if w.reps is not None and w.weight_kg is not None:
         return f"{w.reps}x{w.weight_kg:g}kg"
     if w.reps is not None:

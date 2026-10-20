@@ -253,3 +253,40 @@ def test_run_routine_restore_unknown_backup_exits_2(tmp_path, capsys):
     assert hevy_cli.run_routine_restore(routine_args("restore", "7"), editor) == 2
     assert "no routine backup with id 7" in capsys.readouterr().err
 
+
+def test_render_workouts_shows_set_type_rpe_notes_and_description():
+    from datetime import datetime
+    from personal_trainer.technogym.models import Exercise, WorkSet, WorkoutSession
+
+    s = WorkoutSession(
+        datetime(2026, 10, 19, 14, 0), "Seduta B", "Hevy", 40, None,
+        [Exercise("Panca", "", "", None, [
+            WorkSet(10, 12, None, set_type="warmup"),
+            WorkSet(8, 24, None, set_type="normal", rpe=8.5),
+            WorkSet(6, 22, None, set_type="failure", rpe=10),
+        ], notes="Manubri da 25 non disponibili.")],
+        description="Gambe stanche.",
+    )
+    lines = hevy_cli.render_workouts([s]).splitlines()
+    assert lines == [
+        "2026-10-19 14:00  Seduta B  40 min  - kcal  volume 444 kg",
+        "    description: Gambe stanche.",
+        "    Panca []: warmup 10x12kg, 8x24kg @8.5, failure 6x22kg @10",
+        "        note: Manubri da 25 non disponibili.",
+    ]
+
+
+def test_workouts_json_has_set_type_rpe_notes_and_description():
+    from datetime import datetime
+    from personal_trainer.cli.common import to_json
+    from personal_trainer.technogym.models import Exercise, WorkSet, WorkoutSession
+
+    s = WorkoutSession(
+        datetime(2026, 10, 19, 14, 0), "Seduta B", "Hevy", 40, None,
+        [Exercise("Panca", "", "", None, [WorkSet(8, 24, None, set_type="normal", rpe=8.5)], notes="Nota.")],
+        description="Gambe stanche.",
+    )
+    [row] = json.loads(to_json([s]))
+    assert row["description"] == "Gambe stanche."
+    assert row["exercises"][0]["notes"] == "Nota."
+    assert row["exercises"][0]["sets"] == [{"reps": 8, "weight_kg": 24, "duration_s": None, "set_type": "normal", "rpe": 8.5}]
