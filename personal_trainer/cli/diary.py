@@ -1,13 +1,14 @@
-"""YAZIO diary commands: ``intake``, ``meals``, ``goals``, ``log``, ``diary write|delete``."""
+"""YAZIO diary commands: ``intake``, ``meals``, ``goals``, ``log``, ``diary write|delete``, ``foods usual``."""
 
 from __future__ import annotations
 
 import argparse
 import functools
 import sys
-from dataclasses import asdict
-from datetime import date
+from dataclasses import asdict, dataclass
+from datetime import date, timedelta
 from itertools import groupby
+from pathlib import Path
 from typing import Any, Callable, Sequence, TextIO
 
 from personal_trainer.cli import yazio
@@ -22,7 +23,8 @@ from personal_trainer.cli.common import (
     resolve_range,
     to_json,
 )
-from personal_trainer.yazio.models import MealEntry
+from personal_trainer.plan_inputs import PLAN_INPUTS_PATH, InvalidPlanInputsError, read_supplement_ids
+from personal_trainer.yazio.models import MealEntry, PlanFoodKind, PlanPreview
 from personal_trainer.yazio.service import MEAL_TIMES, InvalidEntryIdsError, InvalidPlanError, PlanWriteError, YazioService
 
 YAZIO_COMMANDS = {
@@ -33,6 +35,10 @@ EXAMPLES = {
     "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
     "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
 }
+
+# The window of a usual food (GLOSSARY.md): the diary of the last 28 days.
+USUAL_FOOD_DAYS = 28
+FOOD_KINDS: tuple[PlanFoodKind, ...] = ("product", "recipe")
 
 AfterDiaryWrite = Callable[[YazioService, date, TextIO | None], None]
 """Run after a diary write that succeeded: the diary service, today, the stream of its report (``None`` is stdout)."""
@@ -85,8 +91,11 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
         "checked first (meal slot, date not in the past, grams or portions above 0, product or recipe id "
         "known to YAZIO, slot still empty); if a write fails halfway, the entries already written are deleted. "
         "After a successful write it runs 'grocy sync' (up to today, so a plan for a later day waits for its "
-        "day); a sync failure prints what to run next and leaves the exit code of the write as it is.",
-        "pt diary write plan.json\n"
+        "day); a sync failure prints what to run next and leaves the exit code of the write as it is. "
+        "With --dry-run it runs the same checks, then prints the day's kcal and macros with the plan, per "
+        "meal slot (rows 'diary' for the entries already there, 'plan' for the plan's), for the day, the "
+        "YAZIO goals of the day and what they leave (negative: over the goal), and writes nothing.",
+        "pt diary write plan.json [--dry-run]\n"
         '  with plan.json: {"date": "2026-10-08", "entries": [\n'
         '    {"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},\n'
         '    {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}',
@@ -100,7 +109,16 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
         "recipes logged with the cooked-weight method take cooked grams; recipes with real portions take portions.",
     )
     write.add_argument("--allow-filled", action="store_true", help="Also add to meal slots that already have entries that day.")
-    write.add_argument("--json", action="store_true", help="Print JSON instead of a table; the sync report goes to stderr.")
+    write.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Check the plan and print the day's totals with it against the YAZIO goals; write nothing, no Grocy sync.",
+    )
+    write.add_argument(
+        "--json",
+        action="store_true",
+        help="Print JSON instead of a table (with --dry-run one object: date, meals, day, goals, left); the sync report goes to stderr.",
+    )
     write.set_defaults(handler=diary_handler)
     delete = add_command(
         diary_sub,
@@ -110,6 +128,46 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     )
     delete.add_argument("entry_ids", nargs="+", metavar="ID", help="One or more entry ids.")
     delete.set_defaults(handler=diary_handler)
+
+    foods = add_command(sub, "foods", "Foods of the YAZIO diary, summed up over a period. Subcommands: usual.")
+    foods_sub = foods.add_subparsers(
+        dest="foods_command", required=True, metavar="<subcommand>", help="Run 'pt foods usual --help' for its options."
+    )
+    usual = add_command(
+        foods_sub,
+        "usual",
+        "The usual foods: every product and recipe of the diary of the last --days days up to today, one row "
+        "each. Quick entries are left out, and so is every food whose id is the yazio_id of a supplement in "
+        "plan_inputs.yaml (without the file nothing is left out, with a warning). Per food: times logged, "
+        "typical_amount (the median amount, in unit), kcal and macros per 'per' (100 g, 100 ml or 1 portion) "
+        "from its entry with the largest amount (per-entry values are rounded), the meal slots it was logged "
+        "in, the last day, kcal_share (percent of the kcal of every entry of the period, quick entries "
+        "included) and food_id, the id 'diary write' takes. Most logged first.",
+        'pt foods usual\n  pt foods usual --match "pollo" --kind product --json',
+    )
+    usual.add_argument(
+        "--days", type=positive_int, default=USUAL_FOOD_DAYS, help=f"Days of diary up to today. Default: {USUAL_FOOD_DAYS}."
+    )
+    usual.add_argument("--match", help="Only foods whose name contains this text, case ignored.")
+    usual.add_argument("--kind", choices=FOOD_KINDS, help="Only products or only recipes.")
+    usual.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    usual.set_defaults(handler=remote_errors_to_exit_codes(_handle_foods_usual))
+
+
+def positive_int(value: str) -> int:
+    """Parse a whole number above 0; used as an argparse ``type``, so errors exit with code 2.
+
+    @param value: The number as typed.
+    @return: The number.
+    @throws argparse.ArgumentTypeError: Not a whole number, or 0 or less.
+    """
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, got {number}")
+    return number
 
 
 def read_plan_file(path: str) -> dict[str, object]:
@@ -158,10 +216,44 @@ def _handle_log(args: argparse.Namespace, after_write: AfterDiaryWrite) -> int:
 def _handle_diary(args: argparse.Namespace, after_write: AfterDiaryWrite) -> int:
     service = yazio._yazio_service()
     code = run_diary(args, service, date.today())
-    if code == 0 and args.diary_command == "write":
+    if code == 0 and args.diary_command == "write" and not args.dry_run:
         # JSON on stdout must stay parseable: the sync report goes to stderr then.
         after_write(service, date.today(), sys.stderr if args.json else None)
     return code
+
+
+def _handle_foods_usual(args: argparse.Namespace) -> int:
+    return run_foods_usual(args, yazio._yazio_service(), date.today(), PLAN_INPUTS_PATH)
+
+
+def run_foods_usual(args: argparse.Namespace, service: YazioService, today: date, plan_inputs: Path) -> int:
+    """Handle ``foods usual``: print the usual foods of the last ``--days`` days as a table or JSON.
+
+    ``--match`` and ``--kind`` filter after the sum, so ``kcal_share`` stays the share of
+    the whole period.
+
+    @param args: Parsed CLI arguments for the ``foods usual`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param today: Last day of the period.
+    @param plan_inputs: The ``plan_inputs.yaml`` whose supplements are left out; a missing
+        file leaves nothing out and prints a warning on stderr.
+    @return: Process exit code: 0 on success, 2 on an invalid ``plan_inputs.yaml`` (the diary is not read).
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    if plan_inputs.exists():
+        try:
+            excluded = read_supplement_ids(plan_inputs)
+        except InvalidPlanInputsError as exc:
+            print(f"Cannot leave out the supplements, {exc}", file=sys.stderr)
+            return 2
+    else:
+        print(f"{plan_inputs.name} not found: supplements are not left out of the usual foods.", file=sys.stderr)
+        excluded = frozenset()
+    foods = service.usual_foods(today - timedelta(days=args.days - 1), today, excluded)
+    match = args.match.casefold() if args.match else None
+    foods = [f for f in foods if (match is None or match in f.name.casefold()) and args.kind in (None, f.kind)]
+    print(to_json(foods) if args.json else render_table(foods))
+    return 0
 
 
 def run_goals(args: argparse.Namespace, service: YazioService) -> int:
@@ -197,7 +289,7 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
     @param today: Reference day; plans for earlier days are rejected.
     @return: Process exit code: 0 on success, 2 on an invalid plan (nothing written) or an
         invalid entry id (nothing deleted), 5 if a write failed (the entries still in the
-        diary, if any, are printed).
+        diary, if any, are printed). ``write --dry-run`` prints the plan preview and writes nothing.
     @throws YazioError: A read or a deletion failed; ``main`` maps it to exit code 5.
     """
     if args.diary_command == "delete":
@@ -208,6 +300,14 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
             return 2
         # YAZIO answers 204 to unknown ids too, so a typo in an id goes unnoticed.
         print(f"Deleted {len(args.entry_ids)} entries (YAZIO does not report ids that were not in the diary).")
+        return 0
+    if args.dry_run:
+        try:
+            preview = service.preview_plan(args.plan, today, allow_filled=args.allow_filled)
+        except InvalidPlanError as exc:
+            print(f"Nothing written, {exc}", file=sys.stderr)
+            return 2
+        print(dump_json(asdict(preview)) if args.json else render_plan_preview(preview))
         return 0
     try:
         written = service.write_plan(args.plan, today, allow_filled=args.allow_filled)
@@ -225,6 +325,30 @@ def run_diary(args: argparse.Namespace, service: YazioService, today: date) -> i
         print(render_table(written))
         print(f"Wrote {len(written)} entries for {args.plan['date']}.")
     return 0
+
+
+@dataclass(frozen=True)
+class _PreviewLine:
+    """One line of the ``diary write --dry-run`` table."""
+
+    meal: str
+    source: str | None
+    kcal: int | None
+    protein_g: int | None
+    carb_g: int | None
+    fat_g: int | None
+
+
+def render_plan_preview(preview: PlanPreview) -> str:
+    """Format a plan preview as a table: one line per meal slot and source, then day, goals and left.
+
+    @param preview: The preview ``YazioService.preview_plan`` returned.
+    @return: A heading line and the table.
+    """
+    lines = [_PreviewLine(m.meal, m.source, m.kcal, m.protein_g, m.carb_g, m.fat_g) for m in preview.meals]
+    for label, macros in (("day", preview.day), ("goals", preview.goals), ("left", preview.left)):
+        lines.append(_PreviewLine(label, None, macros.kcal, macros.protein_g, macros.carb_g, macros.fat_g))
+    return f"Dry run for {preview.date}, nothing written:\n{render_table(lines)}"
 
 
 def render_meals(entries: Sequence[MealEntry]) -> str:

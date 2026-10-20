@@ -124,8 +124,10 @@ def cell(value: object) -> str:
     """Format one value for a text column.
 
     @param value: Any value.
-    @return: ``-`` for ``None``, else the value as text.
+    @return: ``-`` for ``None``, the items of a tuple joined by commas, else the value as text.
     """
+    if isinstance(value, tuple):
+        return ", ".join(str(item) for item in value)
     return "-" if value is None else str(value)
 
 

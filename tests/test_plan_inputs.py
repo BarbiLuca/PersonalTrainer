@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from personal_trainer.plan_inputs import InvalidPlanInputsError, PantryEntry, PantryStock, read_pantry
+from personal_trainer.plan_inputs import InvalidPlanInputsError, PantryEntry, PantryStock, read_pantry, read_supplement_ids
 
 
 def write(tmp_path, text):
@@ -113,3 +113,41 @@ def test_read_pantry_of_a_missing_file_raises(tmp_path):
     with pytest.raises(InvalidPlanInputsError) as error:
         read_pantry(tmp_path / "plan_inputs.yaml")
     assert error.value.problems[0].startswith("cannot read")
+
+
+def test_read_supplement_ids_returns_the_yazio_ids_and_skips_supplements_without_one(tmp_path):
+    path = write(
+        tmp_path,
+        """
+supplements:
+  - name: Creatina monoidrato
+    yazio: "Creatina Monoidrata Bandini"
+    yazio_id: c014be63-dc1a-4f97-a31f-6c01b9145ff5
+    dose: 6 g
+    grams: 6
+  - name: Omega 3
+    dose: 2 capsule
+  - name: Vitamina D3 Bandini 2000 UI
+    yazio_id: " 6ba0ec1b-14e6-469a-9f0a-406a9d056417 "
+""",
+    )
+    assert read_supplement_ids(path) == frozenset({"c014be63-dc1a-4f97-a31f-6c01b9145ff5", "6ba0ec1b-14e6-469a-9f0a-406a9d056417"})
+
+
+@pytest.mark.parametrize("text", ["diet_rules: []\n", "supplements: []\n", "supplements:\n", ""])
+def test_read_supplement_ids_without_supplements_returns_an_empty_set(tmp_path, text):
+    assert read_supplement_ids(write(tmp_path, text)) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "text, problem",
+    [
+        ("supplements: Creatina\n", "supplements must be a list of entries"),
+        ("supplements:\n  - Creatina\n", "supplement entry 1: must be a mapping with at least a name"),
+        ("supplements: [\n", "the file is not valid YAML"),
+    ],
+)
+def test_read_supplement_ids_rejects_a_malformed_file(tmp_path, text, problem):
+    with pytest.raises(InvalidPlanInputsError) as error:
+        read_supplement_ids(write(tmp_path, text))
+    assert error.value.problems[0].startswith(problem)

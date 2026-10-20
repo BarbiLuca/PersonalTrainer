@@ -1,6 +1,7 @@
 """Read the hand-filled ``plan_inputs.yaml`` (template: ``plan_inputs.example.yaml``).
 
-Only the ``pantry`` section is read for now, for the one-off ``grocy import``.
+Two sections are read: ``pantry``, for the one-off ``grocy import``, and the YAZIO ids of
+``supplements``, which ``foods usual`` leaves out of the usual foods.
 """
 
 from __future__ import annotations
@@ -64,20 +65,7 @@ def read_pantry(path: Path = PLAN_INPUTS_PATH) -> list[PantryEntry]:
     @throws InvalidPlanInputsError: If the file cannot be read or parsed, or any entry
         fails a check; the error lists every problem found.
     """
-    try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise InvalidPlanInputsError([f"cannot read {path}: {exc}"]) from exc
-    except (yaml.YAMLError, ValueError) as exc:
-        # PyYAML turns an unquoted 2026-13-01 into a date and fails with a plain ValueError.
-        raise InvalidPlanInputsError([f"the file is not valid YAML: {exc}"]) from exc
-    if document is None:
-        return []
-    if not isinstance(document, dict):
-        raise InvalidPlanInputsError(["the file must be a mapping of sections (pantry, supplements, ...)"])
-    raw_entries = document.get("pantry") or []
-    if not isinstance(raw_entries, list):
-        raise InvalidPlanInputsError(["pantry must be a list of entries"])
+    raw_entries = _section(path, "pantry")
 
     problems: list[str] = []
     entries: list[PantryEntry] = []
@@ -97,6 +85,49 @@ def read_pantry(path: Path = PLAN_INPUTS_PATH) -> list[PantryEntry]:
     if problems:
         raise InvalidPlanInputsError(problems)
     return entries
+
+
+def read_supplement_ids(path: Path = PLAN_INPUTS_PATH) -> frozenset[str]:
+    """The YAZIO product ids of the ``supplements`` entries.
+
+    A supplement not logged in YAZIO yet has no ``yazio_id`` and adds nothing.
+
+    @param path: The YAML file.
+    @return: The ids; an empty set when the section is missing or empty.
+    @throws InvalidPlanInputsError: If the file cannot be read or parsed, or an entry is
+        not a mapping; the error lists every problem found.
+    """
+    problems: list[str] = []
+    ids: set[str] = set()
+    for number, raw in enumerate(_section(path, "supplements"), start=1):
+        if not isinstance(raw, dict):
+            problems.append(f"supplement entry {number}: must be a mapping with at least a name")
+            continue
+        yazio_id = _text(raw.get("yazio_id"))
+        if yazio_id:
+            ids.add(yazio_id)
+    if problems:
+        raise InvalidPlanInputsError(problems)
+    return frozenset(ids)
+
+
+def _section(path: Path, name: str) -> list[Any]:
+    """The entries of one top-level section; an empty list when the file has none."""
+    try:
+        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise InvalidPlanInputsError([f"cannot read {path}: {exc}"]) from exc
+    except (yaml.YAMLError, ValueError) as exc:
+        # PyYAML turns an unquoted 2026-13-01 into a date and fails with a plain ValueError.
+        raise InvalidPlanInputsError([f"the file is not valid YAML: {exc}"]) from exc
+    if document is None:
+        return []
+    if not isinstance(document, dict):
+        raise InvalidPlanInputsError(["the file must be a mapping of sections (pantry, supplements, ...)"])
+    raw_entries = document.get(name) or []
+    if not isinstance(raw_entries, list):
+        raise InvalidPlanInputsError([f"{name} must be a list of entries"])
+    return raw_entries
 
 
 def _entry(number: int, raw: Any, problems: list[str]) -> PantryEntry | None:
