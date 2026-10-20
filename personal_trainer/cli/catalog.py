@@ -167,7 +167,7 @@ def _add_show(catalog_sub: argparse._SubParsersAction) -> None:
         "size and variable_weight, EAN, manufacturer, product line, ingredients, allergens, flags, stock, "
         "categories and nutrition per 100 g. Out-of-stock products are shown too. A sku or EAN the copy lacks "
         "exits with code 2 and prints no product.",
-        "pt catalog show 7207113 7896162\n  pt catalog show --ean 8000500310427 --json",
+        "pt catalog show 7207113 7896162\n  pt catalog show --ean 8001120727916 --json",
     )
     lookup = show.add_mutually_exclusive_group(required=True)
     lookup.add_argument("skus", nargs="*", default=[], metavar="SKU", help="One or more skus, as 'catalog search' shows them.")

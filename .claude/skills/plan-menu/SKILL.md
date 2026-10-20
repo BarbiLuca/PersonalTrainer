@@ -83,8 +83,9 @@ Read all of these before asking anything:
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
 - `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`. The due
   supplements come from `supplements` and the diary of `D` read in step 1.
-- The pantry: `pt grocy sync`, then `pt grocy list --json`, so the grams are those left
-  after the foods logged so far. A sync line with missing grams makes that product
+- The pantry: `pt grocy sync`, then `pt grocy list --at-home --json` (only the products
+  at home: `always_home`, or with grams above 0), so the grams are those left after the
+  foods logged so far. A sync line with missing grams makes that product
   **short**: Grocy held less than the diary, so its grams are unreliable until a count.
   When the sync fails, go on with the listed grams and say they may be stale.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
@@ -174,9 +175,8 @@ confirmed ride with neither km nor time).
   `carbs_g` and `fat_g` all set enters with those values. A row missing any of them
   enters only as a **variable-weight product**: `variable_weight = 1` in the catalogue,
   sold by actual weight (e.g. "Petto Di Pollo 500 G Ca"). `catalog search` does not show
-  that column: read it for those skus with `sqlite3 -readonly <PERSONAL_TRAINER_DB,
-  default personal_trainer.db> "SELECT sku, variable_weight FROM catalogue_products
-  WHERE sku IN ('<sku>', ...)"`. A variable-weight product takes the standard per-100 g
+  that column: read it for those skus with `pt catalog show <sku> ... --json`
+  (`variable_weight` of each product). A variable-weight product takes the standard per-100 g
   values (kcal, protein, carbs, fat) of the matching food in the CREA food
   composition tables ("Giving diet advice", rule 6, in `CLAUDE.md`), in the state it is
   sold (raw chicken breast, not grilled), since the plan's grams are those weighed from
