@@ -34,6 +34,9 @@ class PantryProduct:
     takes off no diary entry of an earlier day. ``description`` is the note as Grocy
     stores it: plain text when written by the CLI, HTML once edited in the Grocy UI.
     ``barcodes`` are the product's barcodes (EANs), in the order they were added.
+    ``opened_grams`` are the grams of the stock marked as opened (``grocy stock open``), part
+    of ``grams``, and ``opened_best_before_date`` the nearest due date among them; ``None``
+    for an ``always_home`` product, 0 g and no date when nothing is open.
     """
 
     id: int
@@ -47,6 +50,8 @@ class PantryProduct:
     created_on: date
     description: str | None
     barcodes: tuple[str, ...] = ()
+    opened_grams: float | None = None
+    opened_best_before_date: date | None = None
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,18 @@ class StockChange:
     name: str
     grams: float  # grams in stock after the change
     marked: int  # diary entries of the sync window newly recorded as already counted (``stock set`` only)
+
+
+@dataclass(frozen=True)
+class OpenedPackage:
+    """Outcome of ``grocy stock open``."""
+
+    product_id: int
+    name: str
+    grams: float  # grams opened now
+    days_after_open: int  # days the product keeps once opened, as stored on it in Grocy
+    opened_grams: float  # every opened gram of the product after the opening
+    opened_best_before_date: date | None  # nearest due date among the opened grams
 
 
 @dataclass(frozen=True)

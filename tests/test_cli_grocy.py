@@ -103,7 +103,7 @@ def grocy_products():
     return [
         PantryProduct(
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
-            "<p>355 g a bottiglia</p>", ("8001120722416",),
+            "<p>355 g a bottiglia</p>", ("8001120722416",), opened_grams=328, opened_best_before_date=date(2026, 10, 22),
         ),
         PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
     ]
@@ -119,9 +119,15 @@ def run_grocy_cli(monkeypatch, argv, service):
 def test_main_grocy_list_prints_one_row_per_product_without_the_description(monkeypatch, capsys):
     assert run_grocy_cli(monkeypatch, ["grocy", "list"], FakeGrocyService(products=grocy_products())) == 0
     header, _, syrup, skyr = capsys.readouterr().out.splitlines()
-    assert header.split() == ["id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location", "created_on"]
-    assert syrup.split() == ["7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa", "2026-10-13"]
-    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13"]
+    assert header.split() == [
+        "id", "name", "always_home", "grams", "best_before_date", "yazio", "yazio_id", "location", "created_on",
+        "opened_grams", "opened_best_before_date",
+    ]
+    assert syrup.split() == [
+        "7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa", "2026-10-13",
+        "328", "2026-10-22",
+    ]
+    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13", "-", "-"]
 
 
 def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barcodes(monkeypatch, capsys):
@@ -139,6 +145,8 @@ def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barco
             "created_on": "2026-10-13",
             "description": "<p>355 g a bottiglia</p>",
             "barcodes": ["8001120722416"],
+            "opened_grams": 328,
+            "opened_best_before_date": "2026-10-22",
         },
         {
             "id": 8,
@@ -152,6 +160,8 @@ def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barco
             "created_on": "2026-10-13",
             "description": None,
             "barcodes": [],
+            "opened_grams": None,
+            "opened_best_before_date": None,
         },
     ]
 
@@ -283,7 +293,7 @@ def run_ean_cli(monkeypatch, argv, service):
 def chickpeas(yazio="ceci (Coop)", yazio_id="c9119336"):
     from personal_trainer.grocy.models import PantryProduct
 
-    return PantryProduct(12, "ceci", False, 0, None, yazio, yazio_id, "Dispensa", date(2026, 10, 18), None, ("8001120722416",))
+    return PantryProduct(12, "ceci", False, 0, None, yazio, yazio_id, "Dispensa", date(2026, 10, 18), None, ("8001120722416",), 0)
 
 
 def test_main_grocy_product_add_ean_without_a_name_prints_the_created_product(monkeypatch, capsys):
@@ -296,7 +306,7 @@ def test_main_grocy_product_add_ean_without_a_name_prints_the_created_product(mo
     message, header, _, row = capsys.readouterr().out.splitlines()
     assert message == "Created product 12 'ceci' with barcode 8001120722416, mapped to YAZIO 'ceci (Coop)'."
     assert header.split()[:2] == ["id", "name"]
-    assert row.split() == ["12", "ceci", "False", "0", "-", "ceci", "(Coop)", "c9119336", "Dispensa", "2026-10-18"]
+    assert row.split() == ["12", "ceci", "False", "0", "-", "ceci", "(Coop)", "c9119336", "Dispensa", "2026-10-18", "0", "-"]
 
 
 def test_main_grocy_product_add_ean_passes_the_name_and_the_options(monkeypatch):
@@ -512,9 +522,30 @@ def test_main_grocy_stock_set_prints_the_grams_and_the_entries_recorded(monkeypa
     assert f"2 diary entries up to {date.today()} recorded as already counted" in out
 
 
+def test_main_grocy_stock_open_stores_the_days_and_prints_the_opened_grams_and_their_date(monkeypatch, capsys, tmp_path):
+    argv = ["grocy", "stock", "open", "7", "328", "--days-after-open", "30"]
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes == [
+        ("update_object", "products", 7, {"default_best_before_days_after_open": 30}),
+        ("open_stock", 7, {"amount": 328}),
+    ]
+    assert capsys.readouterr().out.strip() == (
+        "Opened 328 g of product 7 'Sciroppo Zero', 30 days once opened: 328 g open, due 2026-11-14."
+    )
+
+
+def test_main_grocy_stock_open_without_days_exits_2_and_asks_for_them(monkeypatch, capsys, tmp_path):
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "stock", "open", "7", "328"])
+    assert code == 2
+    assert client.writes == []
+    assert "pass --days-after-open N, the days the label gives" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize(
     "argv, problem",
     [
+        (["grocy", "stock", "open", "7", "400", "--days-after-open", "2"], "has 328 g closed in Grocy"),
         (["grocy", "stock", "add", "7", "-5"], "grams must be above 0, got -5"),
         (["grocy", "stock", "set", "7", "-5"], "grams must be 0 or above, got -5"),
         (["grocy", "stock", "add", "99", "100"], "no product with id 99"),
@@ -537,6 +568,8 @@ def test_main_grocy_stock_invalid_input_exits_2_without_writing(monkeypatch, cap
         ["grocy", "stock", "set", "7", "100", "--best-before", "31/12/2027"],
         ["grocy", "stock", "add", "7", "tanti"],
         ["grocy", "stock", "set", "sciroppo", "100"],
+        ["grocy", "stock", "open", "7", "100", "--days-after-open", "0"],
+        ["grocy", "stock", "open", "7", "100", "--best-before", "2027-01-01"],
     ],
 )
 def test_main_grocy_stock_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, tmp_path, argv):

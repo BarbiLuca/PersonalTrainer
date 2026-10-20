@@ -148,6 +148,22 @@ class GrocyClient:
         """
         return self._post(f"/stock/products/{product_id}/consume", payload)
 
+    def open_stock(self, product_id: int, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Mark an amount of a product's closed stock as opened (``POST /stock/products/{productId}/open``).
+
+        Grocy brings the due date of the opened amount to today plus the product's
+        ``default_best_before_days_after_open``, unless the printed date is nearer; a
+        consumption then takes off the opened entries first.
+
+        @param product_id: Id of the product.
+        @param payload: ``amount`` in the product's stock unit.
+        @return: Raw stock log rows created by the opening.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If the API reports any other error, e.g. an unknown product
+            or an amount above the closed one in stock (HTTP 400).
+        """
+        return self._post(f"/stock/products/{product_id}/open", payload)
+
     def get_system_time(self) -> dict[str, Any]:
         """The instance's clock and time zone (``GET /system/time``).
 

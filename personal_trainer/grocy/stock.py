@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Callable, Protocol
 
 from personal_trainer.grocy.client import GrocyClient
-from personal_trainer.grocy.models import ConsumedEntry, Consumption, PantryProduct, StockChange
+from personal_trainer.grocy.models import ConsumedEntry, Consumption, OpenedPackage, PantryProduct, StockChange
 from personal_trainer.grocy.repository import ConsumedRepository
 from personal_trainer.grocy.service import GrocyService, InvalidProductError
 from personal_trainer.yazio.models import MealEntry
@@ -129,6 +129,53 @@ class GrocyStockService:
                 f"recorded ({exc}): run 'pt grocy stock set {product_id} {grams:g}{date_option}' again"
             ) from exc
         return StockChange(product_id, product.name, grams, marked)
+
+    def open_stock(self, product_id: int, grams: float, days_after_open: int | None = None) -> OpenedPackage:
+        """Mark grams of a product's closed stock as an opened package.
+
+        Grocy brings the due date of the opened grams to today plus the days the product
+        keeps once opened, unless the printed date is nearer, and later consumptions,
+        ``grocy sync`` included, take off the opened grams first. The days are a property
+        of the food: given here, they are stored on the product before opening, so the next
+        package opens without them.
+
+        @param product_id: Id of the product.
+        @param grams: Grams opened, above 0 and not above the closed grams in stock.
+        @param days_after_open: Days the label gives once opened, 1 or more; ``None`` uses
+            the days stored on the product.
+        @return: The opening, with every opened gram of the product and their nearest due date after it.
+        @throws InvalidProductError: If a check fails, or no days are given nor stored; nothing is written.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses a read or a write; days written before a refused
+            opening stay on the product.
+        """
+        problems: list[str] = []
+        if not (math.isfinite(grams) and grams > 0):
+            problems.append(f"grams must be above 0, got {grams:g}")
+        if days_after_open is not None and days_after_open < 1:
+            problems.append(f"days after opening must be 1 or more, got {days_after_open}")
+        product = self._counted_product(product_id, problems)
+        stored_days = self._pantry.days_after_open(product_id)
+        closed = (product.grams or 0) - (product.opened_grams or 0)
+        if grams > closed:
+            problems.append(
+                f"product {product_id} '{product.name}' has {closed:g} g closed in Grocy ({product.grams or 0:g} g in stock, "
+                f"{product.opened_grams or 0:g} g already open), not {grams:g}"
+            )
+        days = days_after_open or stored_days
+        if not days:
+            # Grocy would keep the printed date: an opened package would never get its shorter one.
+            problems.append(
+                f"product {product_id} '{product.name}' has no days after opening in Grocy: "
+                "pass --days-after-open N, the days the label gives"
+            )
+        if problems:
+            raise InvalidProductError(problems)
+        if days != stored_days:
+            self._pantry.set_days_after_open(product_id, days)
+        self._client.open_stock(product_id, {"amount": grams})
+        after = next(p for p in self._pantry.list_products() if p.id == product_id)
+        return OpenedPackage(product_id, product.name, grams, days, after.opened_grams or 0, after.opened_best_before_date)
 
     def sync(self, today: date, dry_run: bool = False) -> list[Consumption]:
         """Take off the Grocy stock the diary entries of pantry products not counted yet.

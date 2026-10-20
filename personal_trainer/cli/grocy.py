@@ -15,6 +15,7 @@ from personal_trainer.cli.common import (
     PROG,
     UsageError,
     add_command,
+    positive_int,
     read_json_object,
     remote_errors_to_exit_codes,
     render_table,
@@ -32,6 +33,7 @@ from personal_trainer.grocy.models import (
     ImportedEntry,
     ImportOutcome,
     NewProduct,
+    OpenedPackage,
     ProductChanges,
     SetupResult,
     StockChange,
@@ -75,9 +77,11 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         grocy_sub,
         "list",
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
-        "yazio_id, location, created_on (local day of its creation in Grocy); --json adds the description, "
-        "HTML once edited in the Grocy UI, and the barcodes (EANs). An always_home product shows no grams; any "
-        "other product out of stock shows 0. The filters combine: a product must meet all of them.",
+        "yazio_id, location, created_on (local day of its creation in Grocy), opened_grams (the part of grams "
+        "in an opened package, 'grocy stock open') and opened_best_before_date (their nearest due date); --json "
+        "adds the description, HTML once edited in the Grocy UI, and the barcodes (EANs). An always_home "
+        "product shows no grams; any other product out of stock shows 0. The filters combine: a product must "
+        "meet all of them.",
         'pt grocy list --at-home --search "skyr"\n  pt grocy list --id 21 --json',
     )
     grocy_list.add_argument(
@@ -152,7 +156,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     product_delete.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
     product_delete.set_defaults(handler=pantry_handler)
 
-    stock = add_command(grocy_sub, "stock", "Change the grams in stock of a product. Subcommands: add, set.")
+    stock = add_command(grocy_sub, "stock", "Change the grams in stock of a product. Subcommands: add, set, open.")
     stock.set_defaults(handler=remote_errors_to_exit_codes(_handle_stock))
     stock_sub = stock.add_subparsers(
         dest="stock_command", required=True, metavar="<subcommand>", help="Run 'pt grocy stock <subcommand> --help' for its options."
@@ -176,6 +180,26 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "pt grocy stock set 7 319",
     )
     _add_stock_arguments(stock_set, "Grams counted, 0 or above.", "Printed date of any grams the count adds")
+    stock_open = add_command(
+        stock_sub,
+        "open",
+        "Mark grams of the closed stock as an opened package. Grocy moves their due date to today plus the "
+        "days the product keeps once opened, unless the printed date is nearer, and every later consumption "
+        "('grocy sync' included) takes off the opened grams first; 'grocy list' shows them as opened_grams "
+        "and opened_best_before_date. --days-after-open is stored on the product, so the next package of it "
+        "opens without it. Checked first: grams above 0 and not above the closed grams, the id exists, the "
+        "product is not always at home, days given or already stored. Invalid input writes nothing and exits "
+        "with code 2.",
+        "pt grocy stock open 21 400 --days-after-open 2",
+    )
+    stock_open.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
+    stock_open.add_argument("grams", type=float, metavar="GRAMS", help="Grams opened, above 0.")
+    stock_open.add_argument(
+        "--days-after-open",
+        type=positive_int,
+        metavar="N",
+        help="Days the label gives once opened, 1 or more. Default: the days stored on the product.",
+    )
 
     grocy_sync = add_command(
         grocy_sub,
@@ -484,7 +508,7 @@ def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:
 
 
 def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today: date) -> int:
-    """Handle ``grocy stock add`` and ``grocy stock set``.
+    """Handle ``grocy stock add``, ``grocy stock set`` and ``grocy stock open``.
 
     @param args: Parsed CLI arguments for the ``grocy stock`` command.
     @param service: Grocy stock service.
@@ -498,6 +522,8 @@ def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today:
     try:
         if args.stock_command == "add":
             print(render_stock_added(service.add_stock(args.product_id, args.grams, args.best_before), args.grams))
+        elif args.stock_command == "open":
+            print(render_stock_opened(service.open_stock(args.product_id, args.grams, args.days_after_open)))
         else:
             print(render_stock_set(service.set_stock(args.product_id, args.grams, today, args.best_before), today))
     except InvalidProductError as exc:
@@ -619,6 +645,19 @@ def render_stock_added(change: StockChange, grams: float) -> str:
     @return: One line with the grams added and those now in stock.
     """
     return f"Added {grams:g} g to product {change.product_id} '{change.name}': {change.grams:g} g in stock."
+
+
+def render_stock_opened(opened: OpenedPackage) -> str:
+    """Describe an opening made with ``grocy stock open``.
+
+    @param opened: Outcome of ``GrocyStockService.open_stock``.
+    @return: One line with the grams opened, the days once opened, and every opened gram with their nearest due date.
+    """
+    due = opened.opened_best_before_date.isoformat() if opened.opened_best_before_date else "no date"
+    return (
+        f"Opened {opened.grams:g} g of product {opened.product_id} '{opened.name}', {opened.days_after_open} days "
+        f"once opened: {opened.opened_grams:g} g open, due {due}."
+    )
 
 
 def render_stock_set(change: StockChange, day: date) -> str:

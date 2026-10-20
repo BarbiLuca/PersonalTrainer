@@ -33,6 +33,10 @@ USERFIELDS = "userfields"
 RECIPES = "recipes"
 RECIPES_POS = "recipes_pos"
 PRODUCT_BARCODES = "product_barcodes"
+# Product field: days the product keeps once opened; Grocy's default 0 keeps the printed date.
+DAYS_AFTER_OPEN = "default_best_before_days_after_open"
+# One row per stock entry (a purchase, or the part of it opened), with its ``open`` flag.
+STOCK_ENTRIES = "stock"
 # Grocy also stores meal plan days as recipes; the ones people write are of this type.
 NORMAL_RECIPE = "normal"
 # A Grocy recipe is a record only: "Consuma" (consume) would take off the stock grams
@@ -335,6 +339,27 @@ class GrocyService:
         self._client.delete_object(PRODUCTS, product_id)
         return str(product["name"])
 
+    def days_after_open(self, product_id: int) -> int:
+        """The days a product keeps once opened, as stored on it (``default_best_before_days_after_open``).
+
+        @param product_id: Id of the product.
+        @return: The days; 0 when none are stored, Grocy's default.
+        @throws InvalidProductError: If no product has this id.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses the read.
+        """
+        return int(_find_product(self._client.get_objects(PRODUCTS), product_id).get(DAYS_AFTER_OPEN) or 0)
+
+    def set_days_after_open(self, product_id: int, days: int) -> None:
+        """Store the days a product keeps once opened; Grocy applies them to every later opening.
+
+        @param product_id: Id of the product.
+        @param days: Days, 1 or more.
+        @throws GrocyAuthError: If the API key is rejected.
+        @throws GrocyApiError: If Grocy refuses the write, e.g. an unknown id.
+        """
+        self._client.update_object(PRODUCTS, product_id, {DAYS_AFTER_OPEN: days})
+
     def list_products(self) -> list[PantryProduct]:
         """Every product of the pantry with its userfields, grams in stock, nearest due date,
         location, local creation day and barcodes.
@@ -348,6 +373,7 @@ class GrocyService:
         barcodes: dict[int, list[str]] = {}
         for row in sorted(self._client.get_objects(PRODUCT_BARCODES), key=lambda row: int(row["id"])):
             barcodes.setdefault(int(row["product_id"]), []).append(str(row["barcode"]))
+        opened_dates = self._opened_best_before_dates()
         instance_zone = self._instance_zone()
         products = [
             self._to_pantry_product(
@@ -356,6 +382,7 @@ class GrocyService:
                 locations,
                 self._created_on(row, instance_zone),
                 tuple(barcodes.get(int(row["id"]), ())),
+                opened_dates.get(int(row["id"])),
             )
             for row in self._client.get_objects(PRODUCTS)
         ]
@@ -545,6 +572,19 @@ class GrocyService:
             problems.append(f"unit '{GRAM_UNIT}' not found in Grocy: run 'pt grocy setup' first")
         return unit_id
 
+    def _opened_best_before_dates(self) -> dict[int, date]:
+        """The nearest due date of the opened stock entries, by product id.
+
+        ``/stock`` gives one due date per product, the nearest of all its entries, opened
+        or closed: the date of the opened ones is read from the entries themselves.
+        """
+        dates: dict[int, date] = {}
+        for entry in self._client.get_objects(STOCK_ENTRIES):
+            if int(entry["open"]) == 1 and entry.get("best_before_date"):
+                product_id, day = int(entry["product_id"]), date.fromisoformat(entry["best_before_date"])
+                dates[product_id] = min(day, dates.get(product_id, day))
+        return dates
+
     @staticmethod
     def _to_pantry_product(
         row: dict[str, Any],
@@ -552,16 +592,21 @@ class GrocyService:
         locations: dict[int, str],
         created_on: date,
         barcodes: tuple[str, ...],
+        opened_best_before_date: date | None,
     ) -> PantryProduct:
         # The userfields of a product never edited since its creation can be null.
         userfields = row.get("userfields") or {}
         always_home = userfields.get(ALWAYS_HOME) == CHECKED
         grams: float | None = None
         best_before_date: date | None = None
+        opened_grams: float | None = None
         if not always_home:
             # /stock lists only the products in stock: the others hold 0 g.
             grams = _number(stock["amount"]) if stock else 0
             best_before_date = date.fromisoformat(stock["best_before_date"]) if stock and stock.get("best_before_date") else None
+            opened_grams = _number(stock.get("amount_opened") or 0) if stock else 0
+        else:
+            opened_best_before_date = None
         return PantryProduct(
             id=int(row["id"]),
             name=row["name"],
@@ -575,6 +620,8 @@ class GrocyService:
             created_on=created_on,
             description=row.get("description") or None,
             barcodes=barcodes,
+            opened_grams=opened_grams,
+            opened_best_before_date=opened_best_before_date,
         )
 
 
