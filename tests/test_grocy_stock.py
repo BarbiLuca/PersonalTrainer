@@ -191,7 +191,7 @@ def test_set_stock_of_a_product_without_yazio_id_does_not_read_the_diary(tmp_pat
         (7, -1, "grams must be 0 or above, got -1"),
         (7, float("inf"), "grams must be 0 or above, got inf"),
         (99, 100, "no product with id 99"),
-        (8, 100, "product 8 'Skyr' is always at home and keeps no quantity"),
+        (8, 0, "product 8 'Skyr' is always at home and has no open package to count"),
     ],
 )
 def test_set_stock_rejects_invalid_input_without_writing(tmp_path, product_id, grams, problem):
@@ -426,7 +426,6 @@ def test_open_stock_without_days_anywhere_writes_nothing_and_asks_for_them(tmp_p
         (9, 100, 0, "days after opening must be 1 or more, got 0"),
         (9, 300, 2, "product 9 'Piselli' has 200 g closed in Grocy (400 g in stock, 200 g already open), not 300"),
         (99, 100, 2, "no product with id 99"),
-        (8, 100, 2, "product 8 'Skyr' is always at home and keeps no quantity"),
     ],
 )
 def test_open_stock_rejects_invalid_input_without_writing(tmp_path, product_id, grams, days, problem):
@@ -436,6 +435,61 @@ def test_open_stock_rejects_invalid_input_without_writing(tmp_path, product_id, 
         service.open_stock(product_id, grams, days_after_open=days)
     assert error.value.problems == [problem]
     assert client.writes == []
+
+
+def test_open_stock_rejects_a_printed_date_for_a_product_that_keeps_a_quantity(tmp_path):
+    client = peas_pantry()
+    service, _ = stock_service(client, tmp_path)
+    with pytest.raises(InvalidProductError) as error:
+        service.open_stock(9, 400, days_after_open=2, best_before=date(2026, 10, 25))
+    assert error.value.problems == [
+        "product 9 'Piselli' keeps a quantity: its printed date goes with 'grocy stock add', not with the opening"
+    ]
+    assert client.writes == []
+
+
+def test_open_stock_of_an_always_home_product_adds_the_package_then_opens_it(tmp_path):
+    # Skyr is always at home: Grocy holds no grams of it until a package is opened.
+    client = peas_pantry()
+    service, _ = stock_service(client, tmp_path)
+    opened = service.open_stock(8, 400, days_after_open=2, best_before=date(2026, 10, 16))
+    assert client.writes == [
+        ("update_object", "products", 8, {DAYS_AFTER_OPEN: 2}),
+        ("add_stock", 8, {"amount": 400, "best_before_date": "2026-10-16", "transaction_type": "purchase"}),
+        ("open_stock", 8, {"amount": 400}),
+    ]
+    # The printed date is nearer than two days after the opening.
+    assert (opened.opened_grams, opened.opened_best_before_date) == (400, date(2026, 10, 16))
+    skyr = next(p for p in GrocyService(client).list_products() if p.id == 8)
+    assert (skyr.grams, skyr.opened_grams, skyr.opened_on) == (None, 400, date(2026, 10, 15))
+
+
+def test_open_stock_of_an_always_home_product_without_a_printed_date_keeps_the_days_after_opening(tmp_path):
+    client = peas_pantry()
+    service, _ = stock_service(client, tmp_path)
+    opened = service.open_stock(8, 400, days_after_open=2)
+    assert client.writes[1] == ("add_stock", 8, {"amount": 400, "best_before_date": "2999-12-31", "transaction_type": "purchase"})
+    assert opened.opened_best_before_date == date(2026, 10, 17)
+
+
+def test_open_stock_of_an_always_home_product_run_again_opens_the_grams_a_failed_opening_left_closed(tmp_path):
+    # A first run added 400 g and failed before opening them: the rerun adds nothing more.
+    client = peas_pantry(stock=[{"product_id": 8, "amount": 400, "amount_opened": 0, "best_before_date": "2999-12-31"}])
+    service, _ = stock_service(client, tmp_path)
+    opened = service.open_stock(8, 400, days_after_open=2)
+    assert client.writes[1:] == [("open_stock", 8, {"amount": 400})]
+    assert opened.opened_grams == 400
+
+
+def test_open_stock_of_an_always_home_product_with_a_package_open_adds_the_new_one(tmp_path):
+    client = peas_pantry(stock=[{"product_id": 8, "amount": 250, "amount_opened": 250, "best_before_date": "2026-10-16"}])
+    service, _ = stock_service(client, tmp_path)
+    opened = service.open_stock(8, 400, days_after_open=2)
+    assert client.writes[1:] == [
+        ("add_stock", 8, {"amount": 400, "best_before_date": "2999-12-31", "transaction_type": "purchase"}),
+        ("open_stock", 8, {"amount": 400}),
+    ]
+    assert opened.opened_grams == 650
 
 
 def test_sync_after_an_opening_takes_the_diary_grams_off_the_opened_grams(tmp_path):
@@ -448,3 +502,76 @@ def test_sync_after_an_opening_takes_the_diary_grams_off_the_opened_grams(tmp_pa
     assert client.writes[-1] == ("consume_stock", 9, {"amount": 150, "transaction_type": "consume", "spoiled": False})
     peas = next(p for p in GrocyService(client).list_products() if p.id == 9)
     assert (peas.grams, peas.opened_grams, peas.opened_best_before_date) == (650, 250, date(2026, 10, 17))
+
+
+def test_sync_takes_off_the_open_package_of_an_always_home_product_from_its_opening_day(tmp_path):
+    # Skyr opened on 2026-10-15: the 100 g of the day before came from an earlier, untracked package.
+    diary = FakeDiary([meal("e-1", date(2026, 10, 14), "b2", 100), meal("e-2", TODAY, "b2", 150, meal_slot="lunch")])
+    client = peas_pantry()
+    service, consumed = stock_service(client, tmp_path, diary)
+    service.open_stock(8, 400, days_after_open=2)
+    assert service.sync(TODAY) == [
+        Consumption(TODAY, "e-2", 8, "Skyr", grams=150, taken=150, left=250, open_package=True)
+    ]
+    assert consumed.entry_ids() == {"e-2"}
+    skyr = next(p for p in GrocyService(client).list_products() if p.id == 8)
+    assert (skyr.grams, skyr.opened_grams) == (None, 250)
+
+
+def test_sync_of_an_always_home_package_finished_records_the_rest_as_eaten_from_the_next_one(tmp_path):
+    # 400 g opened, 450 g logged: the package is finished and the last 50 g came from a new, untracked one.
+    diary = FakeDiary([meal("e-1", TODAY, "b2", 300), meal("e-2", TODAY, "b2", 150, meal_slot="dinner")])
+    client = peas_pantry()
+    service, consumed = stock_service(client, tmp_path, diary)
+    service.open_stock(8, 400, days_after_open=2)
+    consumptions = service.sync(TODAY)
+    assert [(c.taken, c.left, c.missing, c.open_package) for c in consumptions] == [(300, 100, 0, True), (100, 0, 50, True)]
+    assert consumed.entry_ids() == {"e-1", "e-2"}
+    assert next(p for p in GrocyService(client).list_products() if p.id == 8).opened_grams == 0
+
+
+def test_set_stock_of_an_always_home_open_package_counts_it_and_records_its_entries(tmp_path):
+    # Skyr opened today: the lunch is out of the package, the 100 g of the day before came from an earlier one.
+    diary = FakeDiary([meal("e-1", date(2026, 10, 14), "b2", 100), meal("e-2", TODAY, "b2", 150, meal_slot="lunch")])
+    client = peas_pantry()
+    service, consumed = stock_service(client, tmp_path, diary)
+    service.open_stock(8, 400, days_after_open=2)
+    change = service.set_stock(8, 200, TODAY)
+    assert client.writes[-1] == ("inventory_stock", 8, {"new_amount": 200, "best_before_date": "2999-12-31"})
+    assert (change.grams, change.marked) == (200, 1)
+    assert consumed.entry_ids() == {"e-2"}
+    assert next(p for p in GrocyService(client).list_products() if p.id == 8).opened_grams == 200
+
+
+def test_set_stock_to_zero_closes_the_open_package_of_an_always_home_product(tmp_path):
+    # Thrown away: Grocy holds no grams of Skyr again, and the sync leaves it out.
+    client = peas_pantry()
+    service, _ = stock_service(client, tmp_path)
+    service.open_stock(8, 400, days_after_open=2)
+    service.set_stock(8, 0, TODAY)
+    skyr = next(p for p in GrocyService(client).list_products() if p.id == 8)
+    assert (skyr.opened_grams, skyr.opened_on) == (0, None)
+
+
+def test_set_stock_of_an_always_home_product_rejects_more_than_its_open_package(tmp_path):
+    client = peas_pantry()
+    service, _ = stock_service(client, tmp_path)
+    service.open_stock(8, 400, days_after_open=2)
+    writes = list(client.writes)
+    with pytest.raises(InvalidProductError) as error:
+        service.set_stock(8, 500, TODAY)
+    assert error.value.problems == [
+        "product 8 'Skyr' is always at home: a count takes only its open package, 400 g, not 500"
+    ]
+    assert client.writes == writes
+
+
+def test_set_stock_of_an_always_home_product_with_grams_left_closed_asks_to_open_them_first(tmp_path):
+    client = peas_pantry(stock=[{"product_id": 8, "amount": 650, "amount_opened": 250, "best_before_date": "2026-10-16"}])
+    service, _ = stock_service(client, tmp_path)
+    with pytest.raises(InvalidProductError) as error:
+        service.set_stock(8, 100, TODAY)
+    assert error.value.problems == [
+        "product 8 'Skyr' holds 400 g closed, left by an opening that failed: run 'pt grocy stock open 8 400' first"
+    ]
+    assert client.writes == []

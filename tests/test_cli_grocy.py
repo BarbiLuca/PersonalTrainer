@@ -104,6 +104,7 @@ def grocy_products():
         PantryProduct(
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
             "<p>355 g a bottiglia</p>", ("8001120722416",), opened_grams=328, opened_best_before_date=date(2026, 10, 22),
+            opened_on=date(2026, 10, 18),
         ),
         PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", date(2026, 10, 13), None),
     ]
@@ -127,7 +128,7 @@ def test_main_grocy_list_prints_one_row_per_product_without_the_description(monk
         "7", "Sciroppo", "Zero", "False", "683", "2027-03-01", "Sciroppo", "Zero", "(Prozis)", "a1", "Dispensa", "2026-10-13",
         "328", "2026-10-22",
     ]
-    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13", "-", "-"]
+    assert skyr.split() == ["8", "Skyr", "True", "-", "-", "Skyr", "(Milbona)", "b2", "Fridge", "2026-10-13", "0", "-"]
 
 
 def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barcodes(monkeypatch, capsys):
@@ -147,6 +148,7 @@ def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barco
             "barcodes": ["8001120722416"],
             "opened_grams": 328,
             "opened_best_before_date": "2026-10-22",
+            "opened_on": "2026-10-18",
         },
         {
             "id": 8,
@@ -160,8 +162,9 @@ def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barco
             "created_on": "2026-10-13",
             "description": None,
             "barcodes": [],
-            "opened_grams": None,
+            "opened_grams": 0,
             "opened_best_before_date": None,
+            "opened_on": None,
         },
     ]
 
@@ -535,6 +538,27 @@ def test_main_grocy_stock_open_stores_the_days_and_prints_the_opened_grams_and_t
     )
 
 
+def test_main_grocy_stock_open_of_an_always_home_product_passes_the_printed_date(monkeypatch, capsys, tmp_path):
+    # Skyr is always at home: its package enters Grocy at the opening, with the printed date.
+    argv = ["grocy", "stock", "open", "8", "400", "--days-after-open", "2", "--best-before", "2026-10-16"]
+    code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, argv)
+    assert code == 0
+    assert client.writes[1:] == [
+        ("add_stock", 8, {"amount": 400, "best_before_date": "2026-10-16", "transaction_type": "purchase"}),
+        ("open_stock", 8, {"amount": 400}),
+    ]
+    assert capsys.readouterr().out.strip() == "Opened 400 g of product 8 'Skyr', 2 days once opened: 400 g open, due 2026-10-16."
+
+
+def test_render_sync_says_a_finished_open_package_needs_no_recount():
+    from personal_trainer.grocy.models import Consumption
+
+    finished = Consumption(date(2026, 10, 15), "e-2", 8, "Skyr", grams=150, taken=100, left=0, open_package=True)
+    assert grocy_cli.render_sync([finished], dry_run=False).splitlines()[1] == (
+        "2026-10-15  product 8 'Skyr': 150 g, 0 g left; open package finished, the other 50 g came from the next one"
+    )
+
+
 def test_main_grocy_stock_open_without_days_exits_2_and_asks_for_them(monkeypatch, capsys, tmp_path):
     code, client, _ = run_grocy_stock_cli(monkeypatch, tmp_path, ["grocy", "stock", "open", "7", "328"])
     assert code == 2
@@ -569,7 +593,7 @@ def test_main_grocy_stock_invalid_input_exits_2_without_writing(monkeypatch, cap
         ["grocy", "stock", "add", "7", "tanti"],
         ["grocy", "stock", "set", "sciroppo", "100"],
         ["grocy", "stock", "open", "7", "100", "--days-after-open", "0"],
-        ["grocy", "stock", "open", "7", "100", "--best-before", "2027-01-01"],
+        ["grocy", "stock", "open", "8", "100", "--best-before", "16/10/2026"],
     ],
 )
 def test_main_grocy_stock_malformed_arguments_exit_2_before_calling_grocy(monkeypatch, tmp_path, argv):

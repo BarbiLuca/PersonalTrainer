@@ -373,7 +373,7 @@ class GrocyService:
         barcodes: dict[int, list[str]] = {}
         for row in sorted(self._client.get_objects(PRODUCT_BARCODES), key=lambda row: int(row["id"])):
             barcodes.setdefault(int(row["product_id"]), []).append(str(row["barcode"]))
-        opened_dates = self._opened_best_before_dates()
+        opened = self._opened_entries()
         instance_zone = self._instance_zone()
         products = [
             self._to_pantry_product(
@@ -382,7 +382,7 @@ class GrocyService:
                 locations,
                 self._created_on(row, instance_zone),
                 tuple(barcodes.get(int(row["id"]), ())),
-                opened_dates.get(int(row["id"])),
+                opened.get(int(row["id"]), _OpenedEntries()),
             )
             for row in self._client.get_objects(PRODUCTS)
         ]
@@ -572,18 +572,23 @@ class GrocyService:
             problems.append(f"unit '{GRAM_UNIT}' not found in Grocy: run 'pt grocy setup' first")
         return unit_id
 
-    def _opened_best_before_dates(self) -> dict[int, date]:
-        """The nearest due date of the opened stock entries, by product id.
+    def _opened_entries(self) -> dict[int, _OpenedEntries]:
+        """The nearest due date and the first opening day of the opened stock entries, by product id.
 
         ``/stock`` gives one due date per product, the nearest of all its entries, opened
-        or closed: the date of the opened ones is read from the entries themselves.
+        or closed, and no opening day: both are read from the entries themselves.
         """
-        dates: dict[int, date] = {}
+        opened: dict[int, _OpenedEntries] = {}
         for entry in self._client.get_objects(STOCK_ENTRIES):
-            if int(entry["open"]) == 1 and entry.get("best_before_date"):
-                product_id, day = int(entry["product_id"]), date.fromisoformat(entry["best_before_date"])
-                dates[product_id] = min(day, dates.get(product_id, day))
-        return dates
+            if int(entry["open"]) != 1:
+                continue
+            product_id = int(entry["product_id"])
+            before = opened.get(product_id, _OpenedEntries())
+            opened[product_id] = _OpenedEntries(
+                _earliest(before.best_before_date, entry.get("best_before_date")),
+                _earliest(before.opened_on, entry.get("opened_date")),
+            )
+        return opened
 
     @staticmethod
     def _to_pantry_product(
@@ -592,21 +597,17 @@ class GrocyService:
         locations: dict[int, str],
         created_on: date,
         barcodes: tuple[str, ...],
-        opened_best_before_date: date | None,
+        opened: _OpenedEntries,
     ) -> PantryProduct:
         # The userfields of a product never edited since its creation can be null.
         userfields = row.get("userfields") or {}
         always_home = userfields.get(ALWAYS_HOME) == CHECKED
         grams: float | None = None
         best_before_date: date | None = None
-        opened_grams: float | None = None
         if not always_home:
             # /stock lists only the products in stock: the others hold 0 g.
             grams = _number(stock["amount"]) if stock else 0
             best_before_date = date.fromisoformat(stock["best_before_date"]) if stock and stock.get("best_before_date") else None
-            opened_grams = _number(stock.get("amount_opened") or 0) if stock else 0
-        else:
-            opened_best_before_date = None
         return PantryProduct(
             id=int(row["id"]),
             name=row["name"],
@@ -620,9 +621,27 @@ class GrocyService:
             created_on=created_on,
             description=row.get("description") or None,
             barcodes=barcodes,
-            opened_grams=opened_grams,
-            opened_best_before_date=opened_best_before_date,
+            # An always_home product keeps no closed stock, but its open package is in Grocy.
+            opened_grams=_number(stock.get("amount_opened") or 0) if stock else 0,
+            opened_best_before_date=opened.best_before_date,
+            opened_on=opened.opened_on,
         )
+
+
+@dataclass(frozen=True)
+class _OpenedEntries:
+    """What the opened stock entries of one product say beyond ``/stock``."""
+
+    best_before_date: date | None = None  # nearest due date among them
+    opened_on: date | None = None  # first day one of them was opened
+
+
+def _earliest(day: date | None, text: str | None) -> date | None:
+    """The earlier of a day and an ISO date that may be missing."""
+    if not text:
+        return day
+    other = date.fromisoformat(text)
+    return other if day is None else min(day, other)
 
 
 def _find_product(products: list[dict[str, Any]], product_id: int) -> dict[str, Any]:

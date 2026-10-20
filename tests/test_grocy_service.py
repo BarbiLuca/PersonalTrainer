@@ -76,6 +76,10 @@ class FakeClient:
     def add_stock(self, product_id, payload):
         self._record("add_stock", product_id, payload)
         self._set_amount(product_id, self._amount(product_id) + payload["amount"])
+        # /stock gives the nearest due date of all the entries.
+        row = next(row for row in self.stock if row["product_id"] == product_id)
+        dates = [day for day in (row.get("best_before_date"), payload.get("best_before_date")) if day]
+        row["best_before_date"] = min(dates) if dates else None
         return [{"product_id": product_id, "amount": payload["amount"]}]
 
     def inventory_stock(self, product_id, payload):
@@ -102,7 +106,10 @@ class FakeClient:
         due = min(printed, (self.today + timedelta(days=days)).isoformat()) if days else printed
         row["amount_opened"] = row.get("amount_opened", 0) + payload["amount"]
         entries = self.objects.setdefault("stock", [])
-        entries.append({"id": len(entries) + 1, "product_id": product_id, "amount": payload["amount"], "best_before_date": due, "open": 1})
+        entries.append({
+            "id": len(entries) + 1, "product_id": product_id, "amount": payload["amount"], "best_before_date": due, "open": 1,
+            "opened_date": self.today.isoformat(),
+        })
         return [{"product_id": product_id, "amount": payload["amount"], "transaction_type": "product-opened"}]
 
     def _amount(self, product_id):
@@ -232,7 +239,7 @@ def test_list_products_reads_userfields_grams_nearest_date_and_location():
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, None, opened_grams=0
         ),
         # Always at home: no grams and no date, whatever Grocy holds.
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON, "plain"),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON, "plain", opened_grams=0),
     ]
 
 
@@ -364,9 +371,12 @@ def test_list_products_gives_each_product_its_barcodes():
     assert barcodes == {"Piselli": (CHICKPEAS_EAN, "8000000000002"), "Sciroppo Zero": ("8000000000001",), "Skyr": ()}
 
 
-def stock_entry(row_id, product_id, amount, best_before, opened):
+def stock_entry(row_id, product_id, amount, best_before, opened_date=None):
     # Shape of a /objects/stock row on the real instance (2026-10-20), fields the pantry ignores left out.
-    return {"id": row_id, "product_id": product_id, "amount": amount, "best_before_date": best_before, "open": int(opened)}
+    return {
+        "id": row_id, "product_id": product_id, "amount": amount, "best_before_date": best_before,
+        "open": int(opened_date is not None), "opened_date": opened_date,
+    }
 
 
 def test_list_products_gives_the_opened_grams_and_their_nearest_date():
@@ -380,18 +390,19 @@ def test_list_products_gives_the_opened_grams_and_their_nearest_date():
         ],
     )
     client.objects["stock"] = [
-        stock_entry(1, 7, 200, "2026-10-24", opened=True),
-        stock_entry(2, 7, 128, "2026-10-22", opened=True),
-        stock_entry(3, 7, 355, "2026-10-21", opened=False),
-        stock_entry(4, 8, 400, "2026-10-20", opened=True),
-        stock_entry(5, 9, 400, "2027-05-31", opened=False),
+        stock_entry(1, 7, 200, "2026-10-24", opened_date="2026-10-14"),
+        stock_entry(2, 7, 128, "2026-10-22", opened_date="2026-10-12"),
+        stock_entry(3, 7, 355, "2026-10-21"),
+        stock_entry(4, 8, 400, "2026-10-20", opened_date="2026-10-15"),
+        stock_entry(5, 9, 400, "2027-05-31"),
     ]
-    opened = {p.name: (p.opened_grams, p.opened_best_before_date) for p in GrocyService(client).list_products()}
+    products = GrocyService(client).list_products()
+    opened = {p.name: (p.grams, p.opened_grams, p.opened_best_before_date, p.opened_on) for p in products}
     assert opened == {
-        "Sciroppo Zero": (328, date(2026, 10, 22)),
-        "Piselli": (0, None),
-        # Always at home: no quantity, opened or not.
-        "Skyr": (None, None),
+        "Sciroppo Zero": (683, 328, date(2026, 10, 22), date(2026, 10, 12)),
+        "Piselli": (400, 0, None, None),
+        # Always at home: no closed stock counted, but its open package is.
+        "Skyr": (None, 400, date(2026, 10, 20), date(2026, 10, 15)),
     }
 
 

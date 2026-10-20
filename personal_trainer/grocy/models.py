@@ -34,9 +34,11 @@ class PantryProduct:
     takes off no diary entry of an earlier day. ``description`` is the note as Grocy
     stores it: plain text when written by the CLI, HTML once edited in the Grocy UI.
     ``barcodes`` are the product's barcodes (EANs), in the order they were added.
-    ``opened_grams`` are the grams of the stock marked as opened (``grocy stock open``), part
-    of ``grams``, and ``opened_best_before_date`` the nearest due date among them; ``None``
-    for an ``always_home`` product, 0 g and no date when nothing is open.
+    ``opened_grams`` are the grams of the opened packages (``grocy stock open``), part of
+    ``grams`` for a product that keeps a quantity; an ``always_home`` product keeps no
+    closed stock, only its open package. ``opened_best_before_date`` is the nearest due date
+    among them and ``opened_on`` the first day one was opened: 0 g and no dates when nothing
+    is open.
     """
 
     id: int
@@ -50,8 +52,9 @@ class PantryProduct:
     created_on: date
     description: str | None
     barcodes: tuple[str, ...] = ()
-    opened_grams: float | None = None
+    opened_grams: float = 0
     opened_best_before_date: date | None = None
+    opened_on: date | None = None
 
 
 @dataclass(frozen=True)
@@ -126,10 +129,13 @@ class Consumption:
     grams: float  # amount of the diary entry
     taken: float  # grams taken off Grocy: below ``grams`` when the stock ran short
     left: float  # grams in stock after it
+    # Taken off the open package of an always_home product: a shortfall means the package
+    # is finished and the rest came from the next one, not that the product needs a recount.
+    open_package: bool = False
 
     @property
     def missing(self) -> float:
-        """Grams of the entry Grocy did not hold: above 0 means the product needs a recount."""
+        """Grams of the entry Grocy did not hold: above 0 means the product needs a recount, unless ``open_package``."""
         return self.grams - self.taken
 
 
