@@ -5,7 +5,7 @@
 # A worktree holds only tracked files: no virtualenv, no credentials, no personal
 # data. `setup` symlinks each of them from the main checkout, so tests, the CLI and
 # the advisor work there as in the main checkout. Symlinks, not copies: the personal
-# data stays single, so a `measure add` or an open_items.md edit made in a worktree
+# data stays single, so a `measure add` or a plan_inputs.yaml edit made in a worktree
 # lands in the real file. The virtualenv is shared too: pytest (pythonpath ".") and
 # `python -m` import the worktree's own code first.
 #
@@ -25,7 +25,6 @@ readonly LINKED_PATHS=(
     personal_trainer.db
     PROFILE.md
     plan_inputs.yaml
-    open_items.md
     personal_chef_resources.md
     CONTEXT.md
     docs

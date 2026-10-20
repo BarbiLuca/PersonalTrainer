@@ -51,6 +51,7 @@ foods and supplements left out; a complete day with the slot empty counts 0.
 ## Pantry
 
 **Opened package**:
-A package of a pantry product with grams that has been opened: it keeps its own,
-earlier use-by date and is eaten before the closed ones.
+A package of a pantry product that has been opened, recorded in Grocy with `grocy stock
+open`: it keeps its own, earlier use-by date and is eaten before the closed ones. An
+`always_home` product is in Grocy only while a package of it is open.
 _Avoid_: open item, opened perishable

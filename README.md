@@ -24,10 +24,9 @@ A typical session: you ask Claude Code "how is my deficit going?", it runs `weig
 `activities` and `intake` for the last 14 days, does the energy math in a table, and
 answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
-of that day and writes them after your ok. Afterwards it records the packages the plan
-opens in `open_items.md`, the foods you say you have at home in the Grocy pantry (new
-products, purchases and recounts, in grams), and the lasting preferences you mention as
-memories. About once a month, `/nutritionist` (optionally
+of that day and writes them after your ok. Afterwards it records in the Grocy pantry the
+packages the plan opens and the foods you say you have at home (new products, purchases
+and recounts, in grams), and the lasting preferences you mention as memories. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
@@ -128,7 +127,6 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
-| `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
@@ -241,7 +239,9 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy setup
 
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
-# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy).
+# Grocy UI, the barcodes and opened_on); create, change or delete one (locations by name,
+# created in Grocy). opened_grams are the grams of the opened packages (`stock open`),
+# opened_best_before_date their nearest due date.
 # Filters, combined: --at-home (always_home or grams above 0), --search TEXT (name or
 # description, with or without HTML tags), --id N (an id Grocy lacks exits with code 2)
 .venv/bin/python -m personal_trainer.cli grocy list [--at-home] [--search TEXT] [--id N] [--json]
@@ -265,13 +265,25 @@ pt() {
 # window and rule, below), as the count already left them out, days without a sync included.
 .venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
 .venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
+# Open a package: Grocy moves the due date of the opened grams to today plus the days the
+# product keeps once opened (--days-after-open, stored on the product for its next
+# package; without it the stored days, and none stored exits with code 2), unless the
+# printed date is nearer. Every later consumption, `grocy sync` included, takes off the
+# opened grams first (Grocy 4.7.1, checked on 2026-10-20). A product that keeps a quantity
+# opens grams of its closed stock. An always_home product keeps no closed stock: the
+# package enters Grocy here, with --best-before its printed date, the sync takes off it the
+# diary entries from the opening day on, and `stock set` counts only that package (0
+# closes it, e.g. thrown away).
+.venv/bin/python -m personal_trainer.cli grocy stock open 21 400 --days-after-open 2 [--best-before 2026-10-22]
 
 # Grocy sync: take off the stock the diary entries of the last GROCY_SYNC_LOOKBACK_DAYS
 # days up to today (never later days, so plans written ahead wait for their day). Only
 # product entries whose food_id is the yazio_id of a product not always at home, of a day
 # not before the product was created in Grocy (`created_on` of `grocy list`), not already
-# in `grocy_consumed`. Short stock: takes off what is there, prints the missing grams
-# (recount the product) and records the entry anyway. --dry-run writes nothing. Runs by
+# in `grocy_consumed`; and those of an always_home product with an open package, from its
+# opening day (`opened_on`) on. Short stock: takes off what is there, prints the missing
+# grams (recount the product; for an always_home open package, it is finished) and
+# records the entry anyway. --dry-run writes nothing. Runs by
 # itself after `log` and `diary write`; run it by hand after logging food in the app.
 .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
 
@@ -484,7 +496,7 @@ symlinks each of them from the main checkout into the worktree:
 bin/worktree setup ../PersonalTrainer-feature
 ```
 
-Symlinks, not copies: a `measure add` or an `open_items.md` change made in a worktree
+Symlinks, not copies: a `measure add` or a `plan_inputs.yaml` change made in a worktree
 lands in the real file. The `.venv` is shared too; pytest and `python -m` still import the
 worktree's own code. Removing the worktree removes the links, not the files. Files
 missing from the main checkout are skipped, files already in the worktree are left alone.
