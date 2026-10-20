@@ -28,6 +28,7 @@ from personal_trainer.hevy.service import HevyService
 from personal_trainer.technogym.models import WorkoutSession, WorkSet
 
 WORKOUT_SOURCES = ("hevy", "technogym")
+TIME_FORMAT = "%Y-%m-%d %H:%M"
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
@@ -88,9 +89,10 @@ def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
         "set",
         "Change one exercise of a routine and leave everything else as it is: read the routine from Hevy, change only "
         "the options given, back the routine up as it was, write the whole routine back (Hevy replaces it all), "
-        "print what changed and the backup id. --weight and --reps apply to the working sets, never to warm-up sets. "
+        "print what changed and the backup id. --weight and --reps apply to the working sets, never to warm-up or drop sets. "
         "Writes by default; --dry-run prints the same changes and writes nothing. A routine or exercise that does not "
-        "match, or a field of the routine pt does not know (it could be lost), exits with code 2 and writes nothing.",
+        "match (or matches twice), or a field of the routine pt does not know (it could be lost), exits with code 2 "
+        "and writes nothing.",
         'pt hevy routine set "Seduta B" --exercise "incline bench" --weight 25 --dry-run\n'
         '  pt hevy routine set "Seduta B" --exercise 3 --reps 8-10 --note "Uno scatto a 3x10."',
     )
@@ -226,6 +228,7 @@ def run_routine_set(args: argparse.Namespace, editor: RoutineEditor) -> int:
     @return: Process exit code: 0, or 2 when the routine or exercise does not match or a field is unknown.
     @throws UsageError: No change option given.
     @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
+    @throws sqlite3.Error: The backup could not be written.
     """
     try:
         edit = editor.set(args.routine, args.exercise, exercise_change(args), dry_run=args.dry_run)
@@ -258,6 +261,7 @@ def run_routine_backups(args: argparse.Namespace, backups: RoutineBackupReposito
     @param backups: Backup storage.
     @param tz: Zone of the backup times in the table; ``None`` means the system's local zone.
     @return: Process exit code 0.
+    @throws sqlite3.Error: The database could not be read.
     """
     rows = backups.list(args.routine)
     print(to_json(rows) if args.json else render_backups(rows, tz))
@@ -271,6 +275,7 @@ def run_routine_restore(args: argparse.Namespace, editor: RoutineEditor) -> int:
     @param editor: Routine editor.
     @return: Process exit code: 0, or 2 when the backup does not exist or holds an unknown field.
     @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
+    @throws sqlite3.Error: The database could not be read or the new backup written.
     """
     try:
         edit = editor.restore(args.backup_id, dry_run=args.dry_run)
@@ -310,7 +315,7 @@ def render_routine(routine: dict[str, Any], tz: tzinfo | None = None) -> str:
     @return: Text.
     """
     updated = routine.get("updated_at")
-    when = f", updated {datetime.fromisoformat(updated).astimezone(tz):%Y-%m-%d %H:%M}" if updated else ""
+    when = f", updated {datetime.fromisoformat(updated).astimezone(tz):{TIME_FORMAT}}" if updated else ""
     out = [f"{routine.get('title')} ({routine.get('id')}){when}"]
     for i, e in enumerate(routine.get("exercises") or []):
         head = f"{i + 1}. {e.get('title')}"
@@ -350,7 +355,7 @@ def render_backups(rows: Sequence[RoutineBackup], tz: tzinfo | None = None) -> s
         return "(no data)"
     names = ["backup_id", "saved_at", "title", "routine_id", "exercises"]
     cells = [
-        [str(b.backup_id), f"{b.saved_at.astimezone(tz):%Y-%m-%d %H:%M}", b.title, b.routine_id, str(len(b.routine.get("exercises") or []))]
+        [str(b.backup_id), f"{b.saved_at.astimezone(tz):{TIME_FORMAT}}", b.title, b.routine_id, str(len(b.routine.get("exercises") or []))]
         for b in rows
     ]
     return render_grid(names, cells)
@@ -374,7 +379,7 @@ def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None
     out: list[str] = []
     for s in sessions:
         out.append(
-            f"{s.started_at.astimezone(tz):%Y-%m-%d %H:%M}  {s.name}  {cell(s.duration_min)} min  "
+            f"{s.started_at.astimezone(tz):{TIME_FORMAT}}  {s.name}  {cell(s.duration_min)} min  "
             f"{cell(s.kcal)} kcal  volume {s.volume_kg:.0f} kg"
         )
         if s.description:

@@ -309,3 +309,52 @@ def test_restore_unknown_backup_raises(tmp_path):
 
     with pytest.raises(BackupNotFoundError):
         editor.restore(99)
+
+
+def test_set_reports_the_write_when_hevy_answers_with_a_field_unknown_to_pt(tmp_path):
+    editor, client, backups = make_editor(tmp_path)
+    put = client.update_routine
+
+    def answer_with_new_field(routine_id, payload):
+        answer = put(routine_id, payload)
+        answer["routine"][0]["exercises"][1]["sets"][1]["tempo"] = "3-1-1"
+        return answer
+
+    client.update_routine = answer_with_new_field
+
+    edit = editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/24/24/22 → 12/25/25/25 kg"]
+    assert edit.backup_id == backups.list()[0].backup_id
+
+
+def test_set_reads_the_routine_again_when_the_put_answer_has_no_routine(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+    put = client.update_routine
+    client.update_routine = lambda routine_id, payload: put(routine_id, payload) and {}
+
+    edit = editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/24/24/22 → 12/25/25/25 kg"]
+    assert edit.backup_id is not None
+
+
+def test_set_leaves_drop_sets_at_their_load(tmp_path):
+    routine = seduta_b()
+    routine["exercises"][2]["sets"].append(a_set(3, "dropset", weight_kg=50, reps=10))
+    editor, client, _ = make_editor(tmp_path, routine)
+
+    editor.set("Seduta B", "seated row", ExerciseChange(weight_kg=72, reps=8))
+
+    *working, drop = put_exercises(client)[2]["sets"]
+    assert [(s["weight_kg"], s["reps"]) for s in working] == [(72, 8)] * 3
+    assert (drop["weight_kg"], drop["reps"]) == (50, 10)
+
+
+def test_routine_with_a_title_shared_by_two_routines_raises(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+    twin = {**seduta_b(), "id": "another-id"}
+    client.get_routines = lambda page=1, page_size=10: {"page": 1, "page_count": 1, "routines": [seduta_b(), twin]}
+
+    with pytest.raises(RoutineNotFoundError, match="2 routines are titled 'Seduta B'"):
+        editor.routine("Seduta B")

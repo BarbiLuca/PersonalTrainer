@@ -1,11 +1,14 @@
 import json
 from datetime import date
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from personal_trainer.cli import build_parser
 from personal_trainer.cli import hevy as hevy_cli
 from personal_trainer.cli import technogym as technogym_cli
+from personal_trainer.hevy.routines import ExerciseChange
+from tests.test_hevy_routines import make_editor, seduta_b
 
 
 def test_render_workouts_lists_sets_per_exercise():
@@ -104,10 +107,6 @@ def test_main_maps_hevy_api_error_to_exit_code_5(monkeypatch, capsys):
 
 # --- hevy routine show|set|backups|restore -------------------------------------------------
 
-from zoneinfo import ZoneInfo  # noqa: E402
-
-from tests.test_hevy_routines import make_editor  # noqa: E402
-
 ROME = ZoneInfo("Europe/Rome")
 
 
@@ -138,8 +137,6 @@ def test_run_routine_show_prints_sets_rest_supersets_and_notes(tmp_path, capsys)
 
 
 def test_run_routine_show_json_prints_the_routine_as_hevy_holds_it(tmp_path, capsys):
-    from tests.test_hevy_routines import seduta_b
-
     editor, _, _ = make_editor(tmp_path)
 
     assert hevy_cli.run_routine_show(routine_args("show", "Seduta B", "--json"), editor) == 0
@@ -174,7 +171,7 @@ def test_run_routine_set_dry_run_says_nothing_was_written(tmp_path, capsys):
     assert client.puts == []
 
 
-def test_run_routine_set_with_nothing_to_change(tmp_path, capsys):
+def test_run_routine_set_with_no_real_change_writes_nothing(tmp_path, capsys):
     editor, client, _ = make_editor(tmp_path)
 
     assert hevy_cli.run_routine_set(routine_args("set", "Seduta B", "--exercise", "4", "--weight", "24"), editor) == 0
@@ -195,7 +192,7 @@ def test_run_routine_set_ambiguous_exercise_exits_2(tmp_path, capsys):
     assert client.puts == []
 
 
-def test_routine_set_needs_a_change():
+def test_routine_set_without_a_change_option_exits_2():
     import personal_trainer.cli as cli_module
 
     with pytest.raises(SystemExit) as caught:
@@ -211,8 +208,8 @@ def test_routine_set_rejects_bad_reps(reps):
 
 def test_run_routine_backups_lists_newest_first(tmp_path, capsys):
     editor, _, backups = make_editor(tmp_path)
-    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
-    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=26))
+    editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+    editor.set("Seduta B", "incline", ExerciseChange(weight_kg=26))
 
     assert hevy_cli.run_routine_backups(routine_args("backups", "seduta b"), backups, tz=ROME) == 0
 
@@ -223,10 +220,8 @@ def test_run_routine_backups_lists_newest_first(tmp_path, capsys):
 
 
 def test_run_routine_backups_json_holds_the_whole_routine(tmp_path, capsys):
-    from tests.test_hevy_routines import seduta_b
-
     editor, _, backups = make_editor(tmp_path)
-    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
+    editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
 
     assert hevy_cli.run_routine_backups(routine_args("backups", "--json"), backups) == 0
 
@@ -236,7 +231,7 @@ def test_run_routine_backups_json_holds_the_whole_routine(tmp_path, capsys):
 
 def test_run_routine_restore_prints_the_diff_and_the_new_backup(tmp_path, capsys):
     editor, client, _ = make_editor(tmp_path)
-    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
+    editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
 
     assert hevy_cli.run_routine_restore(routine_args("restore", "1"), editor) == 0
 

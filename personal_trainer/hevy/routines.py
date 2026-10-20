@@ -28,7 +28,9 @@ EXERCISE_READ_ONLY = frozenset({"index", "title"})
 SET_WRITABLE = ("type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range")
 SET_READ_ONLY = frozenset({"index"})
 
-WARMUP = "warmup"
+# Sets that --weight and --reps leave alone: a warm-up is lighter than the working sets,
+# and so is a drop set by definition.
+UNTOUCHED_SET_TYPES = frozenset({"warmup", "dropset"})
 
 
 class RoutineEditError(ValueError):
@@ -36,7 +38,7 @@ class RoutineEditError(ValueError):
 
 
 class RoutineNotFoundError(RoutineEditError):
-    """No routine has the requested title."""
+    """No routine, or more than one, has the requested title."""
 
 
 class ExerciseNotFoundError(RoutineEditError):
@@ -51,7 +53,7 @@ class UnknownRoutineFieldError(RoutineEditError):
 class ExerciseChange:
     """What to change in one exercise; ``None`` leaves a field as it is.
 
-    Loads and repetitions apply to the working sets only: warm-up sets keep theirs.
+    Loads and repetitions apply to the working sets only: warm-up and drop sets keep theirs.
     """
 
     weight_kg: float | None = None
@@ -65,7 +67,10 @@ class ExerciseChange:
 
     @property
     def is_empty(self) -> bool:
-        """True when the change would leave the exercise as it is."""
+        """Whether no field is set.
+
+        @return: True when the change would leave the exercise as it is.
+        """
         return self == ExerciseChange()
 
 
@@ -102,11 +107,14 @@ class RoutineEditor:
 
         @param title: Routine title, matched ignoring case.
         @return: The routine object of ``GET /v1/routines/{id}``.
-        @throws RoutineNotFoundError: If no routine has that title.
+        @throws RoutineNotFoundError: If no routine, or more than one, has that title.
+        @throws HevyError: If a Hevy read fails.
         """
         wanted = title.strip().casefold()
         routines = HevyService(self._client).routines()
         matches = [r for r in routines if (r.get("title") or "").strip().casefold() == wanted]
+        if len(matches) > 1:
+            raise RoutineNotFoundError(f"{len(matches)} routines are titled {title!r}: rename one in Hevy")
         if not matches:
             names = ", ".join(repr(r.get("title")) for r in routines) or "none"
             raise RoutineNotFoundError(f"no routine titled {title!r}; routines: {names}")
@@ -120,9 +128,11 @@ class RoutineEditor:
         @param change: The fields to change.
         @param dry_run: Compute and return the changes without backing up or writing.
         @return: The changes (from Hevy's answer after a write) and the backup id.
-        @throws RoutineNotFoundError: If no routine has that title.
+        @throws RoutineNotFoundError: If no routine, or more than one, has that title.
         @throws ExerciseNotFoundError: If no exercise, or more than one, matches.
         @throws UnknownRoutineFieldError: If the routine holds a field this module does not know.
+        @throws HevyError: If a Hevy read or the write fails.
+        @throws sqlite3.Error: If the backup cannot be written.
         """
         before = self.routine(title)
         after = copy.deepcopy(before)
@@ -137,6 +147,8 @@ class RoutineEditor:
         @return: The changes (from Hevy's answer after a write) and the id of the new backup.
         @throws BackupNotFoundError: If no backup has that id.
         @throws UnknownRoutineFieldError: If the backup holds a field this module does not know.
+        @throws HevyError: If a Hevy read or the write fails.
+        @throws sqlite3.Error: If the database cannot be read or the backup written.
         """
         saved = self._backups.get(backup_id)
         current = self._client.get_routine(saved.routine_id)["routine"]
@@ -149,7 +161,8 @@ class RoutineEditor:
             return RoutineEdit(before["title"], planned, None)
         backup_id = self._backups.save(before, self._now())
         answer = self._client.update_routine(before["id"], payload)
-        return RoutineEdit(before["title"], routine_diff(before, _answered_routine(answer)), backup_id)
+        written = _answered_routine(answer) or self._client.get_routine(before["id"])["routine"]
+        return RoutineEdit(before["title"], routine_diff(before, written), backup_id)
 
 
 def put_payload(routine: dict[str, Any]) -> dict[str, Any]:
@@ -205,7 +218,7 @@ def _apply(exercise: dict[str, Any], change: ExerciseChange) -> None:
     if change.notes is not None:
         exercise["notes"] = change.notes or None
     for s in exercise.get("sets") or []:
-        if s.get("type") == WARMUP:
+        if s.get("type") in UNTOUCHED_SET_TYPES:
             continue
         if change.weight_kg is not None:
             s["weight_kg"] = change.weight_kg
@@ -217,10 +230,14 @@ def _apply(exercise: dict[str, Any], change: ExerciseChange) -> None:
             s["rep_range"] = {"start": change.rep_range[0], "end": change.rep_range[1]}
 
 
-def _answered_routine(answer: dict[str, Any]) -> dict[str, Any]:
+def _answered_routine(answer: Any) -> dict[str, Any] | None:
     # The PUT answers {"routine": [routine]} although its OpenAPI says {"routine": routine}.
-    routine = answer["routine"]
-    return routine[0] if isinstance(routine, list) else routine
+    # Any other shape gives None, and the caller reads the routine again: the write has
+    # happened, so failing here would hide the backup id the person needs.
+    routine = answer.get("routine") if isinstance(answer, dict) else None
+    if isinstance(routine, list):
+        routine = routine[0] if routine else None
+    return routine if isinstance(routine, dict) else None
 
 
 def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
@@ -254,19 +271,22 @@ def _title(exercise: dict[str, Any] | None) -> str:
 
 def _exercise_diff(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     lines = []
-    for label, show in _SET_VIEWS:
+    for label, show, unit in _SET_VIEWS:
         a = "/".join(show(s) for s in old.get("sets") or [])
         b = "/".join(show(s) for s in new.get("sets") or [])
         if a != b:
-            lines.append(f"{label} {a} → {b}" + (" kg" if label == "weight" else ""))
-    for key, label in (("rest_seconds", "rest"), ("superset_id", "superset"), ("notes", "note")):
+            lines.append(f"{label} {a} → {b}{unit}")
+    for key, label, show_value in _EXERCISE_VIEWS:
         if old.get(key) != new.get(key):
-            lines.append(f"{label} {old.get(key)!r} → {new.get(key)!r}" if key == "notes" else f"{label} {old.get(key)} → {new.get(key)}")
-    old_rest = [_writable(s, SET_WRITABLE, SET_READ_ONLY, "set") for s in old.get("sets") or []]
-    new_rest = [_writable(s, SET_WRITABLE, SET_READ_ONLY, "set") for s in new.get("sets") or []]
-    if not lines and old_rest != new_rest:
+            lines.append(f"{label} {show_value(old.get(key))} → {show_value(new.get(key))}")
+    # Never raises on an unknown field: this also reads Hevy's answer after a write.
+    if not lines and _set_values(old) != _set_values(new):
         lines.append("other set values changed")
     return lines
+
+
+def _set_values(exercise: dict[str, Any]) -> list[dict[str, Any]]:
+    return [{k: s.get(k) for k in SET_WRITABLE} for s in exercise.get("sets") or []]
 
 
 def _number(value: Any) -> str:
@@ -285,8 +305,14 @@ def set_target(s: dict[str, Any]) -> str:
     return _number(s.get("reps"))
 
 
-_SET_VIEWS: tuple[tuple[str, Callable[[dict[str, Any]], str]], ...] = (
-    ("sets", lambda s: str(s.get("type"))),
-    ("weight", lambda s: _number(s.get("weight_kg"))),
-    ("reps", set_target),
+# Diff lines: label, how one set (or field) reads, unit after the values.
+_SET_VIEWS: tuple[tuple[str, Callable[[dict[str, Any]], str], str], ...] = (
+    ("sets", lambda s: str(s.get("type")), ""),
+    ("weight", lambda s: _number(s.get("weight_kg")), " kg"),
+    ("reps", set_target, ""),
+)
+_EXERCISE_VIEWS: tuple[tuple[str, str, Callable[[Any], str]], ...] = (
+    ("rest_seconds", "rest", str),
+    ("superset_id", "superset", str),
+    ("notes", "note", repr),
 )

@@ -178,7 +178,7 @@ pt() {
 # Hevy routines: one routine with sets, loads, rep ranges, rest, supersets, notes
 .venv/bin/python -m personal_trainer.cli hevy routine show "Seduta B" [--json]
 # Change one exercise (part of its English title, or its position in `show`): load and reps
-# of the working sets, the note. Backs the routine up, writes it whole, prints the diff
+# of the working sets (not warm-up or drop sets), the note. Backs the routine up, writes it whole, prints the diff
 # and the backup id; --dry-run prints the diff and writes nothing
 .venv/bin/python -m personal_trainer.cli hevy routine set "Seduta B" --exercise "incline bench" --weight 25 [--reps 6-8] [--note TEXT] [--dry-run]
 .venv/bin/python -m personal_trainer.cli hevy routine backups ["Seduta B"] [--json]
@@ -356,7 +356,7 @@ saves the routine as it was in `hevy_routine_backups` (`personal_trainer.db`: th
 clone's, from a worktree too, so a backup outlives the worktree) and writes the whole
 routine back. It copies every field the PUT accepts (`personal_trainer/hevy/routines.py`)
 and refuses to write when Hevy returns a field it does not know, since that field could
-be lost. `--weight` and `--reps` never touch warm-up sets. Hevy names the exercises of a
+be lost. `--weight` and `--reps` never touch warm-up or drop sets. Hevy names the exercises of a
 routine in English ("Incline Bench Press (Dumbbell)") and those of a logged workout in the
 app's language, so `--exercise` takes the English name or the position.
 
