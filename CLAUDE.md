@@ -50,7 +50,9 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   the service drops them.
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
   food, per-meal totals), `goals` (kcal and macro goals of a day); `--from D` or
-  `--date D`, `--json`. How to read it: "Giving diet advice", rule 7. With `--json`,
+  `--date D`, `--json`. `foods usual` lists the usual foods (rule 6): one row per
+  product or recipe with its typical amount, values per 100 g (or per portion) and the
+  `food_id` a plan takes. How to read it: "Giving diet advice", rule 7. With `--json`,
   `entry_id` is the diary entry, `food_id` the product or recipe (`null` for quick
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
   shown in grams like a product. `YazioClient.get_goals` / `update_goals` read and change
@@ -73,6 +75,10 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   Ids: `food_id` of `meals --json` or `yazio_id` of a Grocy product. A recipe that
   `meals` shows in grams takes its cooked `grams`; one that `meals` shows in `portion`
   (e.g. "Humus di ceci") takes `portions`.
+- `diary write PLAN.json --dry-run` runs the same checks and prints the day's kcal and
+  macros with the plan, per slot and for the day, against the YAZIO goals of the day;
+  it writes nothing. Run it on every draft of a plan: its totals come from YAZIO, never
+  add them up by hand.
 - To fix an entry: `diary delete ID`, then write it again with `--allow-filled`.
 - `log` adds a quick entry, an estimate.
 - `diary write` and `log` run `grocy sync` after a successful write.
@@ -105,7 +111,7 @@ the sandbox disabled there.
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il
    piano alimentare per oggi") uses only usual foods (foods and recipes in the YAZIO
-   diary of the last 28 days, quick entries left out) and what the pantry ("Pantry") and
+   diary of the last 28 days, quick entries left out: `pt foods usual`) and what the pantry ("Pantry") and
    the person say is at home. A **shopping plan** may use any catalogue product; make
    one only when the person says they are going shopping or asks to optimise cost.
    When unsure which, ask "devi andare a fare la spesa?". A `/chef` Recipe is always a

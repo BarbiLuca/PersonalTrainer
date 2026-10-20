@@ -93,31 +93,27 @@ Read all of these before asking anything:
 - `open_items.md`, with the remaining grams of each row computed from the diary as the
   "Opened perishables" section of `CLAUDE.md` prescribes: `pt meals` from that row's
   opening date, which can be older than the 28 days below.
-- Usual foods, the 28 days up to today: `pt meals --from <today - 27 days> --to <today>
-  --json`. Leave out every `kind: "quick"` entry: quick entries are estimates and carry
-  no product id. Leave out too every food whose `food_id` is the `yazio_id` of a
-  supplement: it enters the plan only as a due supplement, never a second time as a food.
+- Usual foods: `pt foods usual --json`. It reads the 28 days up to today and leaves out
+  quick entries and the supplements, which enter the plan only as due supplements.
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
   document gives a different rest-day kcal, say so and ask which one holds: a YAZIO goal
   already raised for the ride would count the ride twice.
 - `.claude/skills/ride-goal.md`, in full. On a ride day only, its inputs: the goals
   document's ride-day rule and the recent rides, with its rates.
 
-Per-unit values of a usual food: each nutrient divided by `amount`, in the entry's `unit`
-(`g`, `ml`, or `portion` for recipes with real portions). Per-entry values are rounded to
-the unit, so take them from the entry with the largest `amount`; a product `description`
-giving values per 100 g wins over the diary (it may be HTML: "Pantry", rule 6, in
-`CLAUDE.md`). A due supplement's per-gram values come from its
-`yazio_id` the same way; when the 28 days do not hold it, read `pt meals` over 90 days for
-it. With no diary entry in 90 days, or no `yazio_id`, its values are unknown: step 4
-counts it as 0 kcal and says so, with no label question (a dose weighs a few grams), and
-step 6 reads the real totals.
+A usual food's values are those of `foods usual`: kcal and macros per its `per` (100 g,
+100 ml, or 1 portion for recipes with real portions), with `typical_amount` its usual
+portion. A product `description` giving values per 100 g wins over them (it may be
+HTML: "Pantry", rule 6, in `CLAUDE.md`). A due supplement with a `yazio_id` and `grams`
+needs no values here: it goes in `PLAN.json`, and the dry run of step 4 counts it from
+YAZIO. Without either, its values are unknown: step 4 counts it as 0 kcal and says so,
+with no label question (a dose weighs a few grams), and step 6 reads the real totals.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
-protein, carbs, fat); every usual food with its id, unit and per-unit values; every open
+protein, carbs, fat); every usual food with its `food_id`, `per` and values; every open
 item with remaining grams and use-by; every product at home, `always_home` or with its
-grams, the dated ones with their date, and every short one; every due supplement with its `grams`, `slot` and
-per-gram values, and every other supplement with why it is not due (month outside
+grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
+and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a ride
 day also, per `.claude/skills/ride-goal.md`: the ride-day rule, the number of rides
@@ -220,7 +216,7 @@ confirmed ride with neither km nor time).
   - the following days, `D` + 1 to the use-by, read with `pt meals --from <D + 1> --to
     <use-by> --json`: a slot that already has entries there takes no part of the package;
   - the check passes when grams left ÷ those days is at most the person's usual portion of
-    that food (its median `amount` in the 28-day diary, or the plan's portion for a food
+    that food (its `typical_amount` in `foods usual`, or the plan's portion for a food
     new to the diary), and each of those days still has an empty slot where that portion
     fits within the goals, after the weekday's fixed rules and the other open items.
 
@@ -249,15 +245,20 @@ package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):
 |---|---|---|---|---|---|
 | e.g. chicken breast | 500 | 150 | 350 | `D` + 2 (standard for raw meat) | 175 g/day, usual portion 180 g |
 
-Then the day totals, defined slots plus plan, against the goals:
+Then the day totals. Write `PLAN.json` in the session scratchpad directory, never in the
+repo, with every food of the plan that has a YAZIO id, due supplements included (a
+`product` entry with their `grams`); its format is in `pt diary write --help`, the
+grams-or-portions rule for recipes in "Writing the YAZIO diary" of `CLAUDE.md`. Run `pt
+diary write PLAN.json --dry-run`, without `--allow-filled` (the plan fills empty slots
+only), and run it again on every change of the plan. Its table holds the defined slots
+(`diary` rows), the plan (`plan` rows), the day, the YAZIO goals and what they leave:
+show it as it prints it. Exit code 2 is handled as in step 5. Below it, only when they
+apply:
 
-| | kcal | protein g | carbs g | fat g |
-|---|---|---|---|---|
-| defined slots | | | | |
-| plan | | | | |
-| day total | | | | |
-| goal | | | | |
-| difference | | | | |
+- one row per no-id food, with its values from the source above, and the day and left
+  rows again with those rows added: no-id foods are not in `PLAN.json`;
+- when the ride goal applies, the goal and left rows again with the kcal and carb goals
+  of step 4 instead of the YAZIO ones.
 
 For each goal the day misses, name it and by how much.
 
@@ -271,7 +272,7 @@ plan:
 Under it, say that the list comes from the EasyCoop online warehouse, prices as of
 `prices_synced_at`, not from the store's shelf: in the store a product can be missing or priced differently.
 
-Write nothing yet. Done when the person approves the plan; a change request means
+Write nothing to the diary yet. Done when the person approves the plan; a change request means
 rebuild and present again.
 
 ## 5. Write
@@ -279,12 +280,8 @@ rebuild and present again.
 First the foods with a YAZIO id, then the no-id foods: a slot the person fills in the app
 first makes `diary write` reject it.
 
-Write `PLAN.json` in the session scratchpad directory, never in the repo, with every food
-of the plan that has a YAZIO id, due supplements included (a `product` entry with their
-`grams`); its format is in `pt diary write --help`, the grams-or-portions rule for
-recipes in "Writing the YAZIO diary" of `CLAUDE.md`. Run `pt diary write PLAN.json --json`, without
-`--allow-filled`: the plan fills empty slots only. A plan made only of no-id foods skips
-this command.
+Run `pt diary write PLAN.json --json` on the `PLAN.json` of the approved plan (step 4),
+without `--allow-filled`. A plan made only of no-id foods skips this command.
 
 - Exit code 2: nothing was written. When the error lists "`<meal>` of `<day>` already has
   entries", the diary changed after step 1: read the day again and ask the person what to
@@ -320,8 +317,8 @@ person says to leave one out; a food left out makes the day incomplete.
 ## 6. Check
 
 Read the day back: `pt intake --from D --to D --json`. Show the real totals against the
-goals with the step 4 table (rows: day total, goal, difference), flagging an incomplete
-day. When the ride goal applies, the kcal and carb goals are those from step 4, not the
+goals in the rows of the step 4 table (day, goals, left; kcal, protein, carbs, fat),
+flagging an incomplete day. When the ride goal applies, the kcal and carb goals are those from step 4, not the
 YAZIO goals `intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
 entries (see "Giving diet advice", rule 7, in `CLAUDE.md`).

@@ -179,6 +179,10 @@ pt() {
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
+# entries and the supplements of plan_inputs.yaml left out; typical amount, values per
+# 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
+.venv/bin/python -m personal_trainer.cli foods usual [--days 28] [--match "pollo"] [--kind product|recipe] [--json]
 # YAZIO products by name, best match first: brand, id, language, values per 100 g (ml);
 # languages are mixed, pick the Italian product yourself
 .venv/bin/python -m personal_trainer.cli yazio search "zucchine" [--json]
@@ -191,6 +195,8 @@ pt() {
 # plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},
 #             {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}
 .venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
+# Same checks, then the day's totals with the plan against the YAZIO goals; writes nothing
+.venv/bin/python -m personal_trainer.cli diary write plan.json --dry-run [--json]
 .venv/bin/python -m personal_trainer.cli diary delete ENTRY_ID [ENTRY_ID ...]
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
@@ -297,6 +303,19 @@ grams or portions above 0, product or recipe id known to YAZIO, slot still empty
 deletes the entries already written; if that fails too, it prints the `diary delete`
 command to run by hand.
 
+`diary write --dry-run` runs the same checks (a filled slot included), then prints one
+row per meal slot and source (`diary` for the entries already there, `plan` for the
+plan's), the day, the YAZIO goals of that day and what they leave (negative past a
+goal). The values are those YAZIO gives for the plan's products and recipes, rounded per
+entry as the diary rounds them. It writes nothing and runs no `grocy sync`; with `--json`
+it prints one object with `date`, `meals`, `day`, `goals` and `left`.
+
+`foods usual` reads `supplements` of `plan_inputs.yaml` to leave out every food whose
+`food_id` is a supplement's `yazio_id`; without the file it leaves out nothing and says
+so on stderr. Per-entry values in the diary are rounded, so a food's values per 100 g
+come from its entry with the largest amount; `kcal_share` is its percent of the kcal of
+every entry of the period, quick entries included, also with `--match` or `--kind`.
+
 `diary delete` checks that every id is a YAZIO id (a UUID) before calling YAZIO; a bad
 one means nothing is deleted, exit code 2. Each id must be its own argument: in zsh an
 unquoted `$ids` holding several ids is not split on spaces (use `${=ids}` or an array).
@@ -376,7 +395,8 @@ personal_trainer/
                     grocy) registers its commands and prints their output, common.py holds the
                     shared helpers (tables, JSON, date range, exit codes)
   config.py         .env loading and validation
-  plan_inputs.py    reads the old `pantry` of plan_inputs.yaml (for the one-off `grocy import`)
+  plan_inputs.py    reads plan_inputs.yaml: the old `pantry` (for the one-off `grocy import`) and
+                    the supplements' YAZIO ids (left out by `foods usual`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
