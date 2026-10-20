@@ -26,3 +26,21 @@ def test_promo_running_only_between_its_first_and_last_day(tmp_path):
     assert service.promo_running(promo(date(2026, 9, 27), date(2026, 10, 7))) is False  # starts tomorrow
     assert service.promo_running(promo(date(2026, 9, 20), None)) is False  # no end date
     assert service.promo_running(food("1000054", "No promo", special_to=date(2026, 10, 7))) is False
+
+
+def test_sync_times_give_the_full_sync_and_the_newer_date_of_the_prices(tmp_path):
+    from datetime import timedelta
+
+    from personal_trainer.easycoop.repository import CatalogueRepository
+    from tests.test_easycoop_search import SYNCED_AT
+
+    service, _ = make_service(tmp_path, [ZYMIL])
+    CatalogueRepository(tmp_path / "personal_trainer.db").update_prices([ZYMIL], SYNCED_AT + timedelta(hours=10))
+
+    assert service.sync_times() == (SYNCED_AT, SYNCED_AT + timedelta(hours=10))
+
+
+def test_sync_times_of_a_catalogue_never_synced_are_empty(tmp_path):
+    service, _ = make_service(tmp_path, [], synced=False)
+
+    assert service.sync_times() == (None, None)

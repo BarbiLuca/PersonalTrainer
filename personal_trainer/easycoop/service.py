@@ -350,15 +350,25 @@ class CatalogueService:
             elif verdict:
                 rows.append(_search_row(product, today))
         rows.sort(key=_SORT_KEYS[query.sort])
-        full_sync = self._repository.last_full_sync()
-        prices_sync = self._repository.last_prices_sync()
+        synced_at, prices_synced_at = self.sync_times()
         return SearchResult(
             rows=rows,
             excluded_without_nutrition=without_nutrition if has_bounds else None,
-            synced_at=full_sync,
-            # A full sync downloads prices too, so the newer of the two dates them.
-            prices_synced_at=max((d for d in (full_sync, prices_sync) if d is not None), default=None),
+            synced_at=synced_at,
+            prices_synced_at=prices_synced_at,
         )
+
+    def sync_times(self) -> tuple[datetime | None, datetime | None]:
+        """When the local copy was last synced in full, and how old its prices are.
+
+        @return: ``(synced_at, prices_synced_at)``: the last full sync, and the newer of the last full and
+            the last price-only sync; both ``None`` if the catalogue was never synced.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        full_sync = self._repository.last_full_sync()
+        prices_sync = self._repository.last_prices_sync()
+        # A full sync downloads prices too, so the newer of the two dates them.
+        return full_sync, max((d for d in (full_sync, prices_sync) if d is not None), default=None)
 
     def find_by_ean(self, ean: str) -> list[CatalogueProduct]:
         """Products of the local catalogue with this barcode; reads only the database.
