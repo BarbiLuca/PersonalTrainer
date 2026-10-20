@@ -207,8 +207,10 @@ entries and plans written ahead for later days are left out (README, "Usage").
    that food. When the sync fails, say the grams may be stale. Products with a real
    `best_before_date` are constraints of the plan, nearest date first. `/nutritionist`
    reads the list without a sync: it writes nothing.
-2. A food the person names at home that Grocy lacks becomes a product: `grocy product
-   add`, with the location where it is kept (names as `grocy list` shows them; ask when
+2. A food the person names at home that Grocy lacks becomes a product. First look it up
+   with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
+   at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy
+   product add`, with the location where it is kept (names as `grocy list` shows them; ask when
    unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
    when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
    instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
