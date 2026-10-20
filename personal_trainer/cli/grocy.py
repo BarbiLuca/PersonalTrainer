@@ -86,8 +86,8 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     grocy_list.add_argument(
         "--search",
         metavar="TEXT",
-        help="Keep the products with TEXT in the name or the description, case ignored. The description is "
-        "searched as stored, so text edited in the Grocy UI matches through its HTML tags.",
+        help="Keep the products with TEXT in the name or the description, case ignored. A description edited "
+        "in the Grocy UI is HTML: TEXT matches it as stored and without its tags and entities (&nbsp;, &amp;).",
     )
     grocy_list.add_argument(
         "--id",
@@ -362,7 +362,7 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
         print(render_setup(service.setup()))
     elif args.grocy_command == "list":
         products = service.list_products()
-        if args.product_id is not None and all(product.id != args.product_id for product in products):
+        if args.product_id is not None and not PantryFilter(product_id=args.product_id).apply(products):
             print(f"no pantry product with id {args.product_id}", file=sys.stderr)
             return 2
         products = PantryFilter(args.at_home, args.search, args.product_id).apply(products)

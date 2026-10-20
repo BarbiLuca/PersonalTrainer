@@ -6,11 +6,11 @@ import argparse
 import sys
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import requests
 
-from personal_trainer.cli.common import add_command, cell, dump_json, render_grid, render_table
+from personal_trainer.cli.common import add_command, cell, dump_json, positive_int, render_grid, render_table
 from personal_trainer.config import ConfigError, load_database_path, load_easycoop_settings
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
 from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, CatalogueProduct, Category
@@ -57,8 +57,20 @@ NUTRIENT_FILTERS = (
     NutrientFilter(False, "salt_g", "--max-salt", "g"),
 )
 CATEGORY_NAMES = "; ".join(c.name for c in CATALOGUE_CATEGORIES)
-# Columns of the default search table; --wide prints every field of SearchRow instead.
-COMPACT_COLUMNS = ("sku", "name", "brand", "price", "per_unit", "promo", "stock", "kcal", "protein_g", "carbs_g", "fat_g")
+# Columns of the default search table, each with the value it shows; --wide prints every field of SearchRow instead.
+COMPACT_COLUMNS: tuple[tuple[str, Callable[[SearchRow], object]], ...] = (
+    ("sku", lambda row: row.sku),
+    ("name", lambda row: row.name),
+    ("brand", lambda row: row.brand),
+    ("price", lambda row: row.price),
+    ("per_unit", lambda row: None if row.price_per_unit is None else f"{row.price_per_unit}/{row.unit or '?'}"),
+    ("promo", lambda row: None if row.promo_price is None else f"{row.promo_price} to {row.promo_to}"),
+    ("stock", lambda row: row.stock_status),
+    ("kcal", lambda row: row.kcal),
+    ("protein_g", lambda row: row.protein_g),
+    ("carbs_g", lambda row: row.carbs_g),
+    ("fat_g", lambda row: row.fat_g),
+)
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
@@ -179,22 +191,6 @@ def _add_show(catalog_sub: argparse._SubParsersAction) -> None:
         "objects with every stored field (nutrition_raw, the label as the shop sends it, included), nutrition "
         "(the per-100 g values, null without a label), categories (uid and name) and promo_running.",
     )
-
-
-def positive_int(value: str) -> int:
-    """Read a whole number of at least 1; used as an argparse ``type``, so a bad one exits with code 2.
-
-    @param value: The option's text.
-    @return: The number.
-    @throws argparse.ArgumentTypeError: Not a whole number, or below 1.
-    """
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from exc
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"{value!r} is below 1")
-    return number
 
 
 def _catalogue_service() -> CatalogueService:
@@ -364,15 +360,11 @@ def render_search(result: SearchResult, limit: int | None = None, wide: bool = F
         summary += f", first {len(rows)} shown"
     if result.excluded_without_nutrition is not None:
         summary += f"; {result.excluded_without_nutrition} excluded because a filtered nutrient value is missing"
-    table = render_table(rows) if wide or not rows else render_grid(COMPACT_COLUMNS, [_compact_cells(row) for row in rows])
+    if wide or not rows:
+        table = render_table(rows)
+    else:
+        table = render_grid([name for name, _ in COMPACT_COLUMNS], [[cell(value(row)) for _, value in COMPACT_COLUMNS] for row in rows])
     return "\n".join([_dating_line(result.synced_at, result.prices_synced_at), table, f"{summary}."])
-
-
-def _compact_cells(row: SearchRow) -> list[str]:
-    per_unit = None if row.price_per_unit is None else f"{row.price_per_unit}/{row.unit or '?'}"
-    promo = None if row.promo_price is None else f"{row.promo_price} to {row.promo_to}"
-    values = (row.sku, row.name, row.brand, row.price, per_unit, promo, row.stock_status, row.kcal, row.protein_g, row.carbs_g, row.fat_g)
-    return [cell(value) for value in values]
 
 
 def _dating_line(synced_at: datetime | None, prices_synced_at: datetime | None) -> str:

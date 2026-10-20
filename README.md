@@ -243,7 +243,7 @@ pt() {
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
 # Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy).
 # Filters, combined: --at-home (always_home or grams above 0), --search TEXT (name or
-# description, HTML included), --id N (an id Grocy lacks exits with code 2)
+# description, with or without HTML tags), --id N (an id Grocy lacks exits with code 2)
 .venv/bin/python -m personal_trainer.cli grocy list [--at-home] [--search TEXT] [--id N] [--json]
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
 # A product from the barcode (EAN) on its package; the name is optional. Runs outside the

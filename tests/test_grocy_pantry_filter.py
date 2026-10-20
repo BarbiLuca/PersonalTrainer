@@ -40,3 +40,9 @@ def test_product_id_keeps_that_product_only():
 def test_criteria_combine_so_a_product_must_meet_all_of_them():
     assert PantryFilter(at_home=True, search="noci").apply(PANTRY) == []
     assert PantryFilter(at_home=True, product_id=8).apply(PANTRY) == [SKYR]
+
+
+def test_search_reads_a_description_edited_in_the_grocy_ui_as_its_text():
+    edited = pantry_product(11, "Fiocchi d'avena", grams=500, description="<p>Colazione&nbsp;<b>fissa</b> &amp; spuntino</p>")
+
+    assert PantryFilter(search="colazione fissa & spuntino").apply([edited]) == [edited]

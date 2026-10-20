@@ -74,8 +74,9 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `--category`, `--ingredient`, `--manufacturer`, per-100 g bounds, `--sort`, `--limit`
   (a compact table: brand, price, price per kg, running promo, kcal and macros; `--wide`
   or `--json` for every column); `catalog show SKU…` or `catalog show --ean EAN` for a
-  product's whole row (EAN, `variable_weight`, ingredients, `promo_running`). For
-  shopping plans only ("Giving diet advice", rule 6).
+  product's whole row (EAN, `variable_weight`, ingredients, `promo_running`); read-only
+  SQL only for what neither covers (README, "Reading it with SQL"). For shopping plans
+  only ("Giving diet advice", rule 6).
 - **PubMed** (new sports-nutrition reviews by research area): `research new --since D`,
   read by `/nutritionist`.
 
@@ -228,8 +229,8 @@ entries and plans written ahead for later days are left out (README, "Usage").
 6. The `description` holds notes on the food (package grams, values per 100 g) and the
    rule reference of an adopted rule ("Nutritionist"). Grocy stores it as HTML
    (Summernote editor): the CLI writes plain text, but one the person edited in the
-   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`), so
-   search it through the tags. `--note` replaces the whole description: to add or
+   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`):
+   `grocy list --search TEXT` finds TEXT with or without the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
 7. When a plan opens a package of a perishable with grams in Grocy, the package also
    gets an `open_items.md` row ("Opened perishables", rules 2 and 3).

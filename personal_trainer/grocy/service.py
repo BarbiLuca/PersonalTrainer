@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import html
 import math
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
 from typing import Any, Iterable, Mapping, TypeGuard
@@ -59,6 +61,10 @@ CHECKED = "1"
 UNCHECKED = "0"
 
 
+# An HTML tag of a description edited in the Grocy UI (Summernote editor).
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
 @dataclass(frozen=True)
 class PantryFilter:
     """Which products ``grocy list`` keeps; every criterion left empty keeps all products."""
@@ -81,12 +87,18 @@ class PantryFilter:
         if self.at_home and not (product.always_home or (product.grams or 0) > 0):
             return False
         if self.search is not None:
-            # The raw description is searched: text edited in the Grocy UI comes back as HTML,
-            # and a phrase inside one paragraph matches through the tags around it.
             needle = self.search.casefold()
-            if needle not in product.name.casefold() and needle not in (product.description or "").casefold():
+            if not any(needle in text.casefold() for text in (product.name, *_description_texts(product.description))):
                 return False
         return True
+
+
+def _description_texts(description: str | None) -> tuple[str, ...]:
+    """A description as stored and as read: text edited in the Grocy UI comes back as HTML
+    (``Colazione&nbsp;<b>fissa</b>``), so a search also tries it without tags and entities."""
+    if description is None:
+        return ()
+    return description, html.unescape(_HTML_TAG.sub("", description)).replace("\xa0", " ")
 
 
 class InvalidInputError(ValueError):
