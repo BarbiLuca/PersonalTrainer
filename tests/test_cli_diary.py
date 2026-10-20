@@ -185,13 +185,27 @@ class FakeDiaryService:
     def __init__(self, error=None):
         from personal_trainer.yazio.models import WrittenEntry
 
-        self.error, self.deleted = error, []
+        self.error, self.deleted, self.previewed = error, [], []
         self.written = [WrittenEntry("lunch", "Riso basmati", 80, None, "entry-1"), WrittenEntry("snack", "Humus di ceci", None, 1.5, "entry-2")]
 
     def write_plan(self, plan, today, allow_filled=False):
         if self.error:
             raise self.error
         return self.written
+
+    def preview_plan(self, plan, today, allow_filled=False):
+        from personal_trainer.yazio.models import Macros, PlanPreview, SlotTotals
+
+        if self.error:
+            raise self.error
+        self.previewed.append(allow_filled)
+        return PlanPreview(
+            date(2026, 10, 8),
+            [SlotTotals("breakfast", "diary", 480, 32, 45, 18), SlotTotals("lunch", "plan", 620, 48, 60, 17)],
+            day=Macros(1100, 80, 105, 35),
+            goals=Macros(2100, 160, 210, None),
+            left=Macros(1000, 80, 105, None),
+        )
 
     def delete_entries(self, entry_ids):
         if self.error:
@@ -410,3 +424,125 @@ def test_main_diary_write_keeps_exit_0_and_names_the_recount_when_the_sync_canno
     # Running the sync again would take the entry off twice.
     assert "Run 'pt grocy sync'" not in err
 
+
+
+def test_parser_reads_foods_usual_with_its_defaults():
+    args = build_parser().parse_args(["foods", "usual"])
+    assert (args.command, args.foods_command, args.days, args.match, args.kind, args.json) == ("foods", "usual", 28, None, None, False)
+
+
+@pytest.mark.parametrize("days", ["0", "-3", "tre"])
+def test_parser_rejects_foods_usual_days_below_one(days, capsys):
+    with pytest.raises(SystemExit) as raised:
+        build_parser().parse_args(["foods", "usual", "--days", days])
+    assert raised.value.code == 2
+
+
+def usual_food(name, kind, food_id, kcal_share):
+    from personal_trainer.yazio.models import UsualFood
+
+    return UsualFood(name, kind, 3, 150, "g", "100 g", 110.0, 23.1, 0.0, 1.3, ("lunch", "dinner"), date(2026, 10, 19), kcal_share, food_id)
+
+
+class FakeUsualService:
+    def __init__(self):
+        self.calls = []
+        self.foods = [usual_food("Petto di pollo", "product", "p-pollo", 20.0), usual_food("Torta di mele", "recipe", "r-torta", 9.5), usual_food("Pollo al curry", "recipe", "r-curry", 4.0)]
+
+    def usual_foods(self, start, end, excluded_food_ids):
+        self.calls.append((start, end, excluded_food_ids))
+        return self.foods
+
+
+SUPPLEMENTS_YAML = """
+supplements:
+  - name: Creatina monoidrato
+    yazio_id: c014be63-dc1a-4f97-a31f-6c01b9145ff5
+"""
+
+
+def foods_usual_args(*extra):
+    return build_parser().parse_args(["foods", "usual", *extra])
+
+
+def test_run_foods_usual_reads_the_days_up_to_today_without_the_supplements(tmp_path, capsys):
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(SUPPLEMENTS_YAML, encoding="utf-8")
+    service = FakeUsualService()
+    assert diary_cli.run_foods_usual(foods_usual_args(), service, date(2026, 10, 20), path) == 0
+    assert service.calls == [(date(2026, 9, 23), date(2026, 10, 20), frozenset({"c014be63-dc1a-4f97-a31f-6c01b9145ff5"}))]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ["name", "kind", "times", "typical_amount", "unit", "per", "kcal", "protein_g", "carb_g", "fat_g", "meals", "last_day", "kcal_share", "food_id"]
+    assert "lunch, dinner" in lines[2]
+
+
+def test_run_foods_usual_filters_by_text_and_kind_after_summing_up_the_period(tmp_path, capsys):
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text(SUPPLEMENTS_YAML, encoding="utf-8")
+    service = FakeUsualService()
+    assert diary_cli.run_foods_usual(foods_usual_args("--days", "7", "--match", "POLLO", "--kind", "recipe", "--json"), service, date(2026, 10, 20), path) == 0
+    assert service.calls[0][:2] == (date(2026, 10, 14), date(2026, 10, 20))
+    # The share stays the one of the whole period, not of the filtered foods.
+    assert [(f["food_id"], f["kcal_share"], f["meals"]) for f in json.loads(capsys.readouterr().out)] == [("r-curry", 4.0, ["lunch", "dinner"])]
+
+
+def test_run_foods_usual_without_plan_inputs_warns_and_leaves_nothing_out(tmp_path, capsys):
+    service = FakeUsualService()
+    assert diary_cli.run_foods_usual(foods_usual_args("--json"), service, date(2026, 10, 20), tmp_path / "plan_inputs.yaml") == 0
+    assert service.calls[0][2] == frozenset()
+    out, err = capsys.readouterr()
+    assert len(json.loads(out)) == 3
+    assert "plan_inputs.yaml not found" in err and "supplements are not left out" in err
+
+
+def test_run_foods_usual_exits_2_on_an_invalid_plan_inputs_without_reading_the_diary(tmp_path, capsys):
+    path = tmp_path / "plan_inputs.yaml"
+    path.write_text("supplements: Creatina\n", encoding="utf-8")
+    service = FakeUsualService()
+    assert diary_cli.run_foods_usual(foods_usual_args(), service, date(2026, 10, 20), path) == 2
+    assert service.calls == []
+    assert "supplements must be a list of entries" in capsys.readouterr().err
+
+
+def test_parser_reads_diary_write_dry_run(tmp_path):
+    assert build_parser().parse_args(["diary", "write", *_with_plan_file(["PLAN", "--dry-run"], tmp_path)]).dry_run is True
+    assert build_parser().parse_args(["diary", "write", *_with_plan_file(["PLAN"], tmp_path)]).dry_run is False
+
+
+def test_run_diary_write_dry_run_prints_the_totals_and_writes_nothing(tmp_path, capsys):
+    service = FakeDiaryService()
+    assert _diary(["write", "PLAN", "--dry-run", "--allow-filled"], service, tmp_path) == 0
+    assert service.previewed == [True]
+    assert capsys.readouterr().out.splitlines() == [
+        "Dry run for 2026-10-08, nothing written:",
+        "meal       source  kcal  protein_g  carb_g  fat_g",
+        "---------  ------  ----  ---------  ------  -----",
+        "breakfast  diary   480   32         45      18   ",
+        "lunch      plan    620   48         60      17   ",
+        "day        -       1100  80         105     35   ",
+        "goals      -       2100  160        210     -    ",
+        "left       -       1000  80         105     -    ",
+    ]
+
+
+def test_run_diary_write_dry_run_json_is_one_object(tmp_path, capsys):
+    assert _diary(["write", "PLAN", "--dry-run", "--json"], FakeDiaryService(), tmp_path) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert data["date"] == "2026-10-08"
+    assert data["meals"][1] == {"meal": "lunch", "source": "plan", "kcal": 620, "protein_g": 48, "carb_g": 60, "fat_g": 17}
+    assert (data["day"]["kcal"], data["goals"]["fat_g"], data["left"]) == (1100, None, {"kcal": 1000, "protein_g": 80, "carb_g": 105, "fat_g": None})
+
+
+def test_run_diary_write_dry_run_exits_2_on_an_invalid_plan(tmp_path, capsys):
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    service = FakeDiaryService(InvalidPlanError(["entry 1: lunch of 2026-10-08 already has entries; pass --allow-filled to add to it"]))
+    assert _diary(["write", "PLAN", "--dry-run"], service, tmp_path) == 2
+    assert "Nothing written" in capsys.readouterr().err
+
+
+def test_main_diary_write_dry_run_does_not_run_the_grocy_sync(monkeypatch, tmp_path, capsys):
+    sync = FakeSync()
+    assert run_writing_cli(monkeypatch, tmp_path, ["diary", "write", "PLAN", "--dry-run"], FakeDiaryService(), sync) == 0
+    assert sync.calls == []
+    assert "Taken off Grocy" not in capsys.readouterr().out

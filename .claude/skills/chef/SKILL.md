@@ -115,7 +115,7 @@ Every ingredient gets the YAZIO product its grams will be logged with, and value
 
 | ingredient | YAZIO product | values per 100 g |
 |---|---|---|
-| a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | from the diary or the product `description` |
+| a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | its row of `pt foods usual --json` (values per its `per`), or the product `description` |
 | a packaged catalogue product with an EAN | found in step 8 by `grocy product add --ean` | the catalogue row |
 | a loose food (no EAN, or `variable_weight` 1) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
 

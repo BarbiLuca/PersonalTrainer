@@ -37,6 +37,10 @@ class FakeYazioService:
         """@return: No food entries: the scenarios answer from ``intake``."""
         return []
 
+    def usual_foods(self, start: date, end: date, excluded_food_ids: Any) -> list[Any]:
+        """@return: No usual foods, as ``meal_entries`` has no entries."""
+        return []
+
     def daily_goals(self, day: date) -> Any:
         """@return: The fixture goals, for any day."""
         from personal_trainer.yazio.models import DailyGoals

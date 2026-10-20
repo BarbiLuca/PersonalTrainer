@@ -3,23 +3,30 @@
 from __future__ import annotations
 
 import math
+import statistics
 import uuid
-from dataclasses import replace
+from dataclasses import astuple, replace
 from datetime import date, datetime, time, timedelta
-from typing import Any, Callable, Literal, Mapping, Sequence, TypeVar
+from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVar
 
 from personal_trainer.config import YazioSearchSettings
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
 from personal_trainer.yazio.models import (
     DailyGoals,
     DailyIntake,
+    Macros,
     MealEntry,
     PlanEntry,
     PlanFoodKind,
+    PlanPreview,
+    PreviewSource,
     ProductCandidate,
     ProductDetail,
     RecipeDetail,
+    SlotTotals,
+    UsualFood,
     WrittenEntry,
+    scaled_value,
 )
 
 PlanKey = TypeVar("PlanKey", bound=str)
@@ -45,6 +52,15 @@ GRAMS_PER_PORTION_CANDIDATES = (1, 10)
 MIN_COOKED_YIELD = 0.5
 MAX_COOKED_YIELD = 3.0
 WEIGHED_UNITS = frozenset({"g", "ml"})
+
+
+def meal_rank(meal: str) -> int:
+    """Position of a slot in ``MEAL_ORDER``, for sorting; unknown slots go last.
+
+    @param meal: A YAZIO meal slot.
+    @return: 0 for breakfast up to 3 for dinner, 4 for any other slot.
+    """
+    return MEAL_ORDER.index(meal) if meal in MEAL_ORDER else len(MEAL_ORDER)
 
 
 class YazioService:
@@ -225,8 +241,19 @@ class YazioService:
                     )
                 )
             day += timedelta(days=1)
-        # Stable sort keeps the diary order inside a meal; unknown slots go last.
-        return sorted(entries, key=lambda e: (e.day, MEAL_ORDER.index(e.meal) if e.meal in MEAL_ORDER else len(MEAL_ORDER)))
+        # Stable sort keeps the diary order inside a meal.
+        return sorted(entries, key=lambda e: (e.day, meal_rank(e.meal)))
+
+    def usual_foods(self, start: date, end: date, excluded_food_ids: Collection[str]) -> list[UsualFood]:
+        """The usual foods of the diary in the range (see the module function ``usual_foods``).
+
+        @param start: First day.
+        @param end: Last day.
+        @param excluded_food_ids: Ids left out, e.g. the supplements' ``yazio_id``.
+        @return: Foods by number of entries, then by share of the period's kcal.
+        @throws ValueError: If ``start`` is after ``end``.
+        """
+        return usual_foods(self.meal_entries(start, end), excluded_food_ids)
 
     def log_quick_entry(
         self,
@@ -292,6 +319,23 @@ class YazioService:
                 raise self._roll_back(ids, f"writing entry {number} ({entry.name}) failed: {exc}") from exc
             written.append(entry.written(entry_id))
         return written
+
+    def preview_plan(self, plan: Mapping[str, Any], today: date, allow_filled: bool = False) -> PlanPreview:
+        """What the day would hold with the plan written, against its YAZIO goals; writes nothing.
+
+        The plan is checked as ``write_plan`` checks it, before anything else is read. Its
+        values come from the products and recipes that check reads, rounded per entry as the
+        diary will round them.
+
+        @param plan: Parsed plan file, as ``write_plan`` takes it.
+        @param today: Reference day; plans for earlier days are rejected.
+        @param allow_filled: As in ``write_plan``; the slot then shows its diary and its plan rows.
+        @return: Slot totals of the diary and of the plan, the day, the goals and what they leave.
+        @throws InvalidPlanError: One or more checks failed; goals and diary entries were not read.
+        @throws YazioError: Reading the diary, a product, a recipe or the goals failed.
+        """
+        day, entries = self._validate_plan(plan, today, allow_filled)
+        return plan_preview(day, self.meal_entries(day, day), entries, self.daily_goals(day))
 
     def _add(self, day: date, entry: PlanEntry) -> str:
         moment = _meal_time(day, entry.meal)
@@ -378,7 +422,9 @@ class YazioService:
         amount = _amount(kind, food, unit, quantity, problems)
         if amount is None:
             return None
-        return PlanEntry(meal, kind, food_id, food["name"], amount, quantity if unit == "grams" else None)
+        nutrients = food.get("nutrients") or {}
+        macros = (scaled_value(nutrients, key, amount) for key in ("energy.energy", "nutrient.protein", "nutrient.carb", "nutrient.fat"))
+        return PlanEntry(meal, kind, food_id, food["name"], amount, quantity if unit == "grams" else None, *macros)
 
     def _food(
         self, kind: PlanFoodKind, food_id: Any, foods: dict[tuple[str, str], dict[str, Any] | None], problems: list[str]
@@ -524,6 +570,80 @@ def _plan_day(value: Any, today: date, problems: list[str]) -> date | None:
         problems.append(f"date {day} is before today ({today}): the diary takes plans, not past meals")
         return None
     return day
+
+
+def usual_foods(entries: Sequence[MealEntry], excluded_food_ids: Collection[str]) -> list[UsualFood]:
+    """The usual foods of a diary period: one row per product or recipe, quick entries and excluded ids left out.
+
+    @param entries: Every diary entry of the period, as ``YazioService.meal_entries`` gives them.
+    @param excluded_food_ids: Ids left out, e.g. the ``yazio_id`` of each supplement: those
+        enter a plan as supplements, never a second time as foods.
+    @return: Foods by number of entries, then by share of the period's kcal, most first.
+    """
+    period_kcal = sum(e.kcal for e in entries)
+    groups: dict[str, list[MealEntry]] = {}
+    for entry in entries:
+        if entry.kind != "quick" and entry.food_id is not None and entry.food_id not in excluded_food_ids:
+            groups.setdefault(entry.food_id, []).append(entry)
+    foods = [_usual_food(food_id, group, period_kcal) for food_id, group in groups.items()]
+    return sorted(foods, key=lambda f: (-f.times, -f.kcal_share))
+
+
+def _usual_food(food_id: str, group: list[MealEntry], period_kcal: int) -> UsualFood:
+    largest = max(group, key=lambda e: e.amount or 0)
+    # Per 100 g or ml as on a label; a recipe with real portions per portion.
+    base = 100 if largest.unit in WEIGHED_UNITS else 1
+    scale = base / largest.amount if largest.amount else 0
+    per_base = lambda value: round(value * scale, 1)  # noqa: E731
+    slots = {e.meal for e in group}
+    return UsualFood(
+        food_id=food_id,
+        kind="recipe" if largest.kind == "recipe" else "product",
+        name=largest.name,
+        times=len(group),
+        typical_amount=statistics.median(e.amount or 0 for e in group),
+        unit=largest.unit,
+        per=f"{base} {largest.unit or 'unit'}",
+        kcal=per_base(largest.kcal),
+        protein_g=per_base(largest.protein_g),
+        carb_g=per_base(largest.carb_g),
+        fat_g=per_base(largest.fat_g),
+        meals=tuple(sorted(slots, key=meal_rank)),
+        last_day=max(e.day for e in group),
+        kcal_share=round(100 * sum(e.kcal for e in group) / period_kcal, 1) if period_kcal else 0.0,
+    )
+
+
+def plan_preview(day: date, diary: Sequence[MealEntry], planned: Sequence[PlanEntry], goals: DailyGoals) -> PlanPreview:
+    """Sum diary and plan entries by slot and source, then the day, against the goals.
+
+    @param day: The planned day.
+    @param diary: The entries already in the diary of ``day``.
+    @param planned: The validated plan entries.
+    @param goals: The YAZIO goals of the day.
+    @return: The preview; per-entry values are added as they are, so the rows always sum.
+    """
+    slots: dict[tuple[str, PreviewSource], list[MealEntry | PlanEntry]] = {}
+    sources: tuple[tuple[PreviewSource, Sequence[MealEntry | PlanEntry]], ...] = (("diary", diary), ("plan", planned))
+    for source, entries in sources:
+        for entry in entries:
+            slots.setdefault((entry.meal, source), []).append(entry)
+    # Slots in the order meals are eaten; the diary's row before the plan's.
+    ordered = sorted(slots.items(), key=lambda item: (meal_rank(item[0][0]), item[0][1] == "plan"))
+    meals = [SlotTotals(meal, source, *_sums(group)) for (meal, source), group in ordered]
+    total = Macros(*_sums(meals))
+    target = Macros(goals.kcal, goals.protein_g, goals.carb_g, goals.fat_g)
+    left = Macros(*(None if g is None else g - t for g, t in zip(astuple(target), astuple(total))))
+    return PlanPreview(day, meals, total, target, left)
+
+
+def _sums(items: Sequence[MealEntry | PlanEntry | SlotTotals]) -> tuple[int, int, int, int]:
+    return (
+        sum(i.kcal for i in items),
+        sum(i.protein_g for i in items),
+        sum(i.carb_g for i in items),
+        sum(i.fat_g for i in items),
+    )
 
 
 def _cached(cache: dict[str, dict[str, Any]], key: str, fetch: Callable[[str], dict[str, Any]]) -> dict[str, Any]:

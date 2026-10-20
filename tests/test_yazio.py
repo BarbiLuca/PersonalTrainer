@@ -882,6 +882,122 @@ def test_failed_post_reports_the_id_it_tried_to_write():
     assert raised.value.entry_id == sent[0]["products"][0]["id"]
 
 
+def usual_entry(day, meal, food_id, amount, unit, kcal, protein, carb, fat, kind="product", name=None):
+    from personal_trainer.yazio.models import MealEntry
+
+    return MealEntry(date(2026, 10, day), meal, name or food_id, amount, unit, kcal, protein, carb, fat, None, None, None, None, f"e-{day}-{food_id}", food_id, kind)
+
+
+USUAL_DIARY = [
+    usual_entry(1, "breakfast", "r-torta", 1, "portion", 300, 10, 40, 11, kind="recipe", name="Torta di mele"),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 220, 46, 0, 3, name="Petto di pollo"),
+    usual_entry(2, "snack", "s-creatina", 6, "g", 24, 6, 0, 0, name="Creatina"),
+    usual_entry(2, "dinner", "p-pollo", 450, "g", 495, 104, 0, 6, name="Petto di pollo"),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+    usual_entry(3, "breakfast", "p-latte", 250, "ml", 115, 8, 12, 4, name="Latte"),
+    usual_entry(3, "lunch", "p-pollo", 150, "g", 165, 35, 0, 2, name="Petto di pollo"),
+]
+
+
+def test_usual_foods_leave_out_quick_entries_and_supplements_and_take_values_from_the_largest_entry():
+    from personal_trainer.yazio.models import UsualFood
+    from personal_trainer.yazio.service import usual_foods
+
+    foods = usual_foods(USUAL_DIARY, excluded_food_ids={"s-creatina"})
+    # Period kcal 1969, quick entry and creatine included; chicken per 100 g from the 450 g entry.
+    assert foods == [
+        UsualFood("Petto di pollo", "product", 3, 200, "g", "100 g", 110.0, 23.1, 0.0, 1.3, ("lunch", "dinner"), date(2026, 10, 3), 44.7, "p-pollo"),
+        UsualFood("Torta di mele", "recipe", 1, 1, "portion", "1 portion", 300.0, 10.0, 40.0, 11.0, ("breakfast",), date(2026, 10, 1), 15.2, "r-torta"),
+        UsualFood("Latte", "product", 1, 250, "ml", "100 ml", 46.0, 3.2, 4.8, 1.6, ("breakfast",), date(2026, 10, 3), 5.8, "p-latte"),
+    ]
+
+
+def test_usual_foods_of_an_empty_diary_is_empty():
+    from personal_trainer.yazio.service import usual_foods
+
+    assert usual_foods([], excluded_food_ids=frozenset()) == []
+
+
+def test_service_usual_foods_reads_the_diary_of_the_range():
+    day = date(2026, 9, 23)
+    client = DiaryClient({day: {"products": [product("chicken", "dinner", 450), product("pecan", "snack", 30)], "recipe_portions": [], "simple_products": []}})
+    foods = YazioService(client).usual_foods(day, day, excluded_food_ids={"pecan"})
+    assert [(f.food_id, f.times, f.typical_amount, f.kcal) for f in foods] == [("chicken", 1, 450, 100.0)]
+
+
+PREVIEW_PRODUCTS = {
+    OATS: {"name": "Fiocchi d'avena", "base_unit": "g", "nutrients": {"energy.energy": 3.72, "nutrient.protein": 0.135, "nutrient.carb": 0.587, "nutrient.fat": 0.07}},
+    SKYR: {"name": "Skyr", "base_unit": "g", "nutrients": {"energy.energy": 0.64, "nutrient.protein": 0.112, "nutrient.carb": 0.04, "nutrient.fat": 0.002}},
+    "apple": {"name": "Mela Cosmic Crisp", "base_unit": "g", "nutrients": {"energy.energy": 0.44, "nutrient.protein": 0.003, "nutrient.carb": 0.11, "nutrient.fat": 0.001}},
+}
+PREVIEW_HUMMUS = {**PLAN_RECIPES[HUMMUS], "nutrients": {"energy.energy": 180, "nutrient.protein": 8, "nutrient.carb": 14, "nutrient.fat": 12}}
+APPLE_SNACK = {"products": [product("apple", "snack", 186)], "recipe_portions": [], "simple_products": []}
+
+
+class PreviewClient(PlanClient):
+    """``PlanClient`` with nutrients and goals: what a dry run reads."""
+
+    def __init__(self, diary=None):
+        super().__init__(diary=diary)
+        self.goal_days = []
+
+    def get_product(self, product_id):
+        from personal_trainer.yazio.client import YazioNotFoundError
+
+        if product_id not in PREVIEW_PRODUCTS:
+            raise YazioNotFoundError(f"/products/{product_id} not found")
+        return PREVIEW_PRODUCTS[product_id]
+
+    def get_recipe(self, recipe_id):
+        return PREVIEW_HUMMUS
+
+    def get_goals(self, day):
+        self.goal_days.append(day)
+        return {"energy.energy": 2100, "nutrient.protein": 160, "nutrient.carb": 210}
+
+
+def test_preview_plan_totals_the_plan_with_the_day_against_the_goals_and_writes_nothing():
+    from personal_trainer.yazio.models import Macros, PlanPreview, SlotTotals
+
+    client = PreviewClient(diary=APPLE_SNACK)
+    preview = YazioService(client).preview_plan(
+        plan(
+            {"meal": "lunch", "product": SKYR, "grams": 150},
+            {"meal": "breakfast", "product": OATS, "grams": 60},
+            {"meal": "lunch", "recipe": HUMMUS, "portions": 1.5},
+        ),
+        TODAY,
+    )
+    assert preview == PlanPreview(
+        date(2026, 10, 8),
+        [
+            SlotTotals("breakfast", "plan", 223, 8, 35, 4),
+            SlotTotals("lunch", "plan", 366, 29, 27, 18),
+            SlotTotals("snack", "diary", 82, 1, 20, 0),
+        ],
+        day=Macros(671, 38, 82, 22),
+        goals=Macros(2100, 160, 210, None),
+        left=Macros(1429, 122, 128, None),
+    )
+    assert client.goal_days == [date(2026, 10, 8)]
+    assert client.added == [] and client.deleted == []
+
+
+def test_preview_plan_shows_the_diary_and_the_plan_of_a_filled_slot_when_allowed():
+    preview = YazioService(PreviewClient(diary=APPLE_SNACK)).preview_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY, allow_filled=True)
+    assert [(s.meal, s.source, s.kcal) for s in preview.meals] == [("snack", "diary", 82), ("snack", "plan", 96)]
+
+
+def test_preview_plan_validates_like_write_plan_before_reading_the_goals():
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    client = PreviewClient(diary=APPLE_SNACK)
+    with pytest.raises(InvalidPlanError) as raised:
+        YazioService(client).preview_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY)
+    assert raised.value.problems == ["entry 1: snack of 2026-10-08 already has entries; pass --allow-filled to add to it"]
+    assert client.goal_days == [] and client.added == []
+
+
 # Real product detail read on 2026-10-20: nutrients per base unit, ``servings`` in base units.
 ALMONDS_ID = "c08be6af-6eef-4b37-8fe7-cd1bdff0d8cd"
 RAW_ALMONDS = {

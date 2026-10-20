@@ -11,6 +11,8 @@ from typing import Any, Literal
 MealEntryKind = Literal["product", "recipe", "quick"]
 # Food a meal plan entry points to; quick entries cannot be planned.
 PlanFoodKind = Literal["product", "recipe"]
+# Where the entries of a slot in a plan preview come from.
+PreviewSource = Literal["diary", "plan"]
 
 
 @dataclass(frozen=True)
@@ -127,7 +129,7 @@ class MealEntry:
             fat and salt rounded to one decimal, ``None`` when missing from ``nutrients``
             and always ``None`` for quick entries.
         """
-        scaled = lambda key: round((nutrients.get(key) or 0) * factor)  # noqa: E731
+        scaled = lambda key: scaled_value(nutrients, key, factor)  # noqa: E731
         # A quick entry is the person's own estimate, not a food YAZIO describes.
         detail = lambda key: None if kind == "quick" else _scaled_or_none(nutrients.get(key), factor)  # noqa: E731
         return cls(
@@ -148,6 +150,31 @@ class MealEntry:
             food_id=food_id,
             kind=kind,
         )
+
+
+@dataclass(frozen=True)
+class UsualFood:
+    """A product or recipe of the diary of a period, summed up over its entries (``pt foods usual``).
+
+    ``kcal`` and the macros are per ``per`` (``100 g``, ``100 ml`` or ``1 portion``), taken
+    from the entry with the largest ``amount``: per-entry values are rounded to the unit,
+    so the largest entry gives the closest values.
+    """
+
+    name: str
+    kind: PlanFoodKind
+    times: int  # diary entries in the period
+    typical_amount: float  # median amount of those entries, in ``unit``
+    unit: str | None
+    per: str
+    kcal: float
+    protein_g: float
+    carb_g: float
+    fat_g: float
+    meals: tuple[str, ...]  # slots it was logged in, in the order meals are eaten
+    last_day: date
+    kcal_share: float  # percent of the kcal of every entry of the period, quick entries included
+    food_id: str
 
 
 @dataclass(frozen=True)
@@ -199,6 +226,17 @@ class ProductCandidate:
             carb_g=round(per_100("nutrient.carb"), 1),
             fat_g=round(per_100("nutrient.fat"), 1),
         )
+
+
+def scaled_value(nutrients: dict[str, float], key: str, factor: float) -> int:
+    """One YAZIO nutrient for the amount eaten, rounded as the diary entries round it.
+
+    @param nutrients: Map with ``energy.energy`` and ``nutrient.*`` keys, per base unit or portion.
+    @param key: The nutrient key; a missing one counts as zero.
+    @param factor: Grams (or ml) for a product, portions for a recipe.
+    @return: The value rounded to an integer.
+    """
+    return round((nutrients.get(key) or 0) * factor)
 
 
 @dataclass(frozen=True)
@@ -393,6 +431,11 @@ class PlanEntry:
     amount: float
     # As the plan gave them; ``None`` for a recipe given in portions.
     grams: float | None
+    # For the amount, rounded as the diary entry will be.
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
 
     def written(self, entry_id: str) -> WrittenEntry:
         """The diary entry this plan entry became.
@@ -401,3 +444,41 @@ class PlanEntry:
         @return: Entry with grams and, for a recipe, the portions written.
         """
         return WrittenEntry(self.meal, self.name, self.grams, self.amount if self.kind == "recipe" else None, entry_id)
+
+
+@dataclass(frozen=True)
+class Macros:
+    """Kcal and macros of a day, its goals or what the goals leave; ``None`` where a goal is not set."""
+
+    kcal: int | None
+    protein_g: int | None
+    carb_g: int | None
+    fat_g: int | None
+
+
+@dataclass(frozen=True)
+class SlotTotals:
+    """The entries of one meal slot from one source, summed: those already in the diary, or the plan's."""
+
+    meal: str
+    source: PreviewSource
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+
+
+@dataclass(frozen=True)
+class PlanPreview:
+    """What a day would hold with a plan written (``diary write --dry-run``), against the YAZIO goals of the day.
+
+    ``meals`` has one row per slot and source, in the order meals are eaten, the diary's
+    before the plan's; a slot with neither is absent. ``day`` sums them; ``left`` is
+    ``goals`` minus ``day``, negative past a goal.
+    """
+
+    date: date
+    meals: list[SlotTotals]
+    day: Macros
+    goals: Macros
+    left: Macros
