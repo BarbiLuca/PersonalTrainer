@@ -116,6 +116,7 @@ def _to_workout_session(raw: dict[str, Any]) -> WorkoutSession:
         duration_min=duration_min,
         kcal=None,  # Hevy does not report energy per workout.
         exercises=[_to_exercise(e) for e in raw.get("exercises") or []],
+        description=raw.get("description") or None,
     )
 
 
@@ -128,6 +129,7 @@ def _to_exercise(raw: dict[str, Any]) -> Exercise:
         kind="",
         kcal=None,
         sets=[_to_set(s) for s in raw.get("sets") or []],
+        notes=raw.get("notes") or None,
     )
 
 
@@ -137,6 +139,8 @@ def _to_set(raw: dict[str, Any]) -> WorkSet:
         reps=raw.get("reps"),
         weight_kg=raw.get("weight_kg"),
         duration_s=None if duration is None else int(duration),
+        set_type=raw.get("type"),
+        rpe=raw.get("rpe"),
     )
 
 

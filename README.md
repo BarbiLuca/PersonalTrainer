@@ -65,7 +65,7 @@ git-ignored files that you create (see "Your personal files").
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
 | Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
-| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`) | — |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`); the Hevy routine backups (`hevy_routine_backups`) | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
 with only Garmin and YAZIO set, `weight`, `activities` and `intake` work and `workouts`
@@ -94,7 +94,7 @@ command from. Values are stored in plain text: keep the file private.
 |---|---|---|
 | `GARMIN_LOGIN`, `GARMIN_PASSWORD` | `login`, `weight`, `activities`, `summary`, `sleep` | Your Garmin Connect email and password. The password is used only by `login`: after it, you can delete it from `.env` |
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
-| `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
+| `HEVY_API_KEY` | `workouts` (default source), `hevy routine` | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search\|product\|recipe`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
@@ -102,7 +102,7 @@ command from. Values are stored in plain text: keep the file private.
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
 | `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
-| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
+| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements, the catalogue copy and the Hevy routine backups |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
 | `EASYCOOP_PRICES_PAGE_SIZE` | Optional, page size of `catalog sync --prices-only`, default 500; 1-500 | — |
@@ -125,7 +125,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | File | Content |
 |---|---|
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
-| `personal_trainer.db` | Tape measurements and the catalogue copy |
+| `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
@@ -172,8 +172,18 @@ pt() {
 .venv/bin/python -m personal_trainer.cli summary --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
 
-# Gym sessions (Hevy by default, start times shown in local time)
+# Gym sessions (Hevy by default, start times shown in local time); Hevy sessions add set
+# type (warmup, failure, dropset), RPE, exercise notes and the session description
 .venv/bin/python -m personal_trainer.cli workouts --from 2026-09-01 [--source technogym] [--json]
+# Hevy routines: one routine with sets, loads, rep ranges, rest, supersets, notes
+.venv/bin/python -m personal_trainer.cli hevy routine show "Seduta B" [--json]
+# Change one exercise (part of its English title, or its position in `show`): load and reps
+# of the working sets (not warm-up or drop sets), the note. Backs the routine up, writes it whole, prints the diff
+# and the backup id; --dry-run prints the diff and writes nothing
+.venv/bin/python -m personal_trainer.cli hevy routine set "Seduta B" --exercise "incline bench" --weight 25 [--reps 6-8] [--note TEXT] [--dry-run]
+.venv/bin/python -m personal_trainer.cli hevy routine backups ["Seduta B"] [--json]
+# Put a backup back; the routine as it is now is backed up first
+.venv/bin/python -m personal_trainer.cli hevy routine restore ID [--dry-run]
 
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
@@ -337,8 +347,18 @@ article. The query texts, and how many articles they found per month, are in
 `personal_trainer/pubmed/service.py`; a month gives a few dozen articles.
 
 Some functions have no CLI command and are used by Claude Code from Python: reading and
-changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`), and editing Hevy
-routines (`HevyClient.update_routine`).
+changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`).
+
+`hevy routine set` exists because `PUT /v1/routines/{id}` replaces the whole routine: a
+payload built by hand that forgets a field (a note, `superset_id`, `rep_range`,
+`rest_seconds`) deletes it. The command reads the routine, changes only the options given,
+saves the routine as it was in `hevy_routine_backups` (`personal_trainer.db`: the main
+clone's, from a worktree too, so a backup outlives the worktree) and writes the whole
+routine back. It copies every field the PUT accepts (`personal_trainer/hevy/routines.py`)
+and refuses to write when Hevy returns a field it does not know, since that field could
+be lost. `--weight` and `--reps` never touch warm-up or drop sets. Hevy names the exercises of a
+routine in English ("Incline Bench Press (Dumbbell)") and those of a logged workout in the
+app's language, so `--exercise` takes the English name or the position.
 
 ### Several people
 
@@ -404,7 +424,8 @@ personal_trainer/
   config.py         .env loading and validation
   plan_inputs.py    reads plan_inputs.yaml: the old `pantry` (for the one-off `grocy import`) and
                     the supplements' YAZIO ids (left out by `foods usual`)
-  garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
+  garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py); hevy/ also routines.py
+                    (safe routine edits) and backups.py (SQLite routine backups)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries

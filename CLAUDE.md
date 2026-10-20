@@ -24,8 +24,8 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
   amount of one dose: fill those three in from the diary when a new supplement has only
   a `name`. Template: `plan_inputs.example.yaml`.
 - `open_items.md`: the opened perishable packages ("Opened perishables").
-- The foods at home are in Grocy ("Pantry"); tape measurements and the catalogue copy in
-  `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
+- The foods at home are in Grocy ("Pantry"); tape measurements, the catalogue copy and the
+  Hevy routine backups in `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
 
 ## Data sources
 
@@ -42,9 +42,14 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   hips=100 --date D`. Read them before reasoning on belly fat; record new ones when the
   person gives them. Sites: neck, chest, waist, hips, arm, thigh. Waist at the navel,
   relaxed, end of a normal exhale, same spot every time or the trend is noise.
-- **Hevy** (gym sessions: exercises, sets, reps, loads), the default source:
-  `workouts --from D [--json]`. A programme kept in Hevy as routines changes through
-  `HevyClient.update_routine`, not by hand.
+- **Hevy** (gym sessions: exercises, sets with type and RPE, reps, loads, notes), the
+  default source: `workouts --from D [--json]`. The programme is kept in Hevy as routines:
+  `hevy routine show "Seduta B" [--json]` reads one; `hevy routine set "Seduta B" --exercise
+  NAME [--weight KG] [--reps 6-8] [--note TEXT] [--dry-run]` changes one exercise and
+  leaves the rest intact, never a script. `NAME` is part of the routine's English title as
+  `show` prints it ("incline bench"; the workouts show Italian names) or its position. Run
+  `--dry-run` first and show the person the diff. Every write prints the id of the backup
+  of the routine as it was: `hevy routine backups [ROUTINE]`, `hevy routine restore ID`.
 - **Technogym** (older gym sessions): `workouts --source technogym --from D`. Unofficial
   endpoints, may break without notice. Its history also lists Garmin rides ("Cycling"):
   the service drops them.
@@ -93,8 +98,8 @@ them with the sandbox disabled. Grocy (the host of `GROCY_URL`), PubMed
 (`eutils.ncbi.nlm.nih.gov`) and EasyCoop (`www.easycoop.com`) work inside it once their
 host is allowed. In a git worktree, `personal_trainer.db` is the main clone's, outside
 the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
-`grocy sync`, `grocy stock set`, and the sync run by `diary write` and `log`) run with
-the sandbox disabled there.
+`grocy sync`, `grocy stock set`, `hevy routine set|restore`, and the sync run by
+`diary write` and `log`) run with the sandbox disabled there.
 
 ## Giving diet advice
 
