@@ -228,3 +228,34 @@ def test_search_filters_on_a_category_the_product_shares_with_another(tmp_path):
 
     assert skus(service.search(SearchQuery(category=SPORT))) == ["1000017"]
     assert sorted(skus(service.search(SearchQuery(category=Category(DAIRY.uid, DAIRY.name))))) == ["1000017", "1000018"]
+
+
+def test_search_by_ingredient_matches_a_phrase_of_the_ingredient_list_in_any_case(tmp_path):
+    palm = food("1000031", "Biscotti Frollini 350 G", ingredients="Farina di frumento, olio di palma, zucchero")
+    sunflower = food("1000032", "Crackers 500 G", ingredients="Farina di frumento, olio di semi di girasole")
+    unknown = food("1000033", "Grissini 250 G", ingredients=None)
+    service, _ = make_service(tmp_path, [palm, sunflower, unknown])
+
+    assert skus(service.search(SearchQuery(ingredient="Olio di Palma"))) == ["1000031"]
+    assert skus(service.search(SearchQuery(ingredient="frumento"))) == ["1000031", "1000032"]
+
+
+def test_search_by_manufacturer_matches_part_of_the_name_in_any_case(tmp_path):
+    coop = food("1000041", "Yogurt Greco Magro 0% Grassi Bianco 150 G", manufacturer="Coop", brand_line="FIOR FIORE")
+    mevgal = food("1000042", "Mevgal Yogurt Greco 0% Grassi 150 G", manufacturer="MEVGAL", brand_line=None)
+    service, _ = make_service(tmp_path, [ZYMIL, coop, mevgal])
+
+    assert skus(service.search(SearchQuery(manufacturer="mevgal"))) == ["1000042"]
+    assert skus(service.search(SearchQuery(manufacturer="parma"))) == ["7207113"]
+
+
+def test_search_rows_carry_the_brand_with_its_line_when_the_shop_gives_one(tmp_path):
+    coop = food("1000041", "Yogurt Greco Magro 0% Grassi Bianco 150 G", manufacturer="Coop", brand_line="FIOR FIORE")
+    mevgal = food("1000042", "Mevgal Yogurt Greco 0% Grassi 150 G", manufacturer="MEVGAL", brand_line=None)
+    unknown = food("1000043", "Yogurt Sfuso", manufacturer=None, brand_line=None)
+    wafer = food("1000044", "Stecchi Di Wafer 110 G", manufacturer="Coop", brand_line="COOP")
+    service, _ = make_service(tmp_path, [coop, mevgal, unknown, wafer])
+
+    brands = {row.sku: row.brand for row in service.search(SearchQuery()).rows}
+
+    assert brands == {"1000041": "Coop (FIOR FIORE)", "1000042": "MEVGAL", "1000043": None, "1000044": "Coop"}

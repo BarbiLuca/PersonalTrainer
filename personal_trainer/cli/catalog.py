@@ -1,4 +1,4 @@
-"""EasyCoop catalogue commands: ``catalog sync|reparse|search``."""
+"""EasyCoop catalogue commands: ``catalog sync|reparse|search|show``."""
 
 from __future__ import annotations
 
@@ -6,14 +6,15 @@ import argparse
 import sys
 from dataclasses import asdict
 from datetime import datetime
-from typing import NamedTuple
+from typing import Any, Callable, NamedTuple
 
 import requests
 
-from personal_trainer.cli.common import add_command, dump_json, render_table
+from personal_trainer.cli.common import add_command, cell, dump_json, positive_int, render_grid, render_table
 from personal_trainer.config import ConfigError, load_database_path, load_easycoop_settings
 from personal_trainer.easycoop.client import EasyCoopClient, EasyCoopError
-from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, Category
+from personal_trainer.easycoop.models import CATALOGUE_CATEGORIES, CatalogueProduct, Category
+from personal_trainer.easycoop.nutrition import NUTRITION_FIELDS
 from personal_trainer.easycoop.repository import CatalogueRepository
 from personal_trainer.easycoop.service import (
     SORT_BY_PRICE,
@@ -24,6 +25,7 @@ from personal_trainer.easycoop.service import (
     OnCategory,
     SearchQuery,
     SearchResult,
+    SearchRow,
 )
 
 
@@ -55,6 +57,20 @@ NUTRIENT_FILTERS = (
     NutrientFilter(False, "salt_g", "--max-salt", "g"),
 )
 CATEGORY_NAMES = "; ".join(c.name for c in CATALOGUE_CATEGORIES)
+# Columns of the default search table, each with the value it shows; --wide prints every field of SearchRow instead.
+COMPACT_COLUMNS: tuple[tuple[str, Callable[[SearchRow], object]], ...] = (
+    ("sku", lambda row: row.sku),
+    ("name", lambda row: row.name),
+    ("brand", lambda row: row.brand),
+    ("price", lambda row: row.price),
+    ("per_unit", lambda row: None if row.price_per_unit is None else f"{row.price_per_unit}/{row.unit or '?'}"),
+    ("promo", lambda row: None if row.promo_price is None else f"{row.promo_price} to {row.promo_to}"),
+    ("stock", lambda row: row.stock_status),
+    ("kcal", lambda row: row.kcal),
+    ("protein_g", lambda row: row.protein_g),
+    ("carbs_g", lambda row: row.carbs_g),
+    ("fat_g", lambda row: row.fat_g),
+)
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
@@ -63,7 +79,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     @param sub: Subparsers of the root parser.
     """
     catalog = add_command(
-        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync, reparse, search."
+        sub, "catalog", "Local copy of the EasyCoop (Coop Alleanza 3.0) food catalogue. Subcommands: sync, reparse, search, show."
     )
     catalog.set_defaults(handler=_handle_catalog)
     catalog_sub = catalog.add_subparsers(
@@ -93,9 +109,12 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     search = add_command(
         catalog_sub,
         "search",
-        "Find products in the local copy, no network. Sorting uses the regular price; a promo price is "
-        "shown in its own columns only until its last day. Out-of-stock products are hidden by default.",
+        "Find products in the local copy, no network. The table shows sku, name, brand (manufacturer and "
+        "product line), regular price, price per kg, litre or piece, promo (price and last day, only while it "
+        "runs), stock and kcal, protein, carbs and fat per 100 g; --wide shows every field of --json. Sorting "
+        "uses the regular price. Out-of-stock products are hidden by default.",
         'pt catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3\n'
+        '  pt catalog search --ingredient "olio di palma" --manufacturer coop --limit 20\n'
         '  pt catalog search "petto di pollo" --sort protein-per-euro --json',
     )
     search.add_argument(
@@ -108,6 +127,13 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "--category",
         help=f"Keep one category, by name (any case): {CATEGORY_NAMES}.",
     )
+    search.add_argument(
+        "--ingredient",
+        metavar="TEXT",
+        help="Keep products whose ingredient list contains TEXT, as one phrase (\"olio di palma\"). "
+        "Products without an ingredient list are left out.",
+    )
+    search.add_argument("--manufacturer", metavar="TEXT", help="Keep products whose manufacturer contains TEXT (\"coop\").")
     for bound in NUTRIENT_FILTERS:
         label = bound.column.removesuffix("_g").replace("_", " ")
         search.add_argument(
@@ -127,7 +153,44 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Products priced per piece sort last on price and protein-per-euro.",
     )
     search.add_argument("--include-out-of-stock", action="store_true", help="Also show products the online warehouse ran out of.")
-    search.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    search.add_argument(
+        "--limit", type=positive_int, metavar="N", help="Show only the first N products of the sorted list (table and JSON)."
+    )
+    search.add_argument("--wide", action="store_true", help="Print every field of a product, as --json has them (about 260 characters wide).")
+    search.add_argument(
+        "--json",
+        action="store_true",
+        help="Print JSON instead of a table: an object with synced_at and prices_synced_at (ISO timestamps of "
+        "the last full sync and of the prices), excluded_without_nutrition (count, null without nutrient "
+        "bounds) and products, a list of objects with sku, name, brand, price, price_per_unit, unit, "
+        "promo_price, promo_price_per_unit, promo_to (the promo fields null unless the promo runs today), "
+        "kcal, protein_g, carbs_g, sugars_g, fat_g, saturated_fat_g, fibre_g, salt_g (per 100 g, null when "
+        "unknown), protein_per_euro and stock_status.",
+    )
+    _add_show(catalog_sub)
+
+
+def _add_show(catalog_sub: argparse._SubParsersAction) -> None:
+    show = add_command(
+        catalog_sub,
+        "show",
+        "Show the whole stored row of products of the local copy, no network, by sku or by barcode (EAN): "
+        "prices with the raw promo fields and promo_running (whether the promo price applies today), package "
+        "size and variable_weight, EAN, manufacturer, product line, ingredients, allergens, flags, stock, "
+        "categories and nutrition per 100 g. Out-of-stock products are shown too. A sku or EAN the copy lacks "
+        "exits with code 2 and prints no product.",
+        "pt catalog show 7207113 7896162\n  pt catalog show --ean 8001120727916 --json",
+    )
+    lookup = show.add_mutually_exclusive_group(required=True)
+    lookup.add_argument("skus", nargs="*", default=[], metavar="SKU", help="One or more skus, as 'catalog search' shows them.")
+    lookup.add_argument("--ean", help="A barcode, as printed on the package; several skus can share one.")
+    show.add_argument(
+        "--json",
+        action="store_true",
+        help="Print JSON instead of text: an object with synced_at, prices_synced_at and products, a list of "
+        "objects with every stored field (nutrition_raw, the label as the shop sends it, included), nutrition "
+        "(the per-100 g values, null without a label), categories (uid and name) and promo_running.",
+    )
 
 
 def _catalogue_service() -> CatalogueService:
@@ -147,15 +210,17 @@ def _handle_catalog(args: argparse.Namespace) -> int:
 
 def run_catalog(args: argparse.Namespace, service: CatalogueService) -> int:
     """Handle ``catalog sync`` (crawl, per-category progress, final report; ``--prices-only`` refreshes just the
-    prices), ``catalog reparse`` and ``catalog search`` (offline).
+    prices), ``catalog reparse``, ``catalog search`` and ``catalog show`` (both offline).
 
     @param args: Parsed CLI arguments for the ``catalog`` command.
     @param service: Catalogue service wired to the EasyCoop client and the local database.
-    @return: Process exit code: 0 on success, 1 if search or the price-only sync finds no synced catalogue,
-        2 on an unknown search category, 5 if the sync was aborted.
+    @return: Process exit code: 0 on success, 1 if search, show or the price-only sync finds no synced
+        catalogue, 2 on an unknown search category or a sku or EAN show does not find, 5 if the sync was aborted.
     """
     if args.catalog_command == "search":
         return _run_catalog_search(args, service)
+    if args.catalog_command == "show":
+        return _run_catalog_show(args, service)
     if args.catalog_command == "reparse":
         coverage = service.reparse_nutrition()
         print(f"Nutrition re-parsed: {coverage.with_label} products with a nutrition label, {_describe_failures(coverage)}.")
@@ -211,6 +276,8 @@ def _run_catalog_search(args: argparse.Namespace, service: CatalogueService) -> 
     result = service.search(SearchQuery(
         text=args.text,
         category=category,
+        ingredient=args.ingredient,
+        manufacturer=args.manufacturer,
         minimums={bound.column: value for bound, value in given.items() if bound.is_minimum},
         maximums={bound.column: value for bound, value in given.items() if not bound.is_minimum},
         sort=args.sort,
@@ -219,35 +286,101 @@ def _run_catalog_search(args: argparse.Namespace, service: CatalogueService) -> 
     if result.synced_at is None:
         print("The local catalogue is empty: run 'catalog sync' first.", file=sys.stderr)
         return 1
-    print(_search_json(result) if args.json else render_search(result))
+    print(_search_json(result, args.limit) if args.json else render_search(result, args.limit, args.wide))
     return 0
 
 
-def render_search(result: SearchResult) -> str:
+def _run_catalog_show(args: argparse.Namespace, service: CatalogueService) -> int:
+    synced_at, prices_synced_at = service.sync_times()
+    if synced_at is None:
+        print("The local catalogue is empty: run 'catalog sync' first.", file=sys.stderr)
+        return 1
+    if args.ean is not None:
+        products = service.find_by_ean(args.ean)
+        missing = [] if products else [f"EAN {args.ean}"]
+    else:
+        found = {product.sku: product for product in service.find_by_skus(args.skus)}
+        wanted = dict.fromkeys(args.skus)  # in the order given, each sku once
+        products = [found[sku] for sku in wanted if sku in found]
+        missing = [f"sku {sku}" for sku in wanted if sku not in found]
+    if missing:
+        for what in missing:
+            print(f"{what} not in the local catalogue (last full sync {_format_sync_time(synced_at)})", file=sys.stderr)
+        return 2
+    shown = [_show_fields(product, service.promo_running(product)) for product in products]
+    if args.json:
+        print(dump_json({
+            "synced_at": synced_at.isoformat(),
+            "prices_synced_at": None if prices_synced_at is None else prices_synced_at.isoformat(),
+            "products": shown,
+        }))
+    else:
+        print("\n\n".join([_dating_line(synced_at, prices_synced_at), *(_render_product(fields) for fields in shown)]))
+    return 0
+
+
+def _show_fields(product: CatalogueProduct, promo_running: bool) -> dict[str, Any]:
+    """Every stored field of a product, with ``promo_running`` right after the promo dates."""
+    fields: dict[str, Any] = {}
+    for name, value in asdict(product).items():
+        fields[name] = value
+        if name == "special_to":
+            fields["promo_running"] = promo_running
+    return fields
+
+
+def _render_product(fields: dict[str, Any]) -> str:
+    """One ``field  value`` line per field; the raw label is left to --json, the nutrition is flattened."""
+    lines: list[tuple[str, object]] = []
+    for name, value in fields.items():
+        if name == "nutrition_raw":
+            continue
+        if name == "nutrition":
+            lines += [(nutrient, (value or {}).get(nutrient)) for nutrient in NUTRITION_FIELDS]
+        elif name == "categories":
+            # Category names hold commas ("Latte, Latticini, Uova"), so they are joined by "; ".
+            lines.append((name, "; ".join(category["name"] for category in value) or None))
+        else:
+            lines.append((name, value))
+    width = max(len(name) for name, _ in lines)
+    return "\n".join(f"{name.ljust(width)}  {cell(value)}" for name, value in lines)
+
+
+def render_search(result: SearchResult, limit: int | None = None, wide: bool = False) -> str:
     """Format a catalogue search as the sync date, a table of products and a count line.
 
     @param result: Outcome of ``CatalogueService.search`` on a synced catalogue.
+    @param limit: Show only the first rows; ``None`` for all.
+    @param wide: Show every field of the rows instead of the compact columns.
     @return: Text for the terminal.
     """
-    synced = _format_sync_time(result.synced_at)
-    prices = _format_sync_time(result.prices_synced_at)
+    rows = result.rows[:limit]
     summary = f"{len(result.rows)} products found"
+    if len(rows) < len(result.rows):
+        summary += f", first {len(rows)} shown"
     if result.excluded_without_nutrition is not None:
         summary += f"; {result.excluded_without_nutrition} excluded because a filtered nutrient value is missing"
-    header = f"Catalogue of the last full sync, {synced}; prices as of {prices}."
-    return "\n".join([header, render_table(result.rows), f"{summary}."])
+    if wide or not rows:
+        table = render_table(rows)
+    else:
+        table = render_grid([name for name, _ in COMPACT_COLUMNS], [[cell(value(row)) for _, value in COMPACT_COLUMNS] for row in rows])
+    return "\n".join([_dating_line(result.synced_at, result.prices_synced_at), table, f"{summary}."])
+
+
+def _dating_line(synced_at: datetime | None, prices_synced_at: datetime | None) -> str:
+    return f"Catalogue of the last full sync, {_format_sync_time(synced_at)}; prices as of {_format_sync_time(prices_synced_at)}."
 
 
 def _format_sync_time(moment: datetime | None) -> str:
     return "-" if moment is None else f"{moment:%Y-%m-%d %H:%M}"
 
 
-def _search_json(result: SearchResult) -> str:
+def _search_json(result: SearchResult, limit: int | None) -> str:
     return dump_json({
         "synced_at": None if result.synced_at is None else result.synced_at.isoformat(),
         "prices_synced_at": None if result.prices_synced_at is None else result.prices_synced_at.isoformat(),
         "excluded_without_nutrition": result.excluded_without_nutrition,
-        "products": [asdict(row) for row in result.rows],
+        "products": [asdict(row) for row in result.rows[:limit]],
     })
 
 

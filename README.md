@@ -226,9 +226,13 @@ pt() {
 .venv/bin/python -m personal_trainer.cli catalog sync --prices-only
 # Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
 .venv/bin/python -m personal_trainer.cli catalog reparse
-# Search the local copy, no network: text, category, per-100 g bounds, sort
+# Search the local copy, no network: text, category, ingredient, manufacturer, per-100 g bounds, sort, limit
 .venv/bin/python -m personal_trainer.cli catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3
+.venv/bin/python -m personal_trainer.cli catalog search --ingredient "olio di palma" --manufacturer coop --limit 20 [--wide]
 .venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
+# The whole stored row of products, by sku or by barcode, no network
+.venv/bin/python -m personal_trainer.cli catalog show 7207113 7896162 [--json]
+.venv/bin/python -m personal_trainer.cli catalog show --ean 8001120727916 [--json]
 
 # PubMed: reviews and position stands that entered PubMed since a day, by research area
 .venv/bin/python -m personal_trainer.cli research new --since 2026-09-12 [--until 2026-10-12] [--json]
@@ -237,8 +241,10 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy setup
 
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
-# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy)
-.venv/bin/python -m personal_trainer.cli grocy list [--json]
+# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy).
+# Filters, combined: --at-home (always_home or grams above 0), --search TEXT (name or
+# description, with or without HTML tags), --id N (an id Grocy lacks exits with code 2)
+.venv/bin/python -m personal_trainer.cli grocy list [--at-home] [--search TEXT] [--id N] [--json]
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
 # A product from the barcode (EAN) on its package; the name is optional. Runs outside the
 # sandbox (it searches YAZIO; needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES) and reads
@@ -585,16 +591,22 @@ usual failures.
 
 ### Search
 
-`catalog search` reads only the local copy and prints a table (or `--json`, an
-object with `synced_at`, `prices_synced_at`, `excluded_without_nutrition` and
-`products`). The first line gives the time of the last full sync and the time
-of the prices: the newer of the last full and the last `--prices-only` sync.
+`catalog search` reads only the local copy. The first line gives the time of the
+last full sync and the time of the prices: the newer of the last full and the
+last `--prices-only` sync. Then a compact table: sku, name, brand (manufacturer
+and product line, e.g. `Coop (FIOR FIORE)`), regular price, price per kg, litre
+or piece, promo (price and last day), stock, and kcal, protein, carbs and fat
+per 100 g. `--wide` prints every field instead (about 260 characters wide).
+`--json` prints an object with `synced_at`, `prices_synced_at`,
+`excluded_without_nutrition` and `products`, each product with every field of
+`--wide`; `pt catalog search --help` lists them.
 
 - Filters: words that must all appear in the name (any order; case is ignored
   for unaccented letters only, a SQLite `LIKE` limit),
-  `--category` by name, and per-100 g bounds `--min-protein`, `--max-kcal`,
-  `--max-fat`, `--max-saturated-fat`, `--max-carbs`, `--max-sugars`,
-  `--min-fibre`, `--max-salt`.
+  `--category` by name, `--ingredient` (a phrase of the ingredient list),
+  `--manufacturer` (part of its name), and per-100 g bounds `--min-protein`,
+  `--max-kcal`, `--max-fat`, `--max-saturated-fat`, `--max-carbs`,
+  `--max-sugars`, `--min-fibre`, `--max-salt`.
 - With any nutrient bound, a product whose bounded value is unknown (no label,
   or that row missing) is left out and counted in the last line, unless a known
   value already breaks a bound. Without nutrient bounds, products without a
@@ -608,26 +620,37 @@ of the prices: the newer of the last full and the last `--prices-only` sync.
   while the promo runs: its last day is today or later and its first day, when
   known, today or earlier. A promo without an end date is not shown.
 - Out-of-stock products are hidden unless `--include-out-of-stock`.
+- `--limit N` keeps the first N products of the sorted list, in the table and in
+  `--json`; the last line still counts every product found.
+
+### One product
+
+`catalog show SKU…` (or `catalog show --ean EAN`, several skus can share one
+barcode) prints the whole stored row of each product, out of stock included:
+prices and the raw promo fields, `promo_running` (whether the promo price applies
+today, by the same dates rule as search), package size, `variable_weight`, EAN,
+manufacturer, product line, ingredients, allergens, flags, categories and the
+per-100 g values. `--json` adds `nutrition_raw`, the label as the shop sends it.
+A sku or EAN the copy lacks exits with code 2.
 
 ### Reading it with SQL
 
-`catalog search` covers the common questions. For the others (a join on
-categories, a ratio the CLI does not sort by) the advisor queries the tables
-directly, read-only, with the schema above (the file is `PERSONAL_TRAINER_DB`,
-default `personal_trainer.db`):
+`catalog search` and `catalog show` cover the common questions. For the others
+(a flag the CLI does not filter on, a ratio it does not sort by) the advisor
+queries the tables directly, read-only, with the schema above (the file is
+`PERSONAL_TRAINER_DB`, default `personal_trainer.db`):
 
 ```sh
 sqlite3 -readonly personal_trainer.db "
-  SELECT p.sku, p.name, p.protein_g, p.price_per_unit
-  FROM catalogue_products p JOIN catalogue_product_categories c ON c.sku = p.sku
-  WHERE c.category_name = 'Sport & Proteico' AND p.stock_status = 'IN_STOCK'
-    AND p.unit = 'KG' AND p.protein_g >= 20 AND p.sugars_g <= 5
-  ORDER BY p.protein_g / p.price_per_unit DESC LIMIT 5"
+  SELECT sku, name, kcal, protein_g, round(protein_g * 100 / kcal, 1) AS protein_per_100_kcal
+  FROM catalogue_products
+  WHERE organic = 1 AND stock_status = 'IN_STOCK' AND kcal > 0 AND protein_g >= 10
+  ORDER BY protein_g / kcal DESC LIMIT 5"
 ```
 
-Unlike `catalog search`, SQL shows a promo whatever its dates: `special_price`
-stays set before `special_from` and after `special_to`. Check both dates before
-quoting a promo price.
+Unlike `catalog search` and `catalog show`, SQL shows a promo whatever its dates:
+`special_price` stays set before `special_from` and after `special_to`. Check both
+dates before quoting a promo price.
 
 ### How the advisor uses it
 

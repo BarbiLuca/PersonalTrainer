@@ -37,7 +37,7 @@ from personal_trainer.grocy.models import (
     StockChange,
 )
 from personal_trainer.grocy.repository import ConsumedRepository
-from personal_trainer.grocy.service import GrocyService, InvalidInputError, InvalidProductError
+from personal_trainer.grocy.service import GrocyService, InvalidInputError, InvalidProductError, PantryFilter
 from personal_trainer.grocy.stock import NEVER_EXPIRES, DiaryReader, GrocyStockService, StockRecordError, SyncRecordError
 from personal_trainer.plan_inputs import PLAN_INPUTS_PATH, InvalidPlanInputsError, read_pantry
 from personal_trainer.yazio.client import YazioError
@@ -77,8 +77,24 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
         "yazio_id, location, created_on (local day of its creation in Grocy); --json adds the description, "
         "HTML once edited in the Grocy UI, and the barcodes (EANs). An always_home product shows no grams; any "
-        "other product out of stock shows 0.",
-        "pt grocy list --json",
+        "other product out of stock shows 0. The filters combine: a product must meet all of them.",
+        'pt grocy list --at-home --search "skyr"\n  pt grocy list --id 21 --json',
+    )
+    grocy_list.add_argument(
+        "--at-home", action="store_true", help="Keep only always_home products and those with grams above 0."
+    )
+    grocy_list.add_argument(
+        "--search",
+        metavar="TEXT",
+        help="Keep the products with TEXT in the name or the description, case ignored. A description edited "
+        "in the Grocy UI is HTML: TEXT matches it as stored and without its tags and entities (&nbsp;, &amp;).",
+    )
+    grocy_list.add_argument(
+        "--id",
+        dest="product_id",
+        type=int,
+        metavar="N",
+        help="Keep one product, by Grocy id. An id the pantry lacks exits with code 2 and prints no product.",
     )
     grocy_list.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
     grocy_list.set_defaults(handler=pantry_handler)
@@ -338,13 +354,18 @@ def run_grocy(args: argparse.Namespace, service: GrocyService) -> int:
 
     @param args: Parsed CLI arguments for the ``grocy`` command.
     @param service: Grocy service.
-    @return: Process exit code: 0 on success, 2 on invalid product or recipe input (nothing changed).
+    @return: Process exit code: 0 on success, 2 on invalid product or recipe input (nothing changed) or on a
+        ``grocy list --id`` the pantry lacks.
     @throws GrocyError: A Grocy call failed; ``main`` maps it to exit code 3 (key rejected) or 5.
     """
     if args.grocy_command == "setup":
         print(render_setup(service.setup()))
     elif args.grocy_command == "list":
         products = service.list_products()
+        if args.product_id is not None and not PantryFilter(product_id=args.product_id).apply(products):
+            print(f"no pantry product with id {args.product_id}", file=sys.stderr)
+            return 2
+        products = PantryFilter(args.at_home, args.search, args.product_id).apply(products)
         print(to_json(products) if args.json else render_table(products, skip=PRODUCT_TABLE_SKIP))
     elif args.grocy_command == "recipe" and args.recipe_command == "list":
         recipes = service.list_recipes()

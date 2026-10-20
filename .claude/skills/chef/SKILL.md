@@ -49,7 +49,8 @@ the number of portions.
 
 Read all of these before going on:
 
-- The pantry: `pt grocy sync`, then `pt grocy list --json` (the "Pantry" section of
+- The pantry: `pt grocy sync`, then `pt grocy list --at-home --json`, the products at
+  home: `always_home`, or with grams above 0 (the "Pantry" section of
   `CLAUDE.md`, rule 1). A sync line with missing grams makes that product **short**:
   ask how much is left before using it.
 - `open_items.md`, with the remaining grams of each row as "Opened perishables" in
@@ -92,7 +93,7 @@ Done when the slot is empty, or the person chose to replace its entries.
 Build the Recipe from the pantry first, then the catalogue.
 
 - **Pantry**: open items and dated products come first, nearest date first, then the
-  other products at home (`always_home`, or `grams` above 0). A product with grams is
+  other products of the list. A product with grams is
   used for at most those grams.
 - **Catalogue**: the person is assumed to pass by Coop, so any EasyCoop product can enter.
   First `pt catalog sync --prices-only` (about 90 s, it reaches `www.easycoop.com`).
@@ -101,8 +102,7 @@ Build the Recipe from the pantry first, then the catalogue.
   --json`; exit code 1 (catalogue never synced): say so and use the pantry only. Every
   shopping-plan rule of `CLAUDE.md` ("Giving diet advice", rule 6) applies.
   `catalog search` shows neither the EAN nor the variable weight: read them with
-  `sqlite3 -readonly <PERSONAL_TRAINER_DB, default personal_trainer.db> "SELECT sku, ean,
-  variable_weight FROM catalogue_products WHERE sku IN ('<sku>', ...)"`.
+  `pt catalog show <sku> ... --json` (`ean` and `variable_weight` of each product).
 - **Opened packages**: a Recipe that opens a perishable package not in `open_items.md`
   passes the absorption check first (rule 1 of "Opened perishables" in `CLAUDE.md`, run
   as the "Opened packages" item of step 4 of `.claude/skills/plan-menu/SKILL.md`

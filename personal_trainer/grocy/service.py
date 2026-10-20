@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import html
 import math
+import re
+from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
-from typing import Any, Mapping, TypeGuard
+from typing import Any, Iterable, Mapping, TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from personal_trainer.grocy.client import GrocyApiError, GrocyClient, GrocyError
@@ -56,6 +59,46 @@ PRODUCT_USERFIELDS = (
 # How Grocy stores a ticked checkbox userfield; unticked is "0", never set is null.
 CHECKED = "1"
 UNCHECKED = "0"
+
+
+# An HTML tag of a description edited in the Grocy UI (Summernote editor).
+_HTML_TAG = re.compile(r"<[^>]+>")
+
+
+@dataclass(frozen=True)
+class PantryFilter:
+    """Which products ``grocy list`` keeps; every criterion left empty keeps all products."""
+
+    at_home: bool = False  # only always_home products and those with grams above 0
+    search: str | None = None  # text in the name or the description, case ignored
+    product_id: int | None = None
+
+    def apply(self, products: Iterable[PantryProduct]) -> list[PantryProduct]:
+        """The products meeting every criterion, in their order.
+
+        @param products: Pantry products, as ``GrocyService.list_products`` returns them.
+        @return: The products kept.
+        """
+        return [product for product in products if self._matches(product)]
+
+    def _matches(self, product: PantryProduct) -> bool:
+        if self.product_id is not None and product.id != self.product_id:
+            return False
+        if self.at_home and not (product.always_home or (product.grams or 0) > 0):
+            return False
+        if self.search is not None:
+            needle = self.search.casefold()
+            if not any(needle in text.casefold() for text in (product.name, *_description_texts(product.description))):
+                return False
+        return True
+
+
+def _description_texts(description: str | None) -> tuple[str, ...]:
+    """A description as stored and as read: text edited in the Grocy UI comes back as HTML
+    (``Colazione&nbsp;<b>fissa</b>``), so a search also tries it without tags and entities."""
+    if description is None:
+        return ()
+    return description, html.unescape(_HTML_TAG.sub("", description)).replace("\xa0", " ")
 
 
 class InvalidInputError(ValueError):

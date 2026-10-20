@@ -6,6 +6,7 @@ import pytest
 
 from personal_trainer.cli import grocy as grocy_cli
 from personal_trainer.cli import yazio as yazio_cli
+from personal_trainer.grocy.models import PantryProduct
 
 
 class FakeGrocyService:
@@ -99,8 +100,6 @@ def test_main_grocy_maps_errors_to_exit_codes(monkeypatch, capsys, error, code, 
 
 
 def grocy_products():
-    from personal_trainer.grocy.models import PantryProduct
-
     return [
         PantryProduct(
             7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", date(2026, 10, 13),
@@ -155,6 +154,36 @@ def test_main_grocy_list_json_has_the_table_fields_the_description_and_the_barco
             "barcodes": [],
         },
     ]
+
+
+def test_main_grocy_list_at_home_leaves_out_products_with_no_grams(monkeypatch, capsys):
+    finished = PantryProduct(9, "Noci Pecan", False, 0, None, None, None, "Dispensa", date(2026, 10, 13), None)
+    service = FakeGrocyService(products=[*grocy_products(), finished])
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--at-home", "--json"], service) == 0
+    assert [product["id"] for product in json.loads(capsys.readouterr().out)] == [7, 8]
+
+
+def test_main_grocy_list_search_reads_the_html_description(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--search", "a bottiglia"], FakeGrocyService(products=grocy_products())) == 0
+    _, _, *rows = capsys.readouterr().out.splitlines()
+    assert [row.split()[0] for row in rows] == ["7"]
+
+
+def test_main_grocy_list_id_prints_that_product(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--id", "8", "--json"], FakeGrocyService(products=grocy_products())) == 0
+    assert [product["name"] for product in json.loads(capsys.readouterr().out)] == ["Skyr"]
+
+
+def test_main_grocy_list_unknown_id_exits_2_and_prints_no_product(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--id", "99"], FakeGrocyService(products=grocy_products())) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no pantry product with id 99" in captured.err
+
+
+def test_main_grocy_list_search_without_matches_prints_an_empty_table(monkeypatch, capsys):
+    assert run_grocy_cli(monkeypatch, ["grocy", "list", "--search", "tonno"], FakeGrocyService(products=grocy_products())) == 0
+    assert capsys.readouterr().out.strip() == "(no data)"
 
 
 def test_main_grocy_product_add_passes_every_flag_and_prints_the_new_id(monkeypatch, capsys):

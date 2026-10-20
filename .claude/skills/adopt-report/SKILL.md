@@ -339,7 +339,7 @@ For the proposal just decided:
    add`; an existing one with `pt grocy product update ID --note TEXT`. `--note`
    replaces the whole note, so TEXT is the current note with the change, as plain text
    (an HTML note is passed as its text without tags; tell the person its formatting from
-   the Grocy UI is gone). Read it back with `pt grocy list
+   the Grocy UI is gone). Read it back with `pt grocy list --id ID
    --json`. Exit code 2 wrote nothing: fix the input it names and run it again.
 2. **Calendar**, as the calendar gate settled it: the blood-test event created or updated
    (see "Blood-test event" below), a found event's description corrected

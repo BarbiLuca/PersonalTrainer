@@ -17,6 +17,7 @@ from personal_trainer.cli.common import (
     add_command,
     add_range_options,
     dump_json,
+    positive_int,
     read_json_object,
     remote_errors_to_exit_codes,
     render_table,
@@ -152,22 +153,6 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     usual.add_argument("--kind", choices=FOOD_KINDS, help="Only products or only recipes.")
     usual.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
     usual.set_defaults(handler=remote_errors_to_exit_codes(_handle_foods_usual))
-
-
-def positive_int(value: str) -> int:
-    """Parse a whole number above 0; used as an argparse ``type``, so errors exit with code 2.
-
-    @param value: The number as typed.
-    @return: The number.
-    @throws argparse.ArgumentTypeError: Not a whole number, or 0 or less.
-    """
-    try:
-        number = int(value)
-    except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from exc
-    if number < 1:
-        raise argparse.ArgumentTypeError(f"must be 1 or more, got {number}")
-    return number
 
 
 def read_plan_file(path: str) -> dict[str, object]:

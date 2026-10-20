@@ -66,12 +66,17 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
   and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
   ingredients); `yazio search "<words>"` finds products by name, with brand and EANs.
-- **Grocy** (the pantry): `grocy sync`, `grocy list --json`, `grocy product add|update`,
+- **Grocy** (the pantry): `grocy sync`, `grocy list --json` (filters `--at-home`,
+  `--search TEXT` on name and description, `--id N`), `grocy product add|update`,
   `grocy stock add|set`. Rules in "Pantry".
 - **EasyCoop catalogue** (Coop online shop: prices, promos, availability, nutrition per
-  100 g), a local copy: `catalog sync --prices-only`, `catalog search "<words>"`,
-  read-only `sqlite3` on the database file (schema: README, "EasyCoop catalogue").
-  For shopping plans only ("Giving diet advice", rule 6).
+  100 g), a local copy: `catalog sync --prices-only`; `catalog search "<words>"` with
+  `--category`, `--ingredient`, `--manufacturer`, per-100 g bounds, `--sort`, `--limit`
+  (a compact table: brand, price, price per kg, running promo, kcal and macros; `--wide`
+  or `--json` for every column); `catalog show SKU…` or `catalog show --ean EAN` for a
+  product's whole row (EAN, `variable_weight`, ingredients, `promo_running`); read-only
+  SQL only for what neither covers (README, "Reading it with SQL"). For shopping plans
+  only ("Giving diet advice", rule 6).
 - **PubMed** (new sports-nutrition reviews by research area): `research new --since D`,
   read by `/nutritionist`.
 
@@ -127,8 +132,8 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
    plan:
    - optimised on cost: run `catalog sync --prices-only` first; if it fails, use the
      stored prices and give their date;
-   - in SQL a promo stays in `special_price` outside its dates: quote it only while
-     `special_from` <= today <= `special_to`;
+   - quote a promo price only when `catalog search` shows it or `catalog show` gives
+     `promo_running` true: `special_price` stays set outside the promo's dates;
    - a loose fresh product without nutrition values (e.g. "Petto Di Pollo 500 G Ca")
      takes standard per-100 g values from the CREA food composition tables, labelled
      as CREA values;
@@ -202,8 +207,10 @@ entries and plans written ahead for later days are left out (README, "Usage").
    that food. When the sync fails, say the grams may be stale. Products with a real
    `best_before_date` are constraints of the plan, nearest date first. `/nutritionist`
    reads the list without a sync: it writes nothing.
-2. A food the person names at home that Grocy lacks becomes a product: `grocy product
-   add`, with the location where it is kept (names as `grocy list` shows them; ask when
+2. A food the person names at home that Grocy lacks becomes a product. First look it up
+   with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
+   at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy
+   product add`, with the location where it is kept (names as `grocy list` shows them; ask when
    unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
    when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
    instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
@@ -224,8 +231,8 @@ entries and plans written ahead for later days are left out (README, "Usage").
 6. The `description` holds notes on the food (package grams, values per 100 g) and the
    rule reference of an adopted rule ("Nutritionist"). Grocy stores it as HTML
    (Summernote editor): the CLI writes plain text, but one the person edited in the
-   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`), so
-   search it through the tags. `--note` replaces the whole description: to add or
+   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`):
+   `grocy list --search TEXT` finds TEXT with or without the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
 7. When a plan opens a package of a perishable with grams in Grocy, the package also
    gets an `open_items.md` row ("Opened perishables", rules 2 and 3).

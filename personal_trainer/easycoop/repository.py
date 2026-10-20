@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from personal_trainer.easycoop.models import Category, CatalogueProduct
 from personal_trainer.easycoop.nutrition import NUTRITION_FIELDS, NutritionFacts
@@ -161,21 +161,32 @@ class CatalogueRepository:
         return self._select_products("", [])
 
     def search_products(
-        self, words: Sequence[str] = (), category_uid: str | None = None, include_out_of_stock: bool = False
+        self,
+        words: Sequence[str] = (),
+        category_uid: str | None = None,
+        ingredient: str | None = None,
+        manufacturer: str | None = None,
+        include_out_of_stock: bool = False,
     ) -> list[CatalogueProduct]:
-        """Stored products matching the text, category and stock filters, ordered by sku.
+        """Stored products matching the text, category, ingredient, manufacturer and stock filters, ordered by sku.
 
         @param words: Every word must appear in the name, in any case (ASCII letters) and order.
         @param category_uid: Keep only products listed in this category; ``None`` for all.
+        @param ingredient: Text that must appear in the ingredient list, as one phrase, in any case
+            (ASCII letters); ``None`` for all. Products without an ingredient list never match.
+        @param manufacturer: Text that must appear in the manufacturer's name, in any case (ASCII
+            letters); ``None`` for all.
         @param include_out_of_stock: Keep products the online warehouse has run out of.
         @return: The matching products, with all their categories.
         @throws sqlite3.Error: If the database cannot be read.
         """
         conditions: list[str] = []
         params: list[Any] = []
-        for word in words:
-            conditions.append("name LIKE ? ESCAPE '\\'")
-            params.append(f"%{_escape_like(word)}%")
+        contains = [("name", word) for word in words]
+        contains += [(column, text) for column, text in (("ingredients", ingredient), ("manufacturer", manufacturer)) if text]
+        for column, text in contains:
+            conditions.append(f"{column} LIKE ? ESCAPE '\\'")
+            params.append(f"%{_escape_like(text)}%")
         if category_uid is not None:
             conditions.append("sku IN (SELECT sku FROM catalogue_product_categories WHERE category_uid = ?)")
             params.append(category_uid)
@@ -192,6 +203,18 @@ class CatalogueRepository:
         @throws sqlite3.Error: If the database cannot be read.
         """
         return self._select_products("ean = ?", [ean])
+
+    def find_by_skus(self, skus: Iterable[str]) -> list[CatalogueProduct]:
+        """Stored products with these skus, out of stock included, ordered by sku.
+
+        @param skus: EasyCoop skus; those not stored are left out.
+        @return: The products found.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        wanted = sorted(set(skus))
+        if not wanted:
+            return []
+        return self._select_products(f"sku IN ({', '.join('?' for _ in wanted)})", wanted)
 
     def _select_products(self, where: str, params: Sequence[Any]) -> list[CatalogueProduct]:
         """Products matching an SQL condition on ``catalogue_products`` (empty for all), ordered by sku."""

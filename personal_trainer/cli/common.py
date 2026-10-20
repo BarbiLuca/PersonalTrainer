@@ -91,6 +91,22 @@ def read_json_object(path: str, fields: str) -> dict[str, object]:
     return data
 
 
+def positive_int(value: str) -> int:
+    """Parse a whole number above 0; used as an argparse ``type``, so errors exit with code 2.
+
+    @param value: The number as typed.
+    @return: The number.
+    @throws argparse.ArgumentTypeError: Not a whole number, or 0 or less.
+    """
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be 1 or more, got {number}")
+    return number
+
+
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
     """Fill in missing bounds: default is the last ``DEFAULT_DAYS`` days up to today.
 
