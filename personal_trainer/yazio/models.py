@@ -283,7 +283,7 @@ class ProductDetail:
         @param product_id: Id the product was read with; the response does not repeat it.
         @param raw: Raw product with ``name`` and ``nutrients`` per one base unit.
         @return: Product with kcal rounded to an integer, the other values to one decimal.
-        @throws KeyError: If ``name`` is missing.
+        @throws KeyError: If ``name`` is missing, or a serving lacks ``serving`` or ``amount``.
         """
         return cls(
             name=raw["name"],
@@ -339,14 +339,18 @@ class RecipeDetail:
         """
         nutrients = raw.get("nutrients") or {}
         portion_count = raw.get("portion_count") or 0
+        cooked_g, per_100g_cooked = None, None
+        if grams_per_portion is not None:
+            cooked_g = portion_count * grams_per_portion
+            per_100g_cooked = NutrientValues.scaled(nutrients, 100 / grams_per_portion)
         return cls(
             recipe_id=recipe_id,
             name=raw["name"],
             portion_count=portion_count,
             grams_per_portion=grams_per_portion,
-            cooked_g=portion_count * grams_per_portion if grams_per_portion is not None else None,
+            cooked_g=cooked_g,
             per_portion=NutrientValues.scaled(nutrients, 1),
-            per_100g_cooked=NutrientValues.scaled(nutrients, 100 / grams_per_portion) if grams_per_portion is not None else None,
+            per_100g_cooked=per_100g_cooked,
             ingredients=tuple(
                 Ingredient(s.get("name") or "", s.get("producer") or None, s.get("amount"), s.get("base_unit"), s.get("product_id"))
                 for s in raw.get("servings") or ()
