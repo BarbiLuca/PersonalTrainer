@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import astuple
 import statistics
 import uuid
+from dataclasses import astuple
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVar
 
@@ -52,7 +52,6 @@ MAX_COOKED_YIELD = 3.0
 WEIGHED_UNITS = frozenset({"g", "ml"})
 
 
-
 def meal_rank(meal: str) -> int:
     """Position of a slot in ``MEAL_ORDER``, for sorting; unknown slots go last.
 
@@ -60,6 +59,7 @@ def meal_rank(meal: str) -> int:
     @return: 0 for breakfast up to 3 for dinner, 4 for any other slot.
     """
     return MEAL_ORDER.index(meal) if meal in MEAL_ORDER else len(MEAL_ORDER)
+
 
 class YazioService:
     """Turns raw client responses into ``DailyIntake`` models."""
