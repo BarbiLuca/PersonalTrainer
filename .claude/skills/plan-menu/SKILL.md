@@ -202,7 +202,7 @@ confirmed ride with neither km nor time).
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
-- **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
+- **Opened packages** (rule 1 of "Opened packages" in `CLAUDE.md`): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither open in Grocy (`opened_grams` above 0) nor named in answer 2 as already open, and the plan
   leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
@@ -346,19 +346,21 @@ change. Ask, in one message, only what applies:
 
 Then apply the answers:
 
-- **Opened packages** (rule 2 of "Opened perishables" in `CLAUDE.md`): the use-by comes
+- **Opened packages** (rule 2 of "Opened packages" in `CLAUDE.md`): the use-by comes
   from the label as that rule says; a package not at home yet takes the cautious
   standard value of step 4. When the label's grams or use-by differ from those of step
   4, run the absorption check again. When it fails, say so and propose freezing part if
   the food freezes well; otherwise tell the person how many grams are at risk and let
   them decide. Then, for a package of a pantry product opened on `D` = today, `pt grocy
-  stock open ID GRAMS` with the package grams minus any part to freeze, the label's
+  stock open ID GRAMS` with the package grams minus any part to freeze and minus, for a
+  product that keeps a quantity, the plan's grams of it step 5 already synced (rule 2
+  says why), the label's
   `--days-after-open` (or the cautious standard value, said as such) and, for an
   `always_home` product, `--best-before`. Grocy dates the opening the day the command
   runs: a package opened on a later `D` goes in the close message as an opening to record
   that day, not now.
 - **Thrown away or left over**: `grocy stock set` with the grams the person gives
-  ("Opened perishables", rule 4, in `CLAUDE.md`).
+  ("Opened packages", rule 4, in `CLAUDE.md`).
 - **Pantry** ("Pantry" in `CLAUDE.md`), for what the person said at any point of the
   session, with the `pt grocy` commands of its rules:
   - a food at home that Grocy lacks: `grocy product add` (rule 2), name as the person

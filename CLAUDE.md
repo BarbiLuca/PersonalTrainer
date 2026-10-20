@@ -157,7 +157,7 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
      in the day totals at once, but lists them in the meals only after logging out of
      YAZIO and back in (closing the app or switching day is not enough).
 
-## Opened perishables
+## Opened packages
 
 A meal plan that opens a perishable package (chicken, surimi, fresh gnocchi, boiled
 carrots...) must also get it eaten before it spoils: spread over the next meals, never
@@ -174,16 +174,24 @@ first.
    `always_home` product also the printed date. Then `pt grocy stock open ID GRAMS
    [--days-after-open N] [--best-before D]` on the day it is opened, the day Grocy
    records: Grocy sets the use-by to the earlier of the printed date and that day + N,
-   and keeps N on the product for its next package. If the label says nothing, pick a cautious standard value and say which. A
-   food the household eats from too (e.g. chickpeas the family finishes) stays out of
+   and keeps N on the product for its next package. If the label says nothing, pick a
+   cautious standard value and say which. GRAMS leaves out what Grocy will never take off
+   the package:
+   - a product that keeps a quantity: the package grams minus the diary grams of it a
+     sync already took off (`diary write` syncs today's entries at once, eaten or not):
+     they came off the closed stock;
+   - an `always_home` product: the package grams minus what was eaten from it on days
+     before the one recorded; the sync takes off the entries from that day on.
+
+   A food the household eats from too (e.g. chickpeas the family finishes) stays out of
    Grocy's opened packages: its grams would drift.
 3. Before planning any meal, read the pantry after its sync ("Pantry", rule 1): products
    with `opened_grams` above 0 are constraints of the plan, nearest
    `opened_best_before_date` first. When the diary does not settle what is left (food
    eaten and not logged), ask and count it (`grocy stock set`, "Pantry", rule 4).
 4. A finished package leaves Grocy with the sync. One thrown away (ask, do not assume):
-   `grocy stock set ID GRAMS` with the grams still at home without it, 0 for an
-   `always_home` product.
+   `grocy stock set ID GRAMS` with the grams still at home without it (for an
+   `always_home` product, those of its other open packages: 0 when it was the only one).
 
 ## Pantry
 
@@ -197,7 +205,7 @@ home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `descr
   is `always_home`, since its package also shrinks with doses that are not in this
   person's diary and counted grams would drift. Ask how much is left when a plan needs
   it and it may be running out. Grocy holds only its open package, from `grocy stock
-  open` until it is finished ("Opened perishables").
+  open` until it is finished ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.

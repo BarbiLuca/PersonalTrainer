@@ -102,7 +102,7 @@ Build the Recipe from the pantry first, then the catalogue.
   `catalog search` shows neither the EAN nor the variable weight: read them with
   `pt catalog show <sku> ... --json` (`ean` and `variable_weight` of each product).
 - **Opened packages**: a Recipe that opens a perishable package not open in Grocy
-  passes the absorption check first (rule 1 of "Opened perishables" in `CLAUDE.md`, run
+  passes the absorption check first (rule 1 of "Opened packages" in `CLAUDE.md`, run
   as the "Opened packages" item of step 4 of `.claude/skills/plan-menu/SKILL.md`
   describes). When it fails, use one of rule 1's alternatives.
 - **An existing Grocy recipe** that answers the request is proposed as it is, with its
@@ -271,8 +271,9 @@ change touches. After the person approves, in this order:
    with the cooked-weight method (README, "Limits"), and that `/plan-menu` plans its
    portions day by day.
 3. **Opened package**: when the Recipe opens one on `D` = today, `pt grocy stock open`
-   ("Opened perishables" in `CLAUDE.md`, rule 2: ask the label's keeping time and, for
-   an `always_home` product, the printed date). A package opened on a later `D`, or not
+   ("Opened packages" in `CLAUDE.md`, rule 2: ask the label's keeping time and, for
+   an `always_home` product, the printed date; the grams as that rule counts them, after
+   the diary write of step 2). A package opened on a later `D`, or not
    bought yet, goes in the close message as an opening to record that day.
 4. **Grocy recipe**: `RECIPE.json` in the session scratchpad, its format in `pt grocy
    recipe add --help`: the Recipe's name, portions, today's date, source URL or null,
