@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import date, datetime, tzinfo
-from typing import Any, Mapping, TypeGuard
+from typing import Any, Iterable, Mapping, TypeGuard
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from personal_trainer.grocy.client import GrocyApiError, GrocyClient, GrocyError
@@ -56,6 +57,36 @@ PRODUCT_USERFIELDS = (
 # How Grocy stores a ticked checkbox userfield; unticked is "0", never set is null.
 CHECKED = "1"
 UNCHECKED = "0"
+
+
+@dataclass(frozen=True)
+class PantryFilter:
+    """Which products ``grocy list`` keeps; every criterion left empty keeps all products."""
+
+    at_home: bool = False  # only always_home products and those with grams above 0
+    search: str | None = None  # text in the name or the description, case ignored
+    product_id: int | None = None
+
+    def apply(self, products: Iterable[PantryProduct]) -> list[PantryProduct]:
+        """The products meeting every criterion, in their order.
+
+        @param products: Pantry products, as ``GrocyService.list_products`` returns them.
+        @return: The products kept.
+        """
+        return [product for product in products if self._matches(product)]
+
+    def _matches(self, product: PantryProduct) -> bool:
+        if self.product_id is not None and product.id != self.product_id:
+            return False
+        if self.at_home and not (product.always_home or (product.grams or 0) > 0):
+            return False
+        if self.search is not None:
+            # The raw description is searched: text edited in the Grocy UI comes back as HTML,
+            # and a phrase inside one paragraph matches through the tags around it.
+            needle = self.search.casefold()
+            if needle not in product.name.casefold() and needle not in (product.description or "").casefold():
+                return False
+        return True
 
 
 class InvalidInputError(ValueError):
