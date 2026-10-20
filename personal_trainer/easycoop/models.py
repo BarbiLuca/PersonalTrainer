@@ -136,6 +136,21 @@ class CatalogueProduct:
         )
         return without_prices.with_prices(ProductPrices.from_api(item))
 
+    def promo_runs_on(self, day: date) -> bool:
+        """Whether the promo price applies on a day: its last day is that day or later, and its
+        first day, when known, that day or earlier. ``special_price`` stays set outside those
+        dates, and a promo without a last day is not provably running.
+
+        @param day: The day to check, usually today.
+        @return: True while the promo runs.
+        """
+        return (
+            self.special_price is not None
+            and self.special_to is not None
+            and self.special_to >= day
+            and (self.special_from is None or self.special_from <= day)
+        )
+
     def with_prices(self, prices: "ProductPrices") -> "CatalogueProduct":
         """This product with the prices and promo dates of a price-only sync.
 

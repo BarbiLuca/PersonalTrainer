@@ -143,17 +143,23 @@ class FakeSearchService:
         from personal_trainer.easycoop.service import SearchResult, SearchRow
 
         self.queries.append(query)
-        row = SearchRow(
-            sku="7207113", name="Zymil Yogurt Alla Greca Zero Grassi 150 G", price=1.29, price_per_unit=8.6,
+        rows = [SearchRow(
+            sku="7207113", name="Zymil Yogurt Alla Greca Zero Grassi 150 G", brand="Parmalat (ZYMIL)", price=1.29,
+            price_per_unit=8.6,
             unit="KG", promo_price=0.99, promo_price_per_unit=6.6, promo_to=date(2026, 10, 7), kcal=57.0,
             protein_g=10.0, carbs_g=4.0, sugars_g=4.0, fat_g=0.0, saturated_fat_g=0.0, fibre_g=0.0, salt_g=0.1,
             protein_per_euro=11.6, stock_status="IN_STOCK",
-        )
+        ), SearchRow(
+            sku="7896162", name="Yogurt Greco Magro 0% Grassi Bianco 150 G", brand="Coop (FIOR FIORE)", price=1.53,
+            price_per_unit=10.2, unit="KG", promo_price=None, promo_price_per_unit=None, promo_to=None, kcal=55.0,
+            protein_g=10.0, carbs_g=3.5, sugars_g=3.5, fat_g=0.0, saturated_fat_g=0.0, fibre_g=None, salt_g=0.1,
+            protein_per_euro=9.8, stock_status="IN_STOCK",
+        )]
         synced_at = datetime(2026, 9, 25, 21, 0, tzinfo=timezone.utc) if self.synced else None
         prices_synced_at = datetime(2026, 10, 9, 10, 15, tzinfo=timezone.utc) if self.synced else None
         excluded = 12 if query.minimums or query.maximums else None
         return SearchResult(
-            rows=[row] if self.synced else [],
+            rows=rows if self.synced else [],
             excluded_without_nutrition=excluded,
             synced_at=synced_at,
             prices_synced_at=prices_synced_at,
@@ -186,14 +192,14 @@ def test_run_catalog_search_prints_the_sync_date_the_table_and_the_excluded_coun
     assert "Catalogue of the last full sync, 2026-09-25 21:00; prices as of 2026-10-09 10:15." in out
     assert "Zymil Yogurt Alla Greca Zero Grassi 150 G" in out
     assert "2026-10-07" in out
-    assert "1 products found; 12 excluded because a filtered nutrient value is missing." in out
+    assert "2 products found; 12 excluded because a filtered nutrient value is missing." in out
 
 
 def test_run_catalog_search_without_nutrient_filters_does_not_mention_exclusions(capsys):
     assert _search([], FakeSearchService()) == 0
 
     out = capsys.readouterr().out
-    assert "1 products found." in out
+    assert "2 products found." in out
     assert "excluded" not in out
 
 
@@ -224,3 +230,68 @@ def test_run_catalog_search_asks_for_a_sync_when_the_catalogue_is_empty(capsys):
     assert _search([], FakeSearchService(synced=False)) == 1
 
     assert "catalog sync" in capsys.readouterr().err
+
+
+def _table(out):
+    """Header and rows of the table in a search printout, each split on runs of 2+ spaces."""
+    import re
+
+    lines = out.splitlines()
+    start = 1  # the first line dates the catalogue
+    table = [line for line in lines[start:-1] if not set(line) <= {"-", " "}]
+    return [re.split(r"\s{2,}", line.strip()) for line in table]
+
+
+def test_run_catalog_search_prints_a_compact_table_by_default(capsys):
+    assert _search(["yogurt greco"], FakeSearchService()) == 0
+
+    header, zymil, coop = _table(capsys.readouterr().out)
+    assert header == ["sku", "name", "brand", "price", "per_unit", "promo", "stock", "kcal", "protein_g", "carbs_g", "fat_g"]
+    assert zymil == [
+        "7207113", "Zymil Yogurt Alla Greca Zero Grassi 150 G", "Parmalat (ZYMIL)", "1.29", "8.6/KG",
+        "0.99 to 2026-10-07", "IN_STOCK", "57.0", "10.0", "4.0", "0.0",
+    ]
+    assert coop[3:6] == ["1.53", "10.2/KG", "-"]
+
+
+def test_run_catalog_search_wide_prints_every_field_of_the_rows(capsys):
+    assert _search(["--wide"], FakeSearchService()) == 0
+
+    header = _table(capsys.readouterr().out)[0]
+    assert header[:4] == ["sku", "name", "brand", "price"]
+    assert {"promo_price_per_unit", "sugars_g", "saturated_fat_g", "fibre_g", "salt_g", "protein_per_euro"} <= set(header)
+
+
+def test_run_catalog_search_limit_keeps_the_first_rows_and_says_how_many_were_found(capsys):
+    assert _search(["--limit", "1"], FakeSearchService()) == 0
+
+    out = capsys.readouterr().out
+    assert [row[0] for row in _table(out)[1:]] == ["7207113"]
+    assert "2 products found, first 1 shown." in out
+
+
+def test_run_catalog_search_limit_applies_to_json_too(capsys):
+    assert _search(["--limit", "1", "--json"], FakeSearchService()) == 0
+
+    assert [row["sku"] for row in json.loads(capsys.readouterr().out)["products"]] == ["7207113"]
+
+
+def test_run_catalog_search_json_rows_carry_the_brand(capsys):
+    assert _search(["--json"], FakeSearchService()) == 0
+
+    assert json.loads(capsys.readouterr().out)["products"][1]["brand"] == "Coop (FIOR FIORE)"
+
+
+def test_run_catalog_search_passes_the_ingredient_and_manufacturer_filters(capsys):
+    service = FakeSearchService()
+    assert _search(["--ingredient", "olio di palma", "--manufacturer", "coop"], service) == 0
+
+    [query] = service.queries
+    assert (query.ingredient, query.manufacturer) == ("olio di palma", "coop")
+
+
+def test_parser_rejects_a_limit_below_one():
+    import pytest
+
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["catalog", "search", "--limit", "0"])

@@ -130,6 +130,8 @@ class SearchQuery:
 
     text: str | None = None
     category: Category | None = None
+    ingredient: str | None = None  # a phrase of the ingredient list, case ignored
+    manufacturer: str | None = None  # part of the manufacturer's name, case ignored
     minimums: Mapping[str, float] = field(default_factory=dict)
     maximums: Mapping[str, float] = field(default_factory=dict)
     sort: str = SORT_BY_PRICE
@@ -150,6 +152,8 @@ class SearchQuery:
 class SearchRow:
     """One product found by a search, flattened for a table or JSON.
 
+    ``brand`` is the manufacturer, followed by the product line in brackets when
+    the shop gives one (``Coop (FIOR FIORE)``): Coop's own products differ only by line.
     ``price`` and ``price_per_unit`` are the regular (full) price; ``unit`` says
     whether the latter is per kg, litre or piece. The promo fields are set only
     while the promo runs: its last day is today or later, and its first day (when
@@ -160,6 +164,7 @@ class SearchRow:
 
     sku: str
     name: str
+    brand: str | None
     price: float | None
     price_per_unit: float | None
     unit: str | None
@@ -331,6 +336,8 @@ class CatalogueService:
         candidates = self._repository.search_products(
             words=(query.text or "").split(),
             category_uid=None if query.category is None else query.category.uid,
+            ingredient=query.ingredient,
+            manufacturer=query.manufacturer,
             include_out_of_stock=query.include_out_of_stock,
         )
         has_bounds = bool(query.minimums or query.maximums)
@@ -361,6 +368,23 @@ class CatalogueService:
         @throws sqlite3.Error: If the database cannot be read.
         """
         return self._repository.find_by_ean(ean)
+
+    def find_by_skus(self, skus: Iterable[str]) -> list[CatalogueProduct]:
+        """Products of the local catalogue with these skus; reads only the database.
+
+        @param skus: EasyCoop skus.
+        @return: The stored ones ordered by sku, out of stock included; a sku not stored is left out.
+        @throws sqlite3.Error: If the database cannot be read.
+        """
+        return self._repository.find_by_skus(skus)
+
+    def promo_running(self, product: CatalogueProduct) -> bool:
+        """Whether the product's promo price applies today (see ``CatalogueProduct.promo_runs_on``).
+
+        @param product: A product of the local catalogue.
+        @return: True while its promo runs.
+        """
+        return product.promo_runs_on(self._clock().date())
 
     def _crawl_category(self, category: Category, fetch: FetchPage, page_size: int) -> list[dict[str, Any]]:
         """Read all pages of one category and check them against its declared ``total_count``.
@@ -422,15 +446,11 @@ def _check_bounds(facts: NutritionFacts, query: SearchQuery) -> bool | None:
 
 def _search_row(product: CatalogueProduct, today: date) -> SearchRow:
     facts = product.nutrition or NutritionFacts()
-    promo_running = (
-        product.special_price is not None
-        and product.special_to is not None
-        and product.special_to >= today
-        and (product.special_from is None or product.special_from <= today)
-    )
+    promo_running = product.promo_runs_on(today)
     return SearchRow(
         sku=product.sku,
         name=product.name,
+        brand=_brand(product.manufacturer, product.brand_line),
         price=product.regular_price,
         price_per_unit=product.price_per_unit,
         unit=product.unit,
@@ -448,6 +468,14 @@ def _search_row(product: CatalogueProduct, today: date) -> SearchRow:
         protein_per_euro=_protein_per_euro(facts.protein_g, _price_per_kg(product.unit, product.price_per_unit)),
         stock_status=product.stock_status,
     )
+
+
+def _brand(manufacturer: str | None, line: str | None) -> str | None:
+    if manufacturer is None:
+        return line
+    if line is None or line.casefold() == manufacturer.casefold():
+        return manufacturer
+    return f"{manufacturer} ({line})"
 
 
 def _price_per_kg(unit: str | None, price_per_unit: float | None) -> float | None:
