@@ -1,0 +1,292 @@
+"""Safe edits of Hevy routines: GET, change only the named fields, back up, PUT the whole routine.
+
+``PUT /v1/routines/{id}`` replaces the entire routine, so a payload that forgets a field
+(a note, ``superset_id``, ``rep_range``, ``rest_seconds``) deletes it. Every write here
+therefore starts from the routine as Hevy holds it, copies every field the PUT accepts,
+and refuses to write when the GET holds a field this module does not know: copying it
+blindly would make the PUT fail, dropping it would lose it.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable
+
+from personal_trainer.hevy.backups import RoutineBackupRepository
+from personal_trainer.hevy.client import HevyClient
+from personal_trainer.hevy.service import HevyService
+
+# Fields of the GET objects, split by what the PUT does with them (Hevy OpenAPI,
+# PutRoutinesRequestBody/Exercise/Set). Writable fields are copied when present;
+# read-only ones are dropped, since the PUT rejects them.
+ROUTINE_WRITABLE = ("title", "folder_id", "notes", "exercises")
+ROUTINE_READ_ONLY = frozenset({"id", "created_at", "updated_at"})
+EXERCISE_WRITABLE = ("exercise_template_id", "superset_id", "rest_seconds", "notes", "sets")
+EXERCISE_READ_ONLY = frozenset({"index", "title"})
+SET_WRITABLE = ("type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range")
+SET_READ_ONLY = frozenset({"index"})
+
+WARMUP = "warmup"
+
+
+class RoutineEditError(ValueError):
+    """A routine edit cannot be made as asked; nothing was written."""
+
+
+class RoutineNotFoundError(RoutineEditError):
+    """No routine has the requested title."""
+
+
+class ExerciseNotFoundError(RoutineEditError):
+    """No exercise, or more than one, matches the requested name."""
+
+
+class UnknownRoutineFieldError(RoutineEditError):
+    """The GET holds a field this module does not know, so the PUT could lose it."""
+
+
+@dataclass(frozen=True)
+class ExerciseChange:
+    """What to change in one exercise; ``None`` leaves a field as it is.
+
+    Loads and repetitions apply to the working sets only: warm-up sets keep theirs.
+    """
+
+    weight_kg: float | None = None
+    reps: int | None = None
+    rep_range: tuple[int, int] | None = None
+    notes: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.reps is not None and self.rep_range is not None:
+            raise RoutineEditError("give either a rep count or a rep range, not both")
+
+    @property
+    def is_empty(self) -> bool:
+        """True when the change would leave the exercise as it is."""
+        return self == ExerciseChange()
+
+
+@dataclass(frozen=True)
+class RoutineEdit:
+    """The outcome of ``set`` or ``restore``."""
+
+    title: str
+    changes: list[str]
+    backup_id: int | None
+    """The backup of the routine before the write; ``None`` on a dry run or when nothing changed."""
+
+
+class RoutineEditor:
+    """Reads, changes and restores Hevy routines, backing each one up before a write."""
+
+    def __init__(
+        self,
+        client: HevyClient,
+        backups: RoutineBackupRepository,
+        now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    ) -> None:
+        """
+        @param client: Hevy client.
+        @param backups: Where routines are copied before a write.
+        @param now: Clock for the backup time; injected so tests are repeatable.
+        """
+        self._client = client
+        self._backups = backups
+        self._now = now
+
+    def routine(self, title: str) -> dict[str, Any]:
+        """A routine by title, as Hevy holds it now.
+
+        @param title: Routine title, matched ignoring case.
+        @return: The routine object of ``GET /v1/routines/{id}``.
+        @throws RoutineNotFoundError: If no routine has that title.
+        """
+        wanted = title.strip().casefold()
+        routines = HevyService(self._client).routines()
+        matches = [r for r in routines if (r.get("title") or "").strip().casefold() == wanted]
+        if not matches:
+            names = ", ".join(repr(r.get("title")) for r in routines) or "none"
+            raise RoutineNotFoundError(f"no routine titled {title!r}; routines: {names}")
+        return self._client.get_routine(matches[0]["id"])["routine"]
+
+    def set(self, title: str, exercise: str, change: ExerciseChange, dry_run: bool = False) -> RoutineEdit:
+        """Change one exercise of a routine and write the whole routine back.
+
+        @param title: Routine title, matched ignoring case.
+        @param exercise: Part of the exercise title (ignoring case), or its position as ``show`` prints it (1, 2, ...).
+        @param change: The fields to change.
+        @param dry_run: Compute and return the changes without backing up or writing.
+        @return: The changes (from Hevy's answer after a write) and the backup id.
+        @throws RoutineNotFoundError: If no routine has that title.
+        @throws ExerciseNotFoundError: If no exercise, or more than one, matches.
+        @throws UnknownRoutineFieldError: If the routine holds a field this module does not know.
+        """
+        before = self.routine(title)
+        after = copy.deepcopy(before)
+        _apply(_find_exercise(after, exercise), change)
+        return self._write(before, after, dry_run)
+
+    def restore(self, backup_id: int, dry_run: bool = False) -> RoutineEdit:
+        """Put a routine back as a backup saved it; the routine as it is now is backed up first.
+
+        @param backup_id: The backup's id.
+        @param dry_run: Compute and return the changes without backing up or writing.
+        @return: The changes (from Hevy's answer after a write) and the id of the new backup.
+        @throws BackupNotFoundError: If no backup has that id.
+        @throws UnknownRoutineFieldError: If the backup holds a field this module does not know.
+        """
+        saved = self._backups.get(backup_id)
+        current = self._client.get_routine(saved.routine_id)["routine"]
+        return self._write(current, saved.routine, dry_run)
+
+    def _write(self, before: dict[str, Any], after: dict[str, Any], dry_run: bool) -> RoutineEdit:
+        payload = put_payload(after)  # first: an unknown field stops everything, dry run included
+        planned = routine_diff(before, after)
+        if dry_run or not planned:
+            return RoutineEdit(before["title"], planned, None)
+        backup_id = self._backups.save(before, self._now())
+        answer = self._client.update_routine(before["id"], payload)
+        return RoutineEdit(before["title"], routine_diff(before, _answered_routine(answer)), backup_id)
+
+
+def put_payload(routine: dict[str, Any]) -> dict[str, Any]:
+    """The body of ``PUT /v1/routines/{id}`` that leaves the routine as the GET returned it.
+
+    @param routine: The routine object of a GET (or of a backup).
+    @return: ``{"routine": {...}}`` with every writable field present in the GET.
+    @throws UnknownRoutineFieldError: If any object holds a field neither writable nor known read-only.
+    """
+    body = _writable(routine, ROUTINE_WRITABLE, ROUTINE_READ_ONLY, "routine")
+    exercises = []
+    for i, exercise in enumerate(routine.get("exercises") or []):
+        where = f"exercise {i + 1}"
+        out = _writable(exercise, EXERCISE_WRITABLE, EXERCISE_READ_ONLY, where)
+        out["sets"] = [
+            _writable(s, SET_WRITABLE, SET_READ_ONLY, f"{where}, set {j + 1}")
+            for j, s in enumerate(exercise.get("sets") or [])
+        ]
+        exercises.append(out)
+    body["exercises"] = exercises
+    return {"routine": body}
+
+
+def _writable(raw: dict[str, Any], writable: tuple[str, ...], read_only: frozenset[str], where: str) -> dict[str, Any]:
+    unknown = sorted(set(raw) - set(writable) - read_only)
+    if unknown:
+        raise UnknownRoutineFieldError(
+            f"{where} holds field(s) {', '.join(unknown)} unknown to pt: a PUT could lose them, nothing written"
+        )
+    # The PUT rejects "rep_range": null (seen on warm-up sets), so a null range is left out.
+    return {k: raw[k] for k in writable if k in raw and not (k == "rep_range" and raw[k] is None)}
+
+
+def _find_exercise(routine: dict[str, Any], name: str) -> dict[str, Any]:
+    exercises = routine.get("exercises") or []
+    listing = "; ".join(f"{i + 1}. {e.get('title')}" for i, e in enumerate(exercises))
+    if name.strip().isdigit():
+        position = int(name)
+        if not 1 <= position <= len(exercises):
+            raise ExerciseNotFoundError(f"no exercise at position {position}; exercises: {listing}")
+        return exercises[position - 1]
+    wanted = name.strip().casefold()
+    titles = [(e.get("title") or "").casefold() for e in exercises]
+    exact = [e for e, t in zip(exercises, titles) if t == wanted]
+    matches = exact or [e for e, t in zip(exercises, titles) if wanted in t]
+    if len(matches) != 1:
+        problem = "no exercise matches" if not matches else "more than one exercise matches"
+        raise ExerciseNotFoundError(f"{problem} {name!r} (give its position instead); exercises: {listing}")
+    return matches[0]
+
+
+def _apply(exercise: dict[str, Any], change: ExerciseChange) -> None:
+    if change.notes is not None:
+        exercise["notes"] = change.notes or None
+    for s in exercise.get("sets") or []:
+        if s.get("type") == WARMUP:
+            continue
+        if change.weight_kg is not None:
+            s["weight_kg"] = change.weight_kg
+        if change.reps is not None:
+            s["reps"] = change.reps
+            s.pop("rep_range", None)
+        if change.rep_range is not None:
+            s["reps"] = None
+            s["rep_range"] = {"start": change.rep_range[0], "end": change.rep_range[1]}
+
+
+def _answered_routine(answer: dict[str, Any]) -> dict[str, Any]:
+    # The PUT answers {"routine": [routine]} although its OpenAPI says {"routine": routine}.
+    routine = answer["routine"]
+    return routine[0] if isinstance(routine, list) else routine
+
+
+def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    """What differs between two versions of a routine, one line per exercise field.
+
+    Exercises are compared by position; set values read set by set, e.g.
+    ``Incline Bench Press (Dumbbell): weight 24/24/22 → 25/25/25 kg``.
+
+    @param before: Routine object before.
+    @param after: Routine object after.
+    @return: Lines of text; empty when the PUT fields are the same.
+    """
+    lines: list[str] = []
+    if before.get("title") != after.get("title"):
+        lines.append(f"title: {before.get('title')!r} → {after.get('title')!r}")
+    old_list = before.get("exercises") or []
+    new_list = after.get("exercises") or []
+    for i in range(max(len(old_list), len(new_list))):
+        old = old_list[i] if i < len(old_list) else None
+        new = new_list[i] if i < len(new_list) else None
+        if old is None or new is None or old.get("exercise_template_id") != new.get("exercise_template_id"):
+            lines.append(f"{i + 1}. {_title(old)} → {_title(new)}")
+            continue
+        lines.extend(f"{new.get('title')}: {line}" for line in _exercise_diff(old, new))
+    return lines
+
+
+def _title(exercise: dict[str, Any] | None) -> str:
+    return "(none)" if exercise is None else str(exercise.get("title"))
+
+
+def _exercise_diff(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    lines = []
+    for label, show in _SET_VIEWS:
+        a = "/".join(show(s) for s in old.get("sets") or [])
+        b = "/".join(show(s) for s in new.get("sets") or [])
+        if a != b:
+            lines.append(f"{label} {a} → {b}" + (" kg" if label == "weight" else ""))
+    for key, label in (("rest_seconds", "rest"), ("superset_id", "superset"), ("notes", "note")):
+        if old.get(key) != new.get(key):
+            lines.append(f"{label} {old.get(key)!r} → {new.get(key)!r}" if key == "notes" else f"{label} {old.get(key)} → {new.get(key)}")
+    old_rest = [_writable(s, SET_WRITABLE, SET_READ_ONLY, "set") for s in old.get("sets") or []]
+    new_rest = [_writable(s, SET_WRITABLE, SET_READ_ONLY, "set") for s in new.get("sets") or []]
+    if not lines and old_rest != new_rest:
+        lines.append("other set values changed")
+    return lines
+
+
+def _number(value: Any) -> str:
+    return "-" if value is None else f"{value:g}"
+
+
+def set_target(s: dict[str, Any]) -> str:
+    """The repetitions a set asks for: a range ``6-8``, a count ``20``, or ``-``.
+
+    @param s: One set of a routine exercise.
+    @return: Text.
+    """
+    rep_range = s.get("rep_range")
+    if rep_range:
+        return f"{_number(rep_range.get('start'))}-{_number(rep_range.get('end'))}"
+    return _number(s.get("reps"))
+
+
+_SET_VIEWS: tuple[tuple[str, Callable[[dict[str, Any]], str]], ...] = (
+    ("sets", lambda s: str(s.get("type"))),
+    ("weight", lambda s: _number(s.get("weight_kg"))),
+    ("reps", set_target),
+)

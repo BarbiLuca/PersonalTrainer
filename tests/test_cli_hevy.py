@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 import pytest
@@ -99,3 +100,156 @@ def test_main_maps_hevy_api_error_to_exit_code_5(monkeypatch, capsys):
     monkeypatch.setattr(hevy_cli, "_run_hevy", raise_api_error)
     assert cli_module.main(["workouts"]) == 5
     assert "Remote service error" in capsys.readouterr().err
+
+
+# --- hevy routine show|set|backups|restore -------------------------------------------------
+
+from zoneinfo import ZoneInfo  # noqa: E402
+
+from tests.test_hevy_routines import make_editor  # noqa: E402
+
+ROME = ZoneInfo("Europe/Rome")
+
+
+def routine_args(*argv):
+    return build_parser().parse_args(["hevy", "routine", *argv])
+
+
+def test_run_routine_show_prints_sets_rest_supersets_and_notes(tmp_path, capsys):
+    editor, _, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_show(routine_args("show", "Seduta B"), editor, tz=ROME) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B (ae872352-e3d9-45ef-ab2c-30494e0cfc99), updated 2026-10-19 15:15",
+        "1. Band Pullaparts  rest 30 s",
+        "   warmup 20",
+        "   note: Riscaldamento con power band.",
+        "2. Incline Bench Press (Dumbbell)  rest 120 s",
+        "   warmup 12 kg × 10 | 24 kg × 6-8 | 24 kg × 6-8 | 22 kg × 6-8",
+        "   note: Carico per manubrio. +2 kg a 3x8.",
+        "3. Seated Row (Machine)  rest 90 s  superset 1",
+        "   66 kg × 6-8 | 68 kg × 6-8 | 70 kg × 6-8",
+        "   note: Low Row Biostrength.",
+        "4. Romanian Deadlift (Dumbbell)  rest 60 s  superset 1",
+        "   24 kg × 10-12 | 24 kg × 10-12 | 24 kg × 10-12",
+        "   note: Schiena neutra.",
+    ]
+
+
+def test_run_routine_show_json_prints_the_routine_as_hevy_holds_it(tmp_path, capsys):
+    from tests.test_hevy_routines import seduta_b
+
+    editor, _, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_show(routine_args("show", "Seduta B", "--json"), editor) == 0
+
+    assert json.loads(capsys.readouterr().out) == seduta_b()
+
+
+def test_run_routine_set_prints_the_diff_and_the_backup_id(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args("set", "Seduta B", "--exercise", "incline", "--weight", "25", "--reps", "6-8")
+    assert hevy_cli.run_routine_set(args, editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, written to Hevy:",
+        "  Incline Bench Press (Dumbbell): weight 12/24/24/22 → 12/25/25/25 kg",
+        "Backup 1 holds the routine as it was: pt hevy routine restore 1",
+    ]
+    assert len(client.puts) == 1
+
+
+def test_run_routine_set_dry_run_says_nothing_was_written(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args("set", "Seduta B", "--exercise", "2", "--note", "Nuova nota.", "--dry-run")
+    assert hevy_cli.run_routine_set(args, editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, dry run (nothing written):",
+        "  Incline Bench Press (Dumbbell): note 'Carico per manubrio. +2 kg a 3x8.' → 'Nuova nota.'",
+    ]
+    assert client.puts == []
+
+
+def test_run_routine_set_with_nothing_to_change(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_set(routine_args("set", "Seduta B", "--exercise", "4", "--weight", "24"), editor) == 0
+
+    assert capsys.readouterr().out.strip() == "Seduta B: nothing to change, nothing written."
+    assert client.puts == []
+
+
+def test_run_routine_set_ambiguous_exercise_exits_2(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args("set", "Seduta B", "--exercise", "dumbbell", "--weight", "25")
+    assert hevy_cli.run_routine_set(args, editor) == 2
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "more than one exercise matches 'dumbbell'" in captured.err
+    assert client.puts == []
+
+
+def test_routine_set_needs_a_change():
+    import personal_trainer.cli as cli_module
+
+    with pytest.raises(SystemExit) as caught:
+        cli_module.main(["hevy", "routine", "set", "Seduta B", "--exercise", "incline"])
+    assert caught.value.code == 2
+
+
+@pytest.mark.parametrize("reps", ["0", "8-6", "a-b", "6-"])
+def test_routine_set_rejects_bad_reps(reps):
+    with pytest.raises(SystemExit):
+        routine_args("set", "Seduta B", "--exercise", "incline", "--reps", reps)
+
+
+def test_run_routine_backups_lists_newest_first(tmp_path, capsys):
+    editor, _, backups = make_editor(tmp_path)
+    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
+    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=26))
+
+    assert hevy_cli.run_routine_backups(routine_args("backups", "seduta b"), backups, tz=ROME) == 0
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ["backup_id", "saved_at", "title", "routine_id", "exercises"]
+    assert lines[2].split() == ["2", "2026-10-20", "20:30", "Seduta", "B", "ae872352-e3d9-45ef-ab2c-30494e0cfc99", "4"]
+    assert lines[3].split()[0] == "1"
+
+
+def test_run_routine_backups_json_holds_the_whole_routine(tmp_path, capsys):
+    from tests.test_hevy_routines import seduta_b
+
+    editor, _, backups = make_editor(tmp_path)
+    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
+
+    assert hevy_cli.run_routine_backups(routine_args("backups", "--json"), backups) == 0
+
+    [row] = json.loads(capsys.readouterr().out)
+    assert row["backup_id"] == 1 and row["routine"] == seduta_b()
+
+
+def test_run_routine_restore_prints_the_diff_and_the_new_backup(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+    editor.set("Seduta B", "incline", hevy_cli.ExerciseChange(weight_kg=25))
+
+    assert hevy_cli.run_routine_restore(routine_args("restore", "1"), editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, written to Hevy:",
+        "  Incline Bench Press (Dumbbell): weight 12/25/25/25 → 12/24/24/22 kg",
+        "Backup 2 holds the routine as it was: pt hevy routine restore 2",
+    ]
+
+
+def test_run_routine_restore_unknown_backup_exits_2(tmp_path, capsys):
+    editor, _, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_restore(routine_args("restore", "7"), editor) == 2
+    assert "no routine backup with id 7" in capsys.readouterr().err
+

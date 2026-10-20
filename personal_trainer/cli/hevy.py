@@ -1,22 +1,29 @@
-"""Hevy commands: ``workouts``, which also reads the older Technogym history with ``--source technogym``."""
+"""Hevy commands: ``workouts``, which also reads the older Technogym history with ``--source technogym``,
+and ``hevy routine show|set|backups|restore``."""
 
 from __future__ import annotations
 
 import argparse
-from datetime import date, tzinfo
-from typing import Sequence
+import sys
+from datetime import date, datetime, tzinfo
+from typing import Any, Sequence
 
 from personal_trainer.cli import technogym
 from personal_trainer.cli.common import (
     add_command,
     add_range_options,
+    UsageError,
     cell,
+    dump_json,
     remote_errors_to_exit_codes,
+    render_grid,
     resolve_range,
     to_json,
 )
-from personal_trainer.config import load_hevy_settings
+from personal_trainer.config import load_database_path, load_hevy_settings
+from personal_trainer.hevy.backups import BackupNotFoundError, RoutineBackup, RoutineBackupRepository
 from personal_trainer.hevy.client import HevyClient
+from personal_trainer.hevy.routines import ExerciseChange, RoutineEdit, RoutineEditError, RoutineEditor, set_target
 from personal_trainer.hevy.service import HevyService
 from personal_trainer.technogym.models import WorkoutSession, WorkSet
 
@@ -24,7 +31,7 @@ WORKOUT_SOURCES = ("hevy", "technogym")
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
-    """Register ``workouts``.
+    """Register ``workouts`` and ``hevy``.
 
     @param sub: Subparsers of the root parser.
     """
@@ -43,6 +50,121 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         help="Workout tracker to read from: hevy (default, from 2026-09-22) or technogym (older history).",
     )
     cmd.set_defaults(handler=remote_errors_to_exit_codes(_handle_workouts))
+    _add_hevy_commands(sub)
+
+
+def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
+    hevy = add_command(sub, "hevy", "Hevy routines (the gym programme). Subcommands: routine.")
+    hevy_sub = hevy.add_subparsers(
+        dest="hevy_command", required=True, metavar="<subcommand>", help="Run 'pt hevy <subcommand> --help' for its options."
+    )
+    routine = add_command(
+        hevy_sub,
+        "routine",
+        "Show and change Hevy routines. Every write backs up the whole routine first in personal_trainer.db "
+        "(the main clone's, from a worktree too: run with the sandbox disabled there). Subcommands: show, set, backups, restore.",
+    )
+    routine_sub = routine.add_subparsers(
+        dest="routine_command",
+        required=True,
+        metavar="<subcommand>",
+        help="Run 'pt hevy routine <subcommand> --help' for its options.",
+    )
+
+    show = add_command(
+        routine_sub,
+        "show",
+        "Show a routine as Hevy holds it: per exercise, in order, its position, rest and superset, then its sets "
+        "('warmup' marks a warm-up set; load per set, reps as a range 6-8 or a count) and its note. "
+        "--json prints the routine object of the Hevy API, every field included.",
+        'pt hevy routine show "Seduta B"\n  pt hevy routine show "Seduta B" --json',
+    )
+    show.add_argument("routine", metavar="ROUTINE", help="Routine title, ignoring case.")
+    show.add_argument("--json", action="store_true", help="Print JSON instead of text.")
+    show.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_show))
+
+    change = add_command(
+        routine_sub,
+        "set",
+        "Change one exercise of a routine and leave everything else as it is: read the routine from Hevy, change only "
+        "the options given, back the routine up as it was, write the whole routine back (Hevy replaces it all), "
+        "print what changed and the backup id. --weight and --reps apply to the working sets, never to warm-up sets. "
+        "Writes by default; --dry-run prints the same changes and writes nothing. A routine or exercise that does not "
+        "match, or a field of the routine pt does not know (it could be lost), exits with code 2 and writes nothing.",
+        'pt hevy routine set "Seduta B" --exercise "incline bench" --weight 25 --dry-run\n'
+        '  pt hevy routine set "Seduta B" --exercise 3 --reps 8-10 --note "Uno scatto a 3x10."',
+    )
+    change.add_argument("routine", metavar="ROUTINE", help="Routine title, ignoring case.")
+    change.add_argument(
+        "--exercise",
+        required=True,
+        help="Part of the exercise title as Hevy names it (English, e.g. 'incline bench'), ignoring case, "
+        "or its position as 'show' prints it.",
+    )
+    change.add_argument("--weight", type=weight_kg, help="Load in kg of every working set, e.g. 25 or 22.5.")
+    change.add_argument(
+        "--reps", type=reps_target, help="Repetitions of every working set: a range START-END (e.g. 6-8) or a count (e.g. 12)."
+    )
+    change.add_argument("--note", help="New note of the exercise, replacing the old one ('' removes it).")
+    change.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
+    change.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_set))
+
+    backups = add_command(
+        routine_sub,
+        "backups",
+        "List the routine backups taken before each write, newest first: id, time (local), routine title and id, "
+        "exercise count. --json adds the whole routine of each backup.",
+        'pt hevy routine backups "Seduta B"',
+    )
+    backups.add_argument("routine", nargs="?", metavar="ROUTINE", help="Only this routine's backups (title, ignoring case).")
+    backups.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    backups.set_defaults(handler=_handle_routine_backups)
+
+    restore = add_command(
+        routine_sub,
+        "restore",
+        "Put a routine back as a backup holds it. The routine as it is now is backed up first, so a restore can be "
+        "undone with the new backup id it prints. --dry-run prints the changes and writes nothing; an unknown id "
+        "exits with code 2.",
+        "pt hevy routine restore 3 --dry-run",
+    )
+    restore.add_argument("backup_id", type=int, metavar="ID", help="Backup id, from 'pt hevy routine backups'.")
+    restore.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
+    restore.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_restore))
+
+
+def weight_kg(value: str) -> float:
+    """Check a ``--weight``; used as an argparse ``type``, so a bad one exits with code 2 before any call.
+
+    @param value: The load as typed, ``.`` or ``,`` as decimal separator.
+    @return: The load in kg.
+    @throws argparse.ArgumentTypeError: Not a number, or below 0.
+    """
+    try:
+        kg = float(value.replace(",", "."))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a load in kg") from exc
+    if kg < 0:
+        raise argparse.ArgumentTypeError(f"{value!r} is below 0 kg")
+    return kg
+
+
+def reps_target(value: str) -> int | tuple[int, int]:
+    """Check a ``--reps``; used as an argparse ``type``, so a bad one exits with code 2 before any call.
+
+    @param value: ``START-END`` or a count.
+    @return: The count, or ``(start, end)``.
+    @throws argparse.ArgumentTypeError: Not a positive count nor a range with start <= end.
+    """
+    start, sep, end = value.partition("-")
+    bounds = (start, end) if sep else (start,)
+    if not all(b.strip().isdigit() and int(b) > 0 for b in bounds):
+        raise argparse.ArgumentTypeError(f"{value!r} is neither a count (12) nor a range (6-8)")
+    if not sep:
+        return int(start)
+    if int(start) > int(end):
+        raise argparse.ArgumentTypeError(f"{value!r}: the range starts above its end")
+    return int(start), int(end)
 
 
 def _handle_workouts(args: argparse.Namespace) -> int:
@@ -55,6 +177,183 @@ def _handle_workouts(args: argparse.Namespace) -> int:
 def _run_hevy(start: date, end: date) -> list[WorkoutSession]:
     client = HevyClient(load_hevy_settings())
     return HevyService(client).workout_sessions(start, end)
+
+
+def _editor() -> RoutineEditor:
+    return RoutineEditor(HevyClient(load_hevy_settings()), RoutineBackupRepository(load_database_path()))
+
+
+def _handle_routine_show(args: argparse.Namespace) -> int:
+    return run_routine_show(args, _editor())
+
+
+def _handle_routine_set(args: argparse.Namespace) -> int:
+    exercise_change(args)  # first: a usage error exits 2 before the settings are read
+    return run_routine_set(args, _editor())
+
+
+def _handle_routine_backups(args: argparse.Namespace) -> int:
+    return run_routine_backups(args, RoutineBackupRepository(load_database_path()))
+
+
+def _handle_routine_restore(args: argparse.Namespace) -> int:
+    return run_routine_restore(args, _editor())
+
+
+def run_routine_show(args: argparse.Namespace, editor: RoutineEditor, tz: tzinfo | None = None) -> int:
+    """Handle ``hevy routine show``: print a routine as text or as the API's JSON.
+
+    @param args: Parsed CLI arguments for the ``hevy routine show`` command.
+    @param editor: Routine editor.
+    @param tz: Zone of the update time; ``None`` means the system's local zone.
+    @return: Process exit code: 0, or 2 when no routine has the title.
+    @throws HevyError: A read failed; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        routine = editor.routine(args.routine)
+    except RoutineEditError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print(dump_json(routine) if args.json else render_routine(routine, tz))
+    return 0
+
+
+def run_routine_set(args: argparse.Namespace, editor: RoutineEditor) -> int:
+    """Handle ``hevy routine set``: change one exercise, print the changes and the backup id.
+
+    @param args: Parsed CLI arguments for the ``hevy routine set`` command.
+    @param editor: Routine editor.
+    @return: Process exit code: 0, or 2 when the routine or exercise does not match or a field is unknown.
+    @throws UsageError: No change option given.
+    @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        edit = editor.set(args.routine, args.exercise, exercise_change(args), dry_run=args.dry_run)
+    except RoutineEditError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print(render_edit(edit, args.dry_run))
+    return 0
+
+
+def exercise_change(args: argparse.Namespace) -> ExerciseChange:
+    """The change asked by the options of ``hevy routine set``.
+
+    @param args: Parsed CLI arguments for the ``hevy routine set`` command.
+    @return: The change.
+    @throws UsageError: No change option given.
+    """
+    reps = args.reps if isinstance(args.reps, int) else None
+    rep_range = args.reps if isinstance(args.reps, tuple) else None
+    change = ExerciseChange(weight_kg=args.weight, reps=reps, rep_range=rep_range, notes=args.note)
+    if change.is_empty:
+        raise UsageError("give at least one of --weight, --reps, --note")
+    return change
+
+
+def run_routine_backups(args: argparse.Namespace, backups: RoutineBackupRepository, tz: tzinfo | None = None) -> int:
+    """Handle ``hevy routine backups``: list the backups, newest first.
+
+    @param args: Parsed CLI arguments for the ``hevy routine backups`` command.
+    @param backups: Backup storage.
+    @param tz: Zone of the backup times in the table; ``None`` means the system's local zone.
+    @return: Process exit code 0.
+    """
+    rows = backups.list(args.routine)
+    print(to_json(rows) if args.json else render_backups(rows, tz))
+    return 0
+
+
+def run_routine_restore(args: argparse.Namespace, editor: RoutineEditor) -> int:
+    """Handle ``hevy routine restore``: put a backup back, print the changes and the new backup id.
+
+    @param args: Parsed CLI arguments for the ``hevy routine restore`` command.
+    @param editor: Routine editor.
+    @return: Process exit code: 0, or 2 when the backup does not exist or holds an unknown field.
+    @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
+    """
+    try:
+        edit = editor.restore(args.backup_id, dry_run=args.dry_run)
+    except (BackupNotFoundError, RoutineEditError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print(render_edit(edit, args.dry_run))
+    return 0
+
+
+def render_edit(edit: RoutineEdit, dry_run: bool) -> str:
+    """Format the outcome of a routine write: the changes, then the backup to undo it with.
+
+    @param edit: Outcome of ``set`` or ``restore``.
+    @param dry_run: Whether nothing was written on purpose.
+    @return: Text.
+    """
+    if dry_run:
+        head = f"{edit.title}, dry run (nothing written):"
+    elif edit.backup_id is None:
+        return f"{edit.title}: nothing to change, nothing written."
+    elif not edit.changes:
+        head = f"{edit.title}, written to Hevy, but its answer shows no change:"
+    else:
+        head = f"{edit.title}, written to Hevy:"
+    lines = [head, *(f"  {c}" for c in edit.changes)]
+    if edit.backup_id is not None:
+        lines.append(f"Backup {edit.backup_id} holds the routine as it was: pt hevy routine restore {edit.backup_id}")
+    return "\n".join(lines)
+
+
+def render_routine(routine: dict[str, Any], tz: tzinfo | None = None) -> str:
+    """Format a routine: a header, then per exercise its position, rest, superset, sets and note.
+
+    @param routine: Routine object of the Hevy API.
+    @param tz: Zone of the update time; ``None`` means the system's local zone.
+    @return: Text.
+    """
+    updated = routine.get("updated_at")
+    when = f", updated {datetime.fromisoformat(updated).astimezone(tz):%Y-%m-%d %H:%M}" if updated else ""
+    out = [f"{routine.get('title')} ({routine.get('id')}){when}"]
+    for i, e in enumerate(routine.get("exercises") or []):
+        head = f"{i + 1}. {e.get('title')}"
+        if e.get("rest_seconds") is not None:
+            head += f"  rest {e['rest_seconds']} s"
+        if e.get("superset_id") is not None:
+            head += f"  superset {e['superset_id']}"
+        out.append(head)
+        out.append("   " + (" | ".join(_routine_set(s) for s in e.get("sets") or []) or "(no sets)"))
+        if e.get("notes"):
+            out.append(f"   note: {e['notes']}")
+    return "\n".join(out)
+
+
+def _routine_set(s: dict[str, Any]) -> str:
+    parts = [] if s.get("type") == "normal" else [str(s.get("type"))]
+    target = set_target(s)
+    if s.get("weight_kg") is not None:
+        parts.append(f"{s['weight_kg']:g} kg × {target}")
+    elif target != "-":
+        parts.append(target)
+    if s.get("duration_seconds") is not None:
+        parts.append(f"{s['duration_seconds']} s")
+    if s.get("distance_meters") is not None:
+        parts.append(f"{s['distance_meters']} m")
+    return " ".join(parts) or "-"
+
+
+def render_backups(rows: Sequence[RoutineBackup], tz: tzinfo | None = None) -> str:
+    """Format routine backups as a table, one row each, the routine itself left out.
+
+    @param rows: Backups.
+    @param tz: Zone of the backup times; ``None`` means the system's local zone.
+    @return: Table text, or a placeholder line when there are none.
+    """
+    if not rows:
+        return "(no data)"
+    names = ["backup_id", "saved_at", "title", "routine_id", "exercises"]
+    cells = [
+        [str(b.backup_id), f"{b.saved_at.astimezone(tz):%Y-%m-%d %H:%M}", b.title, b.routine_id, str(len(b.routine.get("exercises") or []))]
+        for b in rows
+    ]
+    return render_grid(names, cells)
 
 
 def render_workouts(sessions: Sequence[WorkoutSession], tz: tzinfo | None = None) -> str:
