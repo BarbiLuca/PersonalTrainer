@@ -114,7 +114,16 @@ def render_table(rows: Sequence[DataclassInstance], skip: Collection[str] = ()) 
     if not rows:
         return "(no data)"
     names = [f.name for f in fields(rows[0]) if f.name not in skip]
-    cells = [[cell(getattr(r, n)) for n in names] for r in rows]
+    return render_grid(names, [[cell(getattr(r, n)) for n in names] for r in rows])
+
+
+def render_grid(names: Sequence[str], cells: Sequence[Sequence[str]]) -> str:
+    """Format a header and rows of text cells as an aligned text table.
+
+    @param names: Column names.
+    @param cells: One list of cell texts per row, in the order of ``names``.
+    @return: Table text with a dashed line under the header.
+    """
     widths = [max(len(n), *(len(c[i]) for c in cells)) for i, n in enumerate(names)]
     line = lambda values: "  ".join(v.ljust(w) for v, w in zip(values, widths))  # noqa: E731
     return "\n".join([line(names), line(["-" * w for w in widths]), *(line(c) for c in cells)])
@@ -124,10 +133,10 @@ def cell(value: object) -> str:
     """Format one value for a text column.
 
     @param value: Any value.
-    @return: ``-`` for ``None``, the items of a tuple joined by commas, else the value as text.
+    @return: ``-`` for ``None`` or an empty tuple, the items of a tuple joined by ", ", else the value as text.
     """
     if isinstance(value, tuple):
-        return ", ".join(str(item) for item in value)
+        return ", ".join(str(item) for item in value) or "-"
     return "-" if value is None else str(value)
 
 

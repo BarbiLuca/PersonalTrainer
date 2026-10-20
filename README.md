@@ -96,7 +96,7 @@ command from. Values are stored in plain text: keep the file private.
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
 | `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search\|product\|recipe`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
 | `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search` and `grocy product add --ean`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
@@ -183,9 +183,16 @@ pt() {
 # entries and the supplements of plan_inputs.yaml left out; typical amount, values per
 # 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
 .venv/bin/python -m personal_trainer.cli foods usual [--days 28] [--match "pollo"] [--kind product|recipe] [--json]
-# YAZIO products by name, best match first: brand, id, language, values per 100 g (ml);
-# languages are mixed, pick the Italian product yourself
+# YAZIO products by name, best match first: brand, id, language, values per 100 g (ml),
+# EANs (one more YAZIO call per result, about 2 s for 50); languages are mixed, pick the
+# Italian product yourself
 .venv/bin/python -m personal_trainer.cli yazio search "zucchine" [--json]
+# YAZIO products by id (food_id of `meals --json`, yazio_id of a Grocy product): values
+# per 100 g (ml) with fibre, sugars, saturated fat and salt, EANs, servings
+.venv/bin/python -m personal_trainer.cli yazio product ID [ID ...] [--json]
+# A YAZIO recipe by id: portions, cooked grams per portion (none for real portions),
+# values per portion and per 100 g cooked, ingredients
+.venv/bin/python -m personal_trainer.cli yazio recipe ID [--json]
 # `log` and `diary write` run `grocy sync` (below) after a successful write; a sync
 # failure prints what to run next (`pt grocy sync`, or the recount `grocy sync` itself
 # would ask for) and leaves the exit code of the write as it is
@@ -359,11 +366,11 @@ clone, commit, and `git pull` in the others.
 - **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
   once, but appear in the app's meal lists only after logging out of YAZIO and back in.
   Closing the app or switching day is not enough.
-- **`meals` and `diary write` assume a way of logging your own recipes.** The
+- **`meals`, `diary write` and `yazio recipe` assume a way of logging your own recipes.** The
   "cooked-weight method": ingredients weighed raw, the cooked dish weighed, and the
   recipe's portion count set to the cooked grams, so 1 portion = 1 g eaten; dishes over
-  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. Both commands infer
-  which one applies from the cooked/raw ratio. Recipes logged with normal portions (e.g.
+  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. The three commands infer
+  which one applies from the cooked/raw ratio (`yazio recipe` prints the result). Recipes logged with normal portions (e.g.
   "4 slices") are shown in portions, not grams, which is correct but less useful, and
   `diary write` takes them only in portions.
 - **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a

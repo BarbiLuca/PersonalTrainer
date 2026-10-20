@@ -12,7 +12,7 @@ The terms are those of `GLOSSARY.md`.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - **Sandbox** ("Sandbox" in `CLAUDE.md`): YAZIO calls always fail inside it, so `pt
-  meals`, `pt goals`, `pt yazio search`, `pt diary write|delete` and the product creation
+  meals`, `pt goals`, `pt yazio search|product`, `pt diary write|delete` and the product creation
   of step 8 with `--ean` always run with the sandbox disabled. In a git worktree, the
   commands that write the database run with it disabled too: `pt catalog sync`, `pt
   grocy sync`, and the sync `diary write` runs.
@@ -118,6 +118,9 @@ Every ingredient gets the YAZIO product its grams will be logged with, and value
 | a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | its row of `pt foods usual --json` (values per its `per`), or the product `description` |
 | a packaged catalogue product with an EAN | found in step 8 by `grocy product add --ean` | the catalogue row |
 | a loose food (no EAN, or `variable_weight` 1) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
+
+A pantry product with `yazio_id` that the 28-day diary lacks takes its values from `pt
+yazio product <yazio_id>`.
 
 Water, salt, pepper and spices without kcal stay in the steps, out of the ingredient
 list: the Grocy recipe takes only pantry products. Every cooking fat and condiment with

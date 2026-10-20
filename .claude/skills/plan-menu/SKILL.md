@@ -154,7 +154,9 @@ confirmed ride with neither km nor time).
 - **Foods**: usual foods, products at home (one with grams at most those grams; a short
   one at most what the person said is left), the foods the person named in step 3, and
   catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
-  diary or the `yazio_id` of its product. A **no-id food** has neither: a named food never logged, or a
+  diary or the `yazio_id` of its product. A food with an id that is not a usual food
+  (e.g. a product at home not eaten in the 28 days) takes its values from `pt yazio
+  product <id>`, or `pt yazio recipe <id>` for a recipe. A **no-id food** has neither: a named food never logged, or a
   catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
   quick entry. Its values per 100 g come from its catalogue row, a product `description`, the

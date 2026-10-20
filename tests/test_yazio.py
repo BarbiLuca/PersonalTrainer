@@ -4,7 +4,15 @@ import pytest
 
 from personal_trainer.config import YazioSearchSettings, YazioSettings
 from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient, YazioNotFoundError
-from personal_trainer.yazio.models import DailyGoals, DailyIntake, ProductCandidate
+from personal_trainer.yazio.models import (
+    DailyGoals,
+    DailyIntake,
+    Ingredient,
+    NutrientValues,
+    ProductCandidate,
+    ProductDetail,
+    Serving,
+)
 from personal_trainer.yazio.service import YazioService
 
 SETTINGS = YazioSettings(login="me@example.com", password="pw")
@@ -988,3 +996,143 @@ def test_preview_plan_validates_like_write_plan_before_reading_the_goals():
         YazioService(client).preview_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY)
     assert raised.value.problems == ["entry 1: snack of 2026-10-08 already has entries; pass --allow-filled to add to it"]
     assert client.goal_days == [] and client.added == []
+
+
+# Real product detail read on 2026-10-20: nutrients per base unit, ``servings`` in base units.
+ALMONDS_ID = "c08be6af-6eef-4b37-8fe7-cd1bdff0d8cd"
+RAW_ALMONDS = {
+    "name": "mandorle tostate salate coop", "is_verified": False, "is_private": False, "is_deleted": False,
+    "has_ean": True, "category": "seeds", "producer": "Coop",
+    "nutrients": {
+        "energy.energy": 6.23, "nutrient.carb": 0.1, "nutrient.dietaryfiber": 0.11, "nutrient.fat": 0.53,
+        "nutrient.protein": 0.21, "nutrient.salt": 0.012, "nutrient.saturated": 0.040999999999999995, "nutrient.sugar": 0.049,
+    },
+    "updated_at": None, "servings": [{"serving": "portion", "amount": 100.0}], "base_unit": "g",
+    "eans": ["8001120712981"], "language": "it", "countries": ["IT"],
+}
+
+
+class FoodClient:
+    """Serves product and recipe details by id; an unknown id answers 404 like YAZIO."""
+
+    def __init__(self, products=None, recipes=None):
+        self.products, self.recipes = products or {}, recipes or {}
+
+    def get_product(self, product_id):
+        if product_id not in self.products:
+            raise YazioNotFoundError(f"YAZIO has nothing at /products/{product_id}")
+        return self.products[product_id]
+
+    def get_recipe(self, recipe_id):
+        if recipe_id not in self.recipes:
+            raise YazioNotFoundError(f"YAZIO has nothing at /recipes/{recipe_id}")
+        return self.recipes[recipe_id]
+
+
+def test_product_gives_values_per_100_base_units_eans_and_servings():
+    product = YazioService(FoodClient(products={ALMONDS_ID: RAW_ALMONDS})).product(ALMONDS_ID)
+    assert product == ProductDetail(
+        name="mandorle tostate salate coop", brand="Coop", product_id=ALMONDS_ID, eans=("8001120712981",),
+        base_unit="g", verified=False, kcal=623, protein_g=21.0, carb_g=10.0, fat_g=53.0,
+        fibre_g=11.0, sugars_g=4.9, saturated_fat_g=4.1, salt_g=1.2, servings=(Serving("portion", 100.0),),
+    )
+
+
+def test_product_leaves_a_nutrient_yazio_lacks_as_none_and_keeps_a_real_zero():
+    # Real detail read on 2026-10-20: no sugar nor saturated fat, carbs and fibre a real 0, no EAN, no serving.
+    chicken_id = "a33799e2-becf-11e6-b7cb-e0071b8a8723"
+    raw = {
+        "name": "Petto di pollo crudo", "is_verified": True, "producer": "Pollo", "base_unit": "g",
+        "nutrients": {
+            "energy.energy": 1.0, "nutrient.carb": 0.0, "nutrient.dietaryfiber": 0.0, "nutrient.fat": 0.008,
+            "nutrient.protein": 0.233, "nutrient.salt": 0.003,
+        },
+        "servings": [], "eans": [],
+    }
+    product = YazioService(FoodClient(products={chicken_id: raw})).product(chicken_id)
+    assert (product.kcal, product.protein_g, product.carb_g, product.fat_g) == (100, 23.3, 0.0, 0.8)
+    assert (product.fibre_g, product.sugars_g, product.saturated_fat_g, product.salt_g) == (0.0, None, None, 0.3)
+    assert (product.eans, product.servings, product.verified) == ((), (), True)
+    assert str(product.carb_g) == "0.0"
+
+
+def test_product_raises_not_found_for_an_unknown_id():
+    with pytest.raises(YazioNotFoundError):
+        YazioService(FoodClient()).product(ALMONDS_ID)
+
+
+# Real recipe read on 2026-10-20: nutrients per ONE portion; 102 portions from 1175 g raw,
+# so one portion stands for 10 g cooked (1020 g cooked, yield 0.87).
+BATATE_ID = "03c0cfea-ad48-4a8e-bb60-c6922bf418bc"
+RAW_BATATE = {
+    "id": BATATE_ID, "yazio_id": None, "locale": "it", "name": "Torta di batate", "portion_count": 102,
+    "nutrients": {
+        "energy.energy": 11.379901960784315, "mineral.calcium": 0.0014411764705882352, "nutrient.carb": 2.424509803921569,
+        "nutrient.dietaryfiber": 0.20710784313725492, "nutrient.fat": 0.06769607843137256, "nutrient.protein": 0.6763725490196077,
+        "nutrient.salt": 0.020245098039215686, "nutrient.saturated": 0.01215686274509804, "nutrient.sugar": 0.6226960784313725,
+    },
+    "image": None,
+    "servings": [
+        {"producer": "Coop gli spesotti", "name": "UVA sultanina", "amount": 50.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "363fa050-f9c4-44ea-9e46-c83331eeaf2c"},
+        {"producer": "Le Naturelle", "name": "Albume d'uovo", "amount": 500.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "a6051de8-becf-11e6-982e-e0071b8a8723"},
+        {"producer": "Prozis", "name": "Farina di Avena Istantanea al biscotto", "amount": 85.0, "serving": None,
+         "serving_quantity": None, "base_unit": "g", "note": None, "product_id": "2a766acc-1c86-4ee0-8b1f-86b87e887beb"},
+        {"producer": "Truvia (Eridania)", "name": "Truvia - il dolcificante alle foglie di stevia", "amount": 50.0,
+         "serving": None, "serving_quantity": None, "base_unit": "g", "note": None, "product_id": "a741dbec-becf-11e6-934b-e0071b8a8723"},
+        {"producer": "Patate americane", "name": "Patate dolci", "amount": 490.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "976235bb-d3a6-4aaf-bfbd-2ec6217b41fd"},
+    ],
+    "instructions": [], "is_yazio_recipe": False, "available_since": None, "is_pro_recipe": True,
+}
+
+
+def test_recipe_in_cooked_grams_gives_values_per_portion_and_per_100_g_cooked():
+    recipe = YazioService(FoodClient(recipes={BATATE_ID: RAW_BATATE})).recipe(BATATE_ID)
+    assert (recipe.recipe_id, recipe.name, recipe.portion_count) == (BATATE_ID, "Torta di batate", 102)
+    assert (recipe.grams_per_portion, recipe.cooked_g) == (10, 1020)
+    assert recipe.per_portion == NutrientValues(
+        kcal=11, protein_g=0.7, carb_g=2.4, fat_g=0.1, fibre_g=0.2, sugars_g=0.6, saturated_fat_g=0.0, salt_g=0.0,
+    )
+    assert recipe.per_100g_cooked == NutrientValues(
+        kcal=114, protein_g=6.8, carb_g=24.2, fat_g=0.7, fibre_g=2.1, sugars_g=6.2, saturated_fat_g=0.1, salt_g=0.2,
+    )
+    assert recipe.ingredients[0] == Ingredient(
+        name="UVA sultanina", brand="Coop gli spesotti", amount=50.0, base_unit="g", product_id="363fa050-f9c4-44ea-9e46-c83331eeaf2c",
+    )
+    assert [i.amount for i in recipe.ingredients] == [50.0, 500.0, 85.0, 50.0, 490.0]
+
+
+def test_recipe_with_real_portions_gives_values_per_portion_only():
+    raw = {
+        "name": "Humus di ceci", "portion_count": 4,
+        "nutrients": {"energy.energy": 182.4, "nutrient.protein": 7.86, "nutrient.carb": 15.04, "nutrient.fat": 9.96},
+        "servings": [{"name": "Ceci", "producer": None, "amount": 400.0, "base_unit": "g", "product_id": "a3e6f7f2-becf-11e6-9b72-e0071b8a8723"}],
+    }
+    recipe = YazioService(FoodClient(recipes={HUMMUS: raw})).recipe(HUMMUS)
+    assert (recipe.portion_count, recipe.grams_per_portion, recipe.cooked_g, recipe.per_100g_cooked) == (4, None, None, None)
+    assert recipe.per_portion == NutrientValues(
+        kcal=182, protein_g=7.9, carb_g=15.0, fat_g=10.0, fibre_g=None, sugars_g=None, saturated_fat_g=None, salt_g=None,
+    )
+    assert recipe.ingredients == (Ingredient("Ceci", None, 400.0, "g", "a3e6f7f2-becf-11e6-9b72-e0071b8a8723"),)
+
+
+def test_recipe_raises_not_found_for_an_unknown_id():
+    with pytest.raises(YazioNotFoundError):
+        YazioService(FoodClient()).recipe(HUMMUS)
+
+
+def test_search_products_with_eans_reads_each_result_detail():
+    # Search rows carry no EAN (checked 2026-10-20): each comes from the product detail.
+    gone = {**RAW_ZUCCHINE, "product_id": "gone"}
+    client = EanSearchClient([RAW_CHICKPEAS, RAW_ZUCCHINE, gone], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN], RAW_ZUCCHINE["product_id"]: []})
+    candidates = YazioService(client).search_products("ceci", SEARCH_SETTINGS, with_eans=True)
+    assert [c.eans for c in candidates] == [(CHICKPEAS_EAN,), (), ()]
+    assert client.details == [RAW_CHICKPEAS["product_id"], RAW_ZUCCHINE["product_id"], "gone"]
+
+
+def test_search_products_reads_no_detail_without_eans():
+    client = EanSearchClient([RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN]})
+    assert YazioService(client).search_products("ceci", SEARCH_SETTINGS)[0].eans is None
+    assert client.details == []
