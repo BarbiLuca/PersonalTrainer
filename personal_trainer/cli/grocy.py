@@ -81,8 +81,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "in an opened package, 'grocy stock open') and opened_best_before_date (their nearest due date); --json "
         "adds the description, HTML once edited in the Grocy UI, the barcodes (EANs) and opened_on (first day "
         "of the opened grams). An always_home product shows no grams, only those of its open package; any "
-        "other product out of stock shows 0. The filters combine: a product must "
-        "meet all of them.",
+        "other product out of stock shows 0. The filters combine: a product must meet all of them.",
         'pt grocy list --at-home --search "skyr"\n  pt grocy list --id 21 --json',
     )
     grocy_list.add_argument(
@@ -197,19 +196,16 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "already stored. Invalid input writes nothing and exits with code 2.",
         "pt grocy stock open 21 400 --days-after-open 2",
     )
-    stock_open.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
-    stock_open.add_argument("grams", type=float, metavar="GRAMS", help="Grams opened, above 0.")
+    _add_stock_arguments(
+        stock_open,
+        "Grams opened, above 0.",
+        "Printed date of the package of an always_home product (a product that keeps a quantity got it with 'stock add')",
+    )
     stock_open.add_argument(
         "--days-after-open",
         type=positive_int,
         metavar="N",
         help="Days the label gives once opened, 1 or more. Default: the days stored on the product.",
-    )
-    stock_open.add_argument(
-        "--best-before",
-        type=date.fromisoformat,
-        help="Printed date of the package of an always_home product, YYYY-MM-DD; a product that keeps a quantity "
-        f"got it with 'stock add'. Default: never expires ({NEVER_EXPIRES}).",
     )
 
     grocy_sync = add_command(

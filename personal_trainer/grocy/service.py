@@ -585,8 +585,8 @@ class GrocyService:
             product_id = int(entry["product_id"])
             before = opened.get(product_id, _OpenedEntries())
             opened[product_id] = _OpenedEntries(
-                _earliest(before.best_before_date, entry.get("best_before_date")),
-                _earliest(before.opened_on, entry.get("opened_date")),
+                _earlier_day(before.best_before_date, entry.get("best_before_date")),
+                _earlier_day(before.opened_on, entry.get("opened_date")),
             )
         return opened
 
@@ -636,11 +636,11 @@ class _OpenedEntries:
     opened_on: date | None = None  # first day one of them was opened
 
 
-def _earliest(day: date | None, text: str | None) -> date | None:
-    """The earlier of a day and an ISO date that may be missing."""
-    if not text:
+def _earlier_day(day: date | None, iso_day: str | None) -> date | None:
+    """The earlier of a day and a day as Grocy writes it (``YYYY-MM-DD``), either of them possibly missing."""
+    if not iso_day:
         return day
-    other = date.fromisoformat(text)
+    other = date.fromisoformat(iso_day)
     return other if day is None else min(day, other)
 
 

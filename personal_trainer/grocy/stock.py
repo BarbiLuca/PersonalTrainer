@@ -124,7 +124,7 @@ class GrocyStockService:
         if product.yazio_id:
             matched = self._window_entries({product.yazio_id: product}, today)
             eaten = [consumed_entry(entry, product.id) for entry, _ in matched]
-        if (product.opened_grams if product.always_home else product.grams) != grams:
+        if tracked_grams(product) != grams:
             self._client.inventory_stock(product_id, {"new_amount": grams, "best_before_date": best_before_text(best_before)})
         try:
             marked = self._consumed.record(eaten)
@@ -201,7 +201,7 @@ class GrocyStockService:
                 {"amount": grams - closed, "best_before_date": best_before_text(best_before), "transaction_type": PURCHASE},
             )
         self._client.open_stock(product_id, {"amount": grams})
-        after = next(p for p in self._pantry.list_products() if p.id == product_id)
+        after = self._product(product_id, [])
         return OpenedPackage(product_id, product.name, grams, days, after.opened_grams, after.opened_best_before_date)
 
     def _check_open_package_count(self, product: PantryProduct, grams: float, problems: list[str]) -> None:
@@ -255,8 +255,7 @@ class GrocyStockService:
             # Nothing can match: skip the YAZIO login.
             return []
         already_taken = self._consumed.entry_ids()
-        # An always_home product keeps no closed stock: only its open package is in Grocy.
-        grams_left = {p.id: p.opened_grams if p.always_home else p.grams or 0 for p in products.values()}
+        grams_left = {p.id: tracked_grams(p) for p in products.values()}
         consumptions: list[Consumption] = []
         for entry, product in self._window_entries(products, today):
             if entry.entry_id in already_taken:
@@ -313,7 +312,7 @@ class GrocyStockService:
 
     def _counted_product(self, product_id: int, problems: list[str]) -> PantryProduct:
         """The product with this id, if it keeps a quantity; raises with every problem found so far otherwise."""
-        product = self._find_product(product_id, problems)
+        product = self._lookup_product(product_id, problems)
         if product is not None and product.always_home:
             problems.append(f"product {product_id} '{product.name}' is always at home and keeps no quantity")
         if problems or product is None:
@@ -322,12 +321,13 @@ class GrocyStockService:
 
     def _product(self, product_id: int, problems: list[str]) -> PantryProduct:
         """The product with this id, of either kind; raises with every problem found so far otherwise."""
-        product = self._find_product(product_id, problems)
+        product = self._lookup_product(product_id, problems)
         if problems or product is None:
             raise InvalidProductError(problems)
         return product
 
-    def _find_product(self, product_id: int, problems: list[str]) -> PantryProduct | None:
+    def _lookup_product(self, product_id: int, problems: list[str]) -> PantryProduct | None:
+        """The product with this id, or ``None`` with the problem added to ``problems``."""
         product = next((p for p in self._pantry.list_products() if p.id == product_id), None)
         if product is None:
             problems.append(f"no product with id {product_id}")
@@ -342,6 +342,15 @@ def is_tracked(product: PantryProduct) -> bool:
     @return: True when its diary entries are taken off the stock.
     """
     return not product.always_home or product.opened_grams > 0
+
+
+def tracked_grams(product: PantryProduct) -> float:
+    """The grams of a product that the diary takes off: its stock, or the open package of an ``always_home`` one.
+
+    @param product: A pantry product.
+    @return: The grams; an ``always_home`` product keeps no closed stock.
+    """
+    return product.opened_grams if product.always_home else product.grams or 0
 
 
 def first_tracked_day(product: PantryProduct) -> date:
