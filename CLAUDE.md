@@ -55,7 +55,10 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
   shown in grams like a product. `YazioClient.get_goals` / `update_goals` read and change
   the in-app goals (kcal, macros, weight, steps); `YazioClient.get_exercises` reads the
-  steps YAZIO receives from the phone.
+  steps YAZIO receives from the phone. A product or recipe by id (`food_id`, or
+  `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
+  and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
+  ingredients); `yazio search "<words>"` finds products by name, with brand and EANs.
 - **Grocy** (the pantry): `grocy sync`, `grocy list --json`, `grocy product add|update`,
   `grocy stock add|set`. Rules in "Pantry".
 - **EasyCoop catalogue** (Coop online shop: prices, promos, availability, nutrition per

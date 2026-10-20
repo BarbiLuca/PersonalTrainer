@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import uuid
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import Any, Callable, Literal, Mapping, Sequence, TypeVar
 
@@ -16,6 +17,8 @@ from personal_trainer.yazio.models import (
     PlanEntry,
     PlanFoodKind,
     ProductCandidate,
+    ProductDetail,
+    RecipeDetail,
     WrittenEntry,
 )
 
@@ -78,7 +81,9 @@ class YazioService:
         """
         return DailyGoals.from_api(day, self._client.get_goals(day))
 
-    def search_products(self, query: str, settings: YazioSearchSettings) -> list[ProductCandidate]:
+    def search_products(
+        self, query: str, settings: YazioSearchSettings, with_eans: bool = False
+    ) -> list[ProductCandidate]:
         """Products of the YAZIO food database matching a name, in YAZIO's order (best match first).
 
         The results can mix languages (``countries=IT`` returns German products too for ``zucchine``): each
@@ -86,7 +91,10 @@ class YazioService:
 
         @param query: Words to search; surrounding spaces are ignored.
         @param settings: ``sex``, ``countries`` and ``locales`` sent with the query.
-        @return: Candidates with name, brand, id and values per 100 g (or ml); empty when nothing matches.
+        @param with_eans: Also read each result's EANs, one product detail call per result
+            (about 2 s for 50 results, measured 2026-10-20): search rows carry none.
+        @return: Candidates with name, brand, id and values per 100 g (or ml), and with
+            ``with_eans`` their EANs (empty when the detail has none or is gone); empty when nothing matches.
         @throws ValueError: If ``query`` is blank; YAZIO is not called.
         @throws YazioAuthError: If the client is not logged in.
         """
@@ -94,7 +102,31 @@ class YazioService:
         if not words:
             raise ValueError("the search query is empty")
         rows = self._client.search_products(words, settings.sex, settings.countries, settings.locales)
-        return [ProductCandidate.from_api(row) for row in rows]
+        candidates = [ProductCandidate.from_api(row) for row in rows]
+        if not with_eans:
+            return candidates
+        return [replace(c, eans=self._eans(c.product_id)) for c in candidates]
+
+    def product(self, product_id: str) -> ProductDetail:
+        """One product of the YAZIO food database, with its EANs and servings.
+
+        @param product_id: YAZIO product id (a UUID; YAZIO answers a malformed one with HTTP 405).
+        @return: Product with values per 100 g (or ml).
+        @throws YazioNotFoundError: No product with this id (a recipe id is not a product id).
+        @throws YazioAuthError: If the client is not logged in.
+        """
+        return ProductDetail.from_api(product_id, self._client.get_product(product_id))
+
+    def recipe(self, recipe_id: str) -> RecipeDetail:
+        """One YAZIO recipe, the person's own or a public one, with its ingredients.
+
+        @param recipe_id: YAZIO recipe id (a UUID; YAZIO answers a malformed one with HTTP 405).
+        @return: Recipe with values per portion and, when it is logged in cooked grams, per 100 g cooked.
+        @throws YazioNotFoundError: No recipe with this id (a product id is not a recipe id).
+        @throws YazioAuthError: If the client is not logged in.
+        """
+        raw = self._client.get_recipe(recipe_id)
+        return RecipeDetail.from_api(recipe_id, raw, recipe_grams_per_portion(raw))
 
     def find_product_by_ean(self, ean: str, settings: YazioSearchSettings) -> ProductCandidate | None:
         """The YAZIO product carrying a barcode, found by searching the EAN as a name.
@@ -111,14 +143,17 @@ class YazioService:
         @throws YazioError: If the search or a detail read fails.
         """
         for candidate in self.search_products(ean, settings):
-            try:
-                detail = self._client.get_product(candidate.product_id)
-            except YazioNotFoundError:
-                # A result whose detail is gone carries no EAN to check: the next one may.
-                continue
-            if ean.strip() in (detail.get("eans") or []):
+            if ean.strip() in self._eans(candidate.product_id):
                 return candidate
         return None
+
+    def _eans(self, product_id: str) -> tuple[str, ...]:
+        try:
+            detail = self._client.get_product(product_id)
+        except YazioNotFoundError:
+            # A search result whose detail is gone carries no EAN.
+            return ()
+        return tuple(detail.get("eans") or ())
 
     def meal_entries(self, start: date, end: date) -> list[MealEntry]:
         """Every food logged in the range, day by day and meal by meal, with scaled nutrients.
@@ -274,7 +309,7 @@ class YazioService:
         """
         if not entry_ids:
             raise ValueError("delete_entries needs at least one entry id")
-        problems = [_invalid_entry_id(entry_id) for entry_id in entry_ids if not _is_yazio_id(entry_id)]
+        problems = [invalid_id_problem(entry_id) for entry_id in entry_ids if not is_yazio_id(entry_id)]
         if problems:
             raise InvalidEntryIdsError(problems)
         self._client.delete_consumed_items(list(entry_ids))
@@ -351,7 +386,7 @@ class YazioService:
         if not isinstance(food_id, str) or not food_id:
             problems.append(f"needs a {kind} id")
             return None
-        if not _is_yazio_id(food_id):
+        if not is_yazio_id(food_id):
             # YAZIO answers a malformed id with HTTP 405, not 404: catch it before the call.
             problems.append(f"{food_id!r} is not a YAZIO id")
             return None
@@ -401,8 +436,13 @@ class InvalidEntryIdsError(ValueError):
         self.problems = problems
 
 
-def _is_yazio_id(value: str) -> bool:
-    """YAZIO ids (products, recipes, diary entries) are UUIDs."""
+def is_yazio_id(value: str) -> bool:
+    """Tell whether a value has the shape of a YAZIO id; checked before a call, since YAZIO
+    answers a malformed id with HTTP 400 or 405 instead of 404.
+
+    @param value: A product, recipe or diary entry id as given.
+    @return: True for a UUID, the shape of every YAZIO id.
+    """
     try:
         uuid.UUID(value)
     except ValueError:
@@ -410,11 +450,16 @@ def _is_yazio_id(value: str) -> bool:
     return True
 
 
-def _invalid_entry_id(entry_id: str) -> str:
+def invalid_id_problem(value: str) -> str:
+    """Describe a value ``is_yazio_id`` rejects.
+
+    @param value: The id as given.
+    @return: One line naming the value, with a hint when it holds whitespace.
+    """
     # A shell variable expanded without word splitting (zsh's default) hands over
     # several ids as one argument; YAZIO answers that with a bare HTTP 400.
-    hint = " (contains whitespace: several ids in one argument?)" if any(c.isspace() for c in entry_id) else ""
-    return f"{entry_id!r} is not a YAZIO id{hint}"
+    hint = " (contains whitespace: several ids in one argument?)" if any(c.isspace() for c in value) else ""
+    return f"{value!r} is not a YAZIO id{hint}"
 
 
 def _meal_time(day: date, meal: str) -> datetime:
