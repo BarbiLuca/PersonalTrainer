@@ -60,7 +60,8 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   the service drops them.
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
   food, per-meal totals, ids on each line), `goals` (kcal and macro goals of a day);
-  `--from D` or `--date D`, `--json`. `meals --food ID|TEXT --meal M` keeps one food or
+  `intake` and `meals` take `--from D [--to D]`, `goals` takes `--date D`; all take
+  `--json`. `meals --food ID|TEXT --meal M` keeps one food or
   slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
   [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
   the supplements left out. `foods usual` lists the usual foods (rule 6): one row per
@@ -263,7 +264,7 @@ and plans written ahead for later days are left out (README, "Usage").
    `grocy list --search TEXT` finds TEXT with or without the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
 7. A plan that opens a package of a perishable opens it in Grocy too ("Opened
-   perishables", rule 2).
+   packages", rule 2).
 
 ## Nutritionist
 
