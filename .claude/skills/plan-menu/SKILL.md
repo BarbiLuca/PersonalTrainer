@@ -12,7 +12,7 @@ the foods without a YAZIO id, which the person adds in the app (step 5). Then yo
 clone's own files and the Grocy pantry up to date (step 7).
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
-- YAZIO, Garmin and GitHub calls fail inside the sandbox (TLS proxy): run every `pt`
+- YAZIO and Garmin calls fail inside the sandbox (TLS proxy): run every `pt`
   command that reaches YAZIO or Garmin with the sandbox disabled. `pt grocy` commands
   work inside it once the host of `GROCY_URL` is allowed; otherwise disable it for them
   too.
@@ -83,10 +83,14 @@ Read all of these before asking anything:
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
 - `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`. The due
   supplements come from `supplements` and the diary of `D` read in step 1.
-- The pantry: `pt grocy sync`, then `pt grocy list --at-home --json` (only the products
-  at home: `always_home`, or with grams above 0), so the grams are those left after the
-  foods logged so far. A sync line with missing grams makes that product
-  **short**: Grocy held less than the diary, so its grams are unreliable until a count.
+- The pantry: `pt grocy sync`, then `pt grocy list --json` (every product, those at 0 g
+  included), so the grams are those left after the foods logged so far. The products at
+  home are the `always_home` ones and those with grams above 0. A product at 0 g is a
+  food not at home now ("Pantry" in `CLAUDE.md`): a usual food whose `food_id` is the
+  `yazio_id` of such a product stays out of the plan, unless answer 3 names it at home
+  (step 7 loads its grams) or it is bought at Coop (answer 4). A sync line with missing
+  grams makes that product **short**: Grocy held less than the diary, so its grams are
+  unreliable until a count.
   When the sync fails, go on with the listed grams and say they may be stale.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
@@ -108,8 +112,9 @@ YAZIO. Without a `yazio_id` or without `grams`, its values are unknown: step 4 c
 with no label question (a dose weighs a few grams), and step 6 reads the real totals.
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
-protein, carbs, fat); every usual food with its `food_id`, `per` and values; every open
-item with remaining grams and use-by; every product at home, `always_home` or with its
+protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
+at 0 g in Grocy; every opened package with its `opened_grams` (above 0) and
+`opened_best_before_date`; every product at home, `always_home` or with its
 grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
@@ -150,8 +155,8 @@ confirmed ride with neither km nor time).
 
 ## 4. Build and present the plan
 
-- **Foods**: usual foods, products at home (one with grams at most those grams; a short
-  one at most what the person said is left), the foods the person named in step 3, and
+- **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with
+  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3, and
   catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
   diary or the `yazio_id` of its product. A food with an id that is not a usual food
   (e.g. a product at home not eaten in the 28 days) takes its values from `pt yazio
@@ -171,7 +176,7 @@ confirmed ride with neither km nor time).
   `pt catalog search "<words>" [--category ...] [per-100 g bounds] --json`. It reads the
   local copy, no network, so it runs inside the sandbox. A row with `kcal`, `protein_g`,
   `carbs_g` and `fat_g` all set enters with those values. A row missing any of them
-  enters only as a **variable-weight product**: `variable_weight = 1` in the catalogue,
+  enters only as a **variable-weight product**: `variable_weight` true in the catalogue,
   sold by actual weight (e.g. "Petto Di Pollo 500 G Ca"). `catalog search` does not show
   that column: read it for those skus with `pt catalog show <sku> ... --json`
   (`variable_weight` of each product). A variable-weight product takes the standard per-100 g
@@ -199,7 +204,7 @@ confirmed ride with neither km nor time).
   logs that dose in the app.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
-- **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
+- **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
 - **Opened packages** (rule 1 of "Opened packages" in `CLAUDE.md`): a food **opens a

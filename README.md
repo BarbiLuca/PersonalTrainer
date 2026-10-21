@@ -569,8 +569,9 @@ not a physical store: a product may be missing or priced differently on the shel
 
 ### Variable-weight products
 
-Loose fresh products (`variable_weight = 1`, e.g. "Speck Di Filetto Da Suini
-100% Italiani 200 G Ca") are all priced in `KG`, and their regular, final and
+Loose fresh products (`variable_weight = 1`, true in `catalog show --json`, e.g.
+"Speck Di Filetto Da Suini 100% Italiani 200 G Ca") are all priced in `KG`, and
+their regular, final and
 promo prices are the price of **one package of estimated weight**, not a price
 per kg; the charge follows the weighed package. Their `unit_size` is that
 estimated weight, from the shop's `package_weight` attribute, so

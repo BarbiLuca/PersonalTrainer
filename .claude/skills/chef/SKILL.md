@@ -71,8 +71,8 @@ Read all of these before going on:
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;
 the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); every
-open item and dated product, nearest date first; the Grocy recipes that could answer
-the request.
+opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy
+recipes that could answer the request.
 
 ## 3. Slot already filled
 
@@ -90,7 +90,7 @@ Done when the slot is empty, or the person chose to replace its entries.
 
 Build the Recipe from the pantry first, then the catalogue.
 
-- **Pantry**: open items and dated products come first, nearest date first, then the
+- **Pantry**: opened packages and dated products come first, nearest date first, then the
   other products of the list. A product with grams is
   used for at most those grams.
 - **Catalogue**: the person is assumed to pass by Coop, so any EasyCoop product can enter.
@@ -115,7 +115,7 @@ Every ingredient gets the YAZIO product its grams will be logged with, and value
 |---|---|---|
 | a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | its row of `pt foods usual --json` (values per its `per`), or the product `description` |
 | a packaged catalogue product with an EAN | found in step 8 by `grocy product add --ean` | the catalogue row |
-| a loose food (no EAN, or `variable_weight` 1) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
+| a loose food (no EAN, or `variable_weight` true) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
 
 A pantry product with `yazio_id` that `pt foods usual` lacks takes its values from `pt
 yazio product <yazio_id>`.
