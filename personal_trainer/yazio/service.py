@@ -12,8 +12,10 @@ from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVa
 from personal_trainer.config import YazioSearchSettings
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
 from personal_trainer.yazio.models import (
+    COMPLETE_DAY_MIN_KCAL,
     DailyGoals,
     DailyIntake,
+    EntriesSum,
     Macros,
     MealEntry,
     PlanEntry,
@@ -23,6 +25,8 @@ from personal_trainer.yazio.models import (
     ProductCandidate,
     ProductDetail,
     RecipeDetail,
+    SlotMedian,
+    SlotMedians,
     SlotTotals,
     UsualFood,
     WrittenEntry,
@@ -254,6 +258,17 @@ class YazioService:
         @throws ValueError: If ``start`` is after ``end``.
         """
         return usual_foods(self.meal_entries(start, end), excluded_food_ids)
+
+    def slot_medians(self, start: date, end: date, excluded_food_ids: Collection[str]) -> SlotMedians:
+        """The slot medians of the diary in the range (see the module function ``slot_medians``).
+
+        @param start: First day.
+        @param end: Last day.
+        @param excluded_food_ids: Ids left out of every slot, e.g. fixed foods and supplements.
+        @return: The medians per slot, with the complete and incomplete days.
+        @throws ValueError: If ``start`` is after ``end``.
+        """
+        return slot_medians(self.meal_entries(start, end), excluded_food_ids)
 
     def log_quick_entry(
         self,
@@ -612,6 +627,66 @@ def _usual_food(food_id: str, group: list[MealEntry], period_kcal: int) -> Usual
         last_day=max(e.day for e in group),
         kcal_share=round(100 * sum(e.kcal for e in group) / period_kcal, 1) if period_kcal else 0.0,
     )
+
+
+def slot_medians(entries: Sequence[MealEntry], excluded_food_ids: Collection[str]) -> SlotMedians:
+    """The slot median of every meal slot over the complete days of a diary period (GLOSSARY.md).
+
+    A day is complete on the kcal of all its entries, before anything is left out: leaving
+    out a fixed food must not turn a complete day into an incomplete log. Quick entries
+    stay in: they are food the person ate.
+
+    @param entries: Every diary entry of the period, as ``YazioService.meal_entries`` gives them.
+    @param excluded_food_ids: Ids left out of every slot, e.g. the fixed foods and the
+        supplements: the caller counts those at their real grams.
+    @return: Per slot of ``MEAL_ORDER``, the medians of kcal, protein, carbs and fat taken
+        one by one and rounded to the unit, a complete day with the slot empty counting 0.
+    """
+    by_day: dict[date, list[MealEntry]] = {}
+    for entry in entries:
+        by_day.setdefault(entry.day, []).append(entry)
+    complete = sorted(day for day, items in by_day.items() if sum(e.kcal for e in items) >= COMPLETE_DAY_MIN_KCAL)
+    incomplete = sorted(by_day.keys() - set(complete))
+    if not complete:
+        return SlotMedians(complete, incomplete, [])
+    slots = []
+    for meal in MEAL_ORDER:
+        kept = [[e for e in by_day[day] if e.meal == meal and e.food_id not in excluded_food_ids] for day in complete]
+        kcal, protein, carb, fat = (round(statistics.median(column)) for column in zip(*(_sums(items) for items in kept)))
+        slots.append(SlotMedian(meal, kcal, protein, carb, fat, empty_days=sum(1 for items in kept if not items)))
+    return SlotMedians(complete, incomplete, slots)
+
+
+def select_entries(entries: Sequence[MealEntry], food: str | None = None, meal: str | None = None) -> list[MealEntry]:
+    """The diary entries of one food and/or one meal slot (``pt meals --food --meal``).
+
+    @param entries: Diary entries, as ``YazioService.meal_entries`` gives them.
+    @param food: A YAZIO id, matched against ``food_id``; any other text is looked for in
+        the name, case ignored. ``None`` keeps every food.
+    @param meal: A meal slot; ``None`` keeps every slot.
+    @return: The matching entries, in their order.
+    """
+    if food is None:
+        matches_food: Callable[[MealEntry], bool] = lambda e: True  # noqa: E731
+    elif is_yazio_id(food):
+        matches_food = lambda e: e.food_id == food  # noqa: E731
+    else:
+        text = food.casefold()
+        matches_food = lambda e: text in e.name.casefold()  # noqa: E731
+    return [e for e in entries if matches_food(e) and meal in (None, e.meal)]
+
+
+def sum_entries(entries: Sequence[MealEntry]) -> EntriesSum:
+    """Add up diary entries (``pt meals --sum``).
+
+    @param entries: The entries to add up.
+    @return: Their count, kcal and macros (the rounded per-entry values, as the diary shows
+        them), and their amount when they all share one unit.
+    """
+    units = {e.unit for e in entries}
+    unit = units.pop() if len(units) == 1 else None
+    amount = round(sum(e.amount or 0 for e in entries), 1) if unit is not None else None
+    return EntriesSum(len(entries), amount, unit, *_sums(entries))
 
 
 def plan_preview(day: date, diary: Sequence[MealEntry], planned: Sequence[PlanEntry], goals: DailyGoals) -> PlanPreview:

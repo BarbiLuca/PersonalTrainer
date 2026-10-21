@@ -185,6 +185,47 @@ class UsualFood:
 
 
 @dataclass(frozen=True)
+class EntriesSum:
+    """The totals of some diary entries (``pt meals --sum``), e.g. the grams of one food since a day.
+
+    ``amount`` and ``unit`` are ``None`` unless every entry has the same unit: grams,
+    millilitres and portions do not add up, and quick entries have no amount.
+    """
+
+    entries: int
+    amount: float | None
+    unit: str | None
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+
+
+@dataclass(frozen=True)
+class SlotMedian:
+    """The slot median of one meal slot (GLOSSARY.md): the median of its daily totals over the complete days."""
+
+    meal: str
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+    empty_days: int  # complete days with nothing left in the slot, each counted as 0
+
+
+@dataclass(frozen=True)
+class SlotMedians:
+    """The slot medians of a diary period (``pt meals slots``), with the days they stand on.
+
+    ``slots`` follows the order meals are eaten and is empty without complete days.
+    """
+
+    complete_days: list[date]
+    incomplete_days: list[date]  # days with entries under ``COMPLETE_DAY_MIN_KCAL``; days with none are in neither list
+    slots: list[SlotMedian]
+
+
+@dataclass(frozen=True)
 class ProductCandidate:
     """One product of a YAZIO name search, values per 100 of its ``base_unit`` (g or ml).
 
