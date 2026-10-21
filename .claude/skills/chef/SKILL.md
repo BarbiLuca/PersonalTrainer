@@ -71,8 +71,8 @@ Read all of these before going on:
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;
 the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); every
-opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy recipes that could answer
-the request.
+opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy
+recipes that could answer the request.
 
 ## 3. Slot already filled
 

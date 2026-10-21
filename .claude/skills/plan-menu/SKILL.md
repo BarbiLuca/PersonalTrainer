@@ -86,9 +86,11 @@ Read all of these before asking anything:
 - The pantry: `pt grocy sync`, then `pt grocy list --json` (every product, those at 0 g
   included), so the grams are those left after the foods logged so far. The products at
   home are the `always_home` ones and those with grams above 0. A product at 0 g is a
-  food not at home now ("Pantry" in `CLAUDE.md`): a usual food whose `food_id` is its
-  `yazio_id` stays out of the plan, unless the person names it in step 3. A sync line with missing grams makes that product
-  **short**: Grocy held less than the diary, so its grams are unreliable until a count.
+  food not at home now ("Pantry" in `CLAUDE.md`): a usual food whose `food_id` is the
+  `yazio_id` of such a product stays out of the plan, unless answer 3 names it at home
+  (step 7 loads its grams) or it is bought at Coop (answer 4). A sync line with missing
+  grams makes that product **short**: Grocy held less than the diary, so its grams are
+  unreliable until a count.
   When the sync fails, go on with the listed grams and say they may be stale.
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
@@ -111,7 +113,7 @@ with no label question (a dose weighs a few grams), and step 6 reads the real to
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
-at 0 g in Grocy; every opened package (`opened_grams` above 0) with its
+at 0 g in Grocy; every opened package with its `opened_grams` (above 0) and
 `opened_best_before_date`; every product at home, `always_home` or with its
 grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
@@ -153,8 +155,8 @@ confirmed ride with neither km nor time).
 
 ## 4. Build and present the plan
 
-- **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with grams at most those grams; a short
-  one at most what the person said is left), the foods the person named in step 3, and
+- **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with
+  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3, and
   catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
   diary or the `yazio_id` of its product. A food with an id that is not a usual food
   (e.g. a product at home not eaten in the 28 days) takes its values from `pt yazio
