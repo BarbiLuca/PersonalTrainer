@@ -15,6 +15,7 @@ from personal_trainer.cli.common import (
     PROG,
     UsageError,
     add_command,
+    positive_int,
     read_json_object,
     remote_errors_to_exit_codes,
     render_table,
@@ -32,6 +33,7 @@ from personal_trainer.grocy.models import (
     ImportedEntry,
     ImportOutcome,
     NewProduct,
+    OpenedPackage,
     ProductChanges,
     SetupResult,
     StockChange,
@@ -44,8 +46,8 @@ from personal_trainer.yazio.client import YazioError
 from personal_trainer.yazio.service import YazioService
 
 # Pantry product fields left out of table rows (a description can be a paragraph of HTML,
-# barcodes are a list): --json holds them.
-PRODUCT_TABLE_SKIP = ("description", "barcodes")
+# barcodes are a list, the table is wide enough without opened_on): --json holds them.
+PRODUCT_TABLE_SKIP = ("description", "barcodes", "opened_on")
 
 
 def add_commands(sub: argparse._SubParsersAction) -> None:
@@ -75,8 +77,10 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         grocy_sub,
         "list",
         "Every pantry product, by name: id, always_home, grams in stock, nearest best_before_date, yazio, "
-        "yazio_id, location, created_on (local day of its creation in Grocy); --json adds the description, "
-        "HTML once edited in the Grocy UI, and the barcodes (EANs). An always_home product shows no grams; any "
+        "yazio_id, location, created_on (local day of its creation in Grocy), opened_grams (the part of grams "
+        "in an opened package, 'grocy stock open') and opened_best_before_date (their nearest due date); --json "
+        "adds the description, HTML once edited in the Grocy UI, the barcodes (EANs) and opened_on (first day "
+        "of the opened grams). An always_home product shows no grams, only those of its open package; any "
         "other product out of stock shows 0. The filters combine: a product must meet all of them.",
         'pt grocy list --at-home --search "skyr"\n  pt grocy list --id 21 --json',
     )
@@ -152,7 +156,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     product_delete.add_argument("product_id", type=int, metavar="ID", help="Grocy product id, as 'grocy list' shows it.")
     product_delete.set_defaults(handler=pantry_handler)
 
-    stock = add_command(grocy_sub, "stock", "Change the grams in stock of a product. Subcommands: add, set.")
+    stock = add_command(grocy_sub, "stock", "Change the grams in stock of a product. Subcommands: add, set, open.")
     stock.set_defaults(handler=remote_errors_to_exit_codes(_handle_stock))
     stock_sub = stock.add_subparsers(
         dest="stock_command", required=True, metavar="<subcommand>", help="Run 'pt grocy stock <subcommand> --help' for its options."
@@ -171,11 +175,38 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Set the grams counted at home after a check; 0 empties the product. The diary entries of the "
         "product that 'grocy sync' would count (same window, GROCY_SYNC_LOOKBACK_DAYS days ago to today, and "
         "same rule) are recorded as already counted, so the sync does not take them off again: the count "
-        "already left them out, days without a sync included. Checked first: grams 0 or above, the id "
-        "exists, the product is not always at home. Invalid input writes nothing and exits with code 2.",
+        "already left them out, days without a sync included. An always_home product is counted only while "
+        "it has an open package ('stock open'), and only that package: 0 closes it. Checked first: grams 0 or "
+        "above, the id exists, an always_home product has an open package of at least those grams. Invalid "
+        "input writes nothing and exits with code 2.",
         "pt grocy stock set 7 319",
     )
     _add_stock_arguments(stock_set, "Grams counted, 0 or above.", "Printed date of any grams the count adds")
+    stock_open = add_command(
+        stock_sub,
+        "open",
+        "Mark grams of a product as an opened package. Grocy moves their due date to today plus the days the "
+        "product keeps once opened, unless the printed date is nearer, and every later consumption ('grocy "
+        "sync' included) takes off the opened grams first; 'grocy list' shows them as opened_grams and "
+        "opened_best_before_date. --days-after-open is stored on the product, so the next package of it opens "
+        "without it. A product that keeps a quantity opens grams of its closed stock. An always_home product "
+        "keeps no closed stock: the package enters Grocy here, with --best-before, and 'grocy sync' takes off "
+        "it the diary entries from the opening day on, until it is finished. Checked first: grams above 0 "
+        "(and not above the closed grams of a product that keeps a quantity), the id exists, days given or "
+        "already stored. Invalid input writes nothing and exits with code 2.",
+        "pt grocy stock open 21 400 --days-after-open 2",
+    )
+    _add_stock_arguments(
+        stock_open,
+        "Grams opened, above 0.",
+        "Printed date of the package of an always_home product (a product that keeps a quantity got it with 'stock add')",
+    )
+    stock_open.add_argument(
+        "--days-after-open",
+        type=positive_int,
+        metavar="N",
+        help="Days the label gives once opened, 1 or more. Default: the days stored on the product.",
+    )
 
     grocy_sync = add_command(
         grocy_sub,
@@ -183,8 +214,10 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Take off the Grocy stock what the YAZIO diary logged, from GROCY_SYNC_LOOKBACK_DAYS days ago (default "
         "7) to today, never later days. Counted: product entries (not recipes nor quick entries) whose food_id "
         "is the yazio_id of a product not always at home, of a day not before the product was created in "
-        "Grocy, not taken off before (grocy_consumed). One line per entry: day, product, grams, grams left. "
-        "When Grocy holds fewer grams it takes off what is there and prints the missing grams: recount it.",
+        "Grocy, not taken off before (grocy_consumed); and those of an always_home product with an open "
+        "package ('stock open'), from its opening day on. One line per entry: day, product, grams, grams left. "
+        "When Grocy holds fewer grams it takes off what is there and prints the missing grams: recount it "
+        "(for an always_home open package: it is finished).",
         "pt grocy sync --dry-run\n  pt grocy sync",
     )
     grocy_sync.add_argument(
@@ -484,7 +517,7 @@ def _run_grocy_product(args: argparse.Namespace, service: GrocyService) -> str:
 
 
 def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today: date) -> int:
-    """Handle ``grocy stock add`` and ``grocy stock set``.
+    """Handle ``grocy stock add``, ``grocy stock set`` and ``grocy stock open``.
 
     @param args: Parsed CLI arguments for the ``grocy stock`` command.
     @param service: Grocy stock service.
@@ -498,6 +531,8 @@ def run_grocy_stock(args: argparse.Namespace, service: GrocyStockService, today:
     try:
         if args.stock_command == "add":
             print(render_stock_added(service.add_stock(args.product_id, args.grams, args.best_before), args.grams))
+        elif args.stock_command == "open":
+            print(render_stock_opened(service.open_stock(args.product_id, args.grams, args.days_after_open, args.best_before)))
         else:
             print(render_stock_set(service.set_stock(args.product_id, args.grams, today, args.best_before), today))
     except InvalidProductError as exc:
@@ -597,7 +632,8 @@ def render_sync(consumptions: Sequence[Consumption], dry_run: bool) -> str:
     @param consumptions: Outcome of ``GrocyStockService.sync``.
     @param dry_run: Whether nothing was written.
     @return: A header, then one line per consumption with day, product, grams and grams
-        left, plus the missing grams when the stock ran short.
+        left, plus the missing grams when the stock ran short (for the open package of an
+        always_home product, that it is finished).
     """
     prefix = "Dry run, nothing written. " if dry_run else ""
     if not consumptions:
@@ -605,7 +641,9 @@ def render_sync(consumptions: Sequence[Consumption], dry_run: bool) -> str:
     lines = [f"{prefix}The sync would take off:" if dry_run else "Taken off Grocy:"]
     for c in consumptions:
         line = f"{c.day}  product {c.product_id} '{c.name}': {c.grams:g} g, {c.left:g} g left"
-        if c.missing > 0:
+        if c.missing > 0 and c.open_package:
+            line += f"; open package finished, the other {c.missing:g} g came from the next one"
+        elif c.missing > 0:
             line += f"; only {c.taken:g} g in Grocy, {c.missing:g} g missing: recount it"
         lines.append(line)
     return "\n".join(lines)
@@ -619,6 +657,19 @@ def render_stock_added(change: StockChange, grams: float) -> str:
     @return: One line with the grams added and those now in stock.
     """
     return f"Added {grams:g} g to product {change.product_id} '{change.name}': {change.grams:g} g in stock."
+
+
+def render_stock_opened(opened: OpenedPackage) -> str:
+    """Describe an opening made with ``grocy stock open``.
+
+    @param opened: Outcome of ``GrocyStockService.open_stock``.
+    @return: One line with the grams opened, the days once opened, and every opened gram with their nearest due date.
+    """
+    due = opened.opened_best_before_date.isoformat() if opened.opened_best_before_date else "no date"
+    return (
+        f"Opened {opened.grams:g} g of product {opened.product_id} '{opened.name}', {opened.days_after_open} days "
+        f"once opened: {opened.opened_grams:g} g open, due {due}."
+    )
 
 
 def render_stock_set(change: StockChange, day: date) -> str:

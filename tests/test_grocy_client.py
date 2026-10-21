@@ -161,6 +161,14 @@ def test_consume_stock_posts_the_payload_to_the_product_consume_path():
     assert http.calls == [("POST", f"{API}/stock/products/7/consume", payload)]
 
 
+def test_open_stock_posts_the_amount_to_the_product_open_path():
+    payload = {"amount": 400}
+    log = [{"id": 40, "product_id": 21, "amount": 400, "transaction_type": "product-opened"}]
+    client, http = make_client(lambda *a: FakeResponse(log))
+    assert client.open_stock(21, payload) == log
+    assert http.calls == [("POST", f"{API}/stock/products/21/open", payload)]
+
+
 def test_consume_stock_above_the_amount_in_stock_raises_api_error():
     error = {"error_message": "Amount to be consumed cannot be > current stock amount (if supplied, at the desired location)"}
     client, _ = make_client(lambda *a: FakeResponse(error, status=400))

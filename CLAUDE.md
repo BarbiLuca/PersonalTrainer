@@ -23,7 +23,6 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
   to the diary, and its YAZIO product (`yazio`, `yazio_id`) with `grams`, the diary
   amount of one dose: fill those three in from the diary when a new supplement has only
   a `name`. Template: `plan_inputs.example.yaml`.
-- `open_items.md`: the opened perishable packages ("Opened perishables").
 - The foods at home are in Grocy ("Pantry"); tape measurements, the catalogue copy and the
   Hevy routine backups in `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
 
@@ -158,27 +157,41 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
      in the day totals at once, but lists them in the meals only after logging out of
      YAZIO and back in (closing the app or switching day is not enough).
 
-## Opened perishables
+## Opened packages
 
 A meal plan that opens a perishable package (chicken, surimi, fresh gnocchi, boiled
 carrots...) must also get it eaten before it spoils: spread over the next meals, never
-by breaking the day's kcal target. The list lives in `open_items.md` (git-ignored): one
-row per opened package with food, starting grams, opening date and use-by date.
+by breaking the day's kcal target. Opened packages live in the pantry ("Pantry"):
+`opened_grams`, `opened_best_before_date` (use-by) and `opened_on` of `pt grocy list
+--json`, kept current by `grocy sync`, which takes the diary grams off the opened grams
+first.
 
 1. Before proposing to open a package, check that the coming days can absorb all of it
    within the targets. If not, propose a smaller pack, freezing part of it (only foods
    that freeze well, e.g. raw meat), or another food.
-2. When the person opens one, ask how much there is and what the label says about
-   keeping after opening. Use-by = the earlier of the printed date and opening date +
-   those days. If the label says nothing, pick a cautious standard value and say which.
-   Add the row.
-3. Before planning any meal, read `open_items.md` first. Remaining grams = starting
-   grams minus what the YAZIO diary (`meals`) shows of that food since the opening
-   date, not what was planned; ask when the diary does not settle it. Items closest to
-   their use-by date are constraints of the plan. A food with grams in Grocy loses the
-   same diary grams in both places: the row follows the open package, Grocy the whole
-   stock, open package included.
-4. Remove a row once the food is finished, or thrown away (ask, do not assume).
+2. When the person opens one, ask how much there is and, for a product without days
+   stored (the command stops and says so), the days the label gives once opened; for an
+   `always_home` product also the printed date. Then `pt grocy stock open ID GRAMS
+   [--days-after-open N] [--best-before D]` on the day it is opened, the day Grocy
+   records: Grocy sets the use-by to the earlier of the printed date and that day + N,
+   and keeps N on the product for its next package. If the label says nothing, pick a
+   cautious standard value and say which. GRAMS leaves out what Grocy will never take off
+   the package:
+   - a product that keeps a quantity: the package grams minus the diary grams of it a
+     sync already took off (`diary write` syncs today's entries at once, eaten or not):
+     they came off the closed stock;
+   - an `always_home` product: the package grams minus what was eaten from it on days
+     before the one recorded; the sync takes off the entries from that day on.
+
+   A food the household eats from too (e.g. chickpeas the family finishes) stays out of
+   Grocy's opened packages: its grams would drift.
+3. Before planning any meal, read the pantry after its sync ("Pantry", rule 1): products
+   with `opened_grams` above 0 are constraints of the plan, nearest
+   `opened_best_before_date` first. When the diary does not settle what is left (food
+   eaten and not logged), ask and count it (`grocy stock set`, "Pantry", rule 4).
+4. A finished package leaves Grocy with the sync. One thrown away (ask, do not assume):
+   `grocy stock set ID GRAMS` with the grams still at home without it (for an
+   `always_home` product, those of its other open packages: 0 when it was the only one).
 
 ## Pantry
 
@@ -191,15 +204,17 @@ home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `descr
   A food the rest of the household eats too (e.g. protein powder shared with a partner)
   is `always_home`, since its package also shrinks with doses that are not in this
   person's diary and counted grams would drift. Ask how much is left when a plan needs
-  it and it may be running out.
+  it and it may be running out. Grocy holds only its open package, from `grocy stock
+  open` until it is finished ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.
 
 The **sync window** runs from `GROCY_SYNC_LOOKBACK_DAYS` days ago (default 7) to today.
 `grocy sync` takes off the stock the grams of the diary's product entries of that
-window whose `food_id` is the `yazio_id` of a product not `always_home`; recipes, quick
-entries and plans written ahead for later days are left out (README, "Usage").
+window whose `food_id` is the `yazio_id` of a product not `always_home`, or of an
+`always_home` one with an open package from its `opened_on` day; recipes, quick entries
+and plans written ahead for later days are left out (README, "Usage").
 
 1. Before any advice that uses the pantry, a meal plan included, run `pt grocy sync`,
    then read `pt grocy list --json`: the grams left are Grocy's after that sync. A sync
@@ -223,7 +238,8 @@ entries and plans written ahead for later days are left out (README, "Usage").
 4. A count at home ("restano 2 scatolette"), or a food finished or thrown away (0):
    `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
    window as already eaten, so when today's diary holds a portion of it not eaten yet (a
-   plan written ahead), pass the counted grams minus that portion.
+   plan written ahead), pass the counted grams minus that portion. An `always_home`
+   product is counted only while a package of it is open, and only that package.
 5. A product without `yazio_id` (created by the person in Grocy, or by `--ean` for an
    EAN YAZIO lacks) gets it from the diary at the first chance: `grocy product update
    ID --yazio "Name (Brand)" --yazio-id ID`, the `food_id` of `meals --json`. Until
@@ -234,8 +250,8 @@ entries and plans written ahead for later days are left out (README, "Usage").
    Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`):
    `grocy list --search TEXT` finds TEXT with or without the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
-7. When a plan opens a package of a perishable with grams in Grocy, the package also
-   gets an `open_items.md` row ("Opened perishables", rules 2 and 3).
+7. A plan that opens a package of a perishable opens it in Grocy too ("Opened
+   perishables", rule 2).
 
 ## Nutritionist
 

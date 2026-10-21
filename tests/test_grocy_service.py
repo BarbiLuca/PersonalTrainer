@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -20,6 +20,9 @@ class FakeClient:
     """In-memory Grocy: objects by entity, product userfields by id, and the ``/stock`` rows.
 
     ``get_objects("products")`` embeds each product's userfields, as the real instance does.
+    Opening and consuming follow the real instance (checked on 2026-10-20): an opening moves
+    the due date of the opened grams to ``today`` plus the product's days after opening,
+    unless the printed date is nearer, and a consumption takes off the opened grams first.
     Every write is recorded in ``writes``; ``fail_on`` makes the named method raise, on every
     entity or, as ``method:entity``, on one.
     """
@@ -28,10 +31,11 @@ class FakeClient:
         self.objects = {entity: [dict(row) for row in rows] for entity, rows in objects.items()}
         self.timezone = timezone
         self.userfields = {pid: dict(values) for pid, values in (userfields or {}).items()}
-        self.stock = list(stock or [])
+        self.stock = [dict(row) for row in stock or []]
         self.fail_on = set(fail_on)
         self.created = []
         self.writes = []
+        self.today = OPENING_DAY
 
     def get_objects(self, entity):
         rows = [dict(row) for row in self.objects.get(entity, [])]
@@ -72,6 +76,10 @@ class FakeClient:
     def add_stock(self, product_id, payload):
         self._record("add_stock", product_id, payload)
         self._set_amount(product_id, self._amount(product_id) + payload["amount"])
+        # /stock gives the nearest due date of all the entries.
+        row = next(row for row in self.stock if row["product_id"] == product_id)
+        dates = [day for day in (row.get("best_before_date"), payload.get("best_before_date")) if day]
+        row["best_before_date"] = min(dates) if dates else None
         return [{"product_id": product_id, "amount": payload["amount"]}]
 
     def inventory_stock(self, product_id, payload):
@@ -87,14 +95,42 @@ class FakeClient:
         self._set_amount(product_id, amount - payload["amount"])
         return [{"product_id": product_id, "amount": -payload["amount"]}]
 
+    def open_stock(self, product_id, payload):
+        self._record("open_stock", product_id, payload)
+        row = next((row for row in self.stock if row["product_id"] == product_id), None)
+        closed = row["amount"] - row.get("amount_opened", 0) if row else 0
+        if payload["amount"] > closed:
+            raise GrocyApiError("Grocy API error (HTTP 400): Amount to be opened cannot be > current unopened stock amount")
+        printed = row.get("best_before_date") or "2999-12-31"
+        days = self._find("products", product_id).get("default_best_before_days_after_open") or 0
+        due = min(printed, (self.today + timedelta(days=days)).isoformat()) if days else printed
+        row["amount_opened"] = row.get("amount_opened", 0) + payload["amount"]
+        entries = self.objects.setdefault("stock", [])
+        entries.append({
+            "id": len(entries) + 1, "product_id": product_id, "amount": payload["amount"], "best_before_date": due, "open": 1,
+            "opened_date": self.today.isoformat(),
+        })
+        return [{"product_id": product_id, "amount": payload["amount"], "transaction_type": "product-opened"}]
+
     def _amount(self, product_id):
         return next((row["amount"] for row in self.stock if row["product_id"] == product_id), 0)
 
     def _set_amount(self, product_id, amount):
+        # Grocy takes a consumption, or an inventory below the stock, off the opened grams first.
+        row = next((row for row in self.stock if row["product_id"] == product_id), {})
+        taken = max(row.get("amount", 0) - amount, 0)
+        opened = max(row.get("amount_opened", 0) - taken, 0)
+        taken_opened = row.get("amount_opened", 0) - opened
+        for entry in self.objects.get("stock", []):
+            if entry["product_id"] == product_id and entry["open"] and taken_opened > 0:
+                from_entry = min(entry["amount"], taken_opened)
+                entry["amount"] -= from_entry
+                taken_opened -= from_entry
+        self.objects["stock"] = [entry for entry in self.objects.get("stock", []) if entry["amount"] > 0]
         # /stock lists only the products in stock.
         self.stock = [row for row in self.stock if row["product_id"] != product_id]
         if amount:
-            self.stock.append({"product_id": product_id, "amount": amount, "best_before_date": None})
+            self.stock.append({"product_id": product_id, "amount": amount, "amount_opened": opened, "best_before_date": row.get("best_before_date")})
 
     def _record(self, method, *args):
         # "create_object:recipes_pos" fails only the writes of that entity.
@@ -165,6 +201,7 @@ LOCATIONS = [{"id": 2, "name": "Fridge"}, {"id": 5, "name": "Dispensa"}]
 CREATED = "2026-10-13 08:00:00"
 CREATED_ON = date(2026, 10, 13)
 CREATED_TODAY = "2026-10-15 08:00:00"
+OPENING_DAY = date(2026, 10, 15)  # the fake Grocy's today, when it opens a package
 SYRUP = {"id": 7, "name": "Sciroppo Zero", "description": None, "location_id": 5, "qu_id_stock": 4, "row_created_timestamp": CREATED}
 SKYR = {"id": 8, "name": "Skyr", "description": "plain", "location_id": 2, "qu_id_stock": 4, "row_created_timestamp": CREATED}
 PAIR_PROBLEM = "yazio and yazio_id go together: give both or neither"
@@ -197,10 +234,12 @@ def test_list_products_reads_userfields_grams_nearest_date_and_location():
     )
     assert GrocyService(client).list_products() == [
         # Out of stock: listed with 0 g and no date.
-        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa", CREATED_ON, None),
-        PantryProduct(7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, None),
+        PantryProduct(9, "Piselli", False, 0, None, None, None, "Dispensa", CREATED_ON, None, opened_grams=0),
+        PantryProduct(
+            7, "Sciroppo Zero", False, 683, date(2027, 3, 1), "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, None, opened_grams=0
+        ),
         # Always at home: no grams and no date, whatever Grocy holds.
-        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON, "plain"),
+        PantryProduct(8, "Skyr", True, None, None, "Skyr (Milbona)", "b2", "Fridge", CREATED_ON, "plain", opened_grams=0),
     ]
 
 
@@ -332,6 +371,47 @@ def test_list_products_gives_each_product_its_barcodes():
     assert barcodes == {"Piselli": (CHICKPEAS_EAN, "8000000000002"), "Sciroppo Zero": ("8000000000001",), "Skyr": ()}
 
 
+def stock_entry(row_id, product_id, amount, best_before, opened_date=None):
+    # Shape of a /objects/stock row on the real instance (2026-10-20), fields the pantry ignores left out.
+    return {
+        "id": row_id, "product_id": product_id, "amount": amount, "best_before_date": best_before,
+        "open": int(opened_date is not None), "opened_date": opened_date,
+    }
+
+
+def test_list_products_gives_the_opened_grams_and_their_nearest_date():
+    client = pantry(
+        userfields={**MAPPED, 9: {"yazio": None, "yazio_id": None, "always_home": "0"}},
+        stock=[
+            # /stock gives the nearest date of every entry, opened or not.
+            {"product_id": 7, "amount": 683, "amount_opened": 328, "best_before_date": "2026-10-21"},
+            {"product_id": 8, "amount": 400, "amount_opened": 400, "best_before_date": "2026-10-20"},
+            {"product_id": 9, "amount": 400, "amount_opened": 0, "best_before_date": "2027-05-31"},
+        ],
+    )
+    client.objects["stock"] = [
+        stock_entry(1, 7, 200, "2026-10-24", opened_date="2026-10-14"),
+        stock_entry(2, 7, 128, "2026-10-22", opened_date="2026-10-12"),
+        stock_entry(3, 7, 355, "2026-10-21"),
+        stock_entry(4, 8, 400, "2026-10-20", opened_date="2026-10-15"),
+        stock_entry(5, 9, 400, "2027-05-31"),
+    ]
+    products = GrocyService(client).list_products()
+    opened = {p.name: (p.grams, p.opened_grams, p.opened_best_before_date, p.opened_on) for p in products}
+    assert opened == {
+        "Sciroppo Zero": (683, 328, date(2026, 10, 22), date(2026, 10, 12)),
+        "Piselli": (400, 0, None, None),
+        # Always at home: no closed stock counted, but its open package is.
+        "Skyr": (None, 400, date(2026, 10, 20), date(2026, 10, 15)),
+    }
+
+
+def test_list_products_gives_no_opened_grams_to_a_product_out_of_stock():
+    client = pantry(userfields={9: {"yazio": None, "yazio_id": None, "always_home": "0"}})
+    piselli = next(p for p in GrocyService(client).list_products() if p.id == 9)
+    assert (piselli.grams, piselli.opened_grams, piselli.opened_best_before_date) == (0, 0, None)
+
+
 def test_find_product_by_barcode_gives_the_product_or_none():
     client = pantry()
     client.objects["product_barcodes"] = [barcode(1, 9, CHICKPEAS_EAN)]
@@ -394,7 +474,8 @@ def test_update_product_changes_only_the_fields_passed():
     assert client.writes == [("update_object", "products", 7, {"description": "(P4, report 2026-10-12)"})]
     syrup = next(p for p in GrocyService(client).list_products() if p.id == 7)
     assert syrup == PantryProduct(
-        7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, "(P4, report 2026-10-12)"
+        7, "Sciroppo Zero", False, 0, None, "Sciroppo Zero (Prozis)", "a1", "Dispensa", CREATED_ON, "(P4, report 2026-10-12)",
+        opened_grams=0,
     )
 
 

@@ -53,8 +53,6 @@ Read all of these before going on:
   home: `always_home`, or with grams above 0 (the "Pantry" section of
   `CLAUDE.md`, rule 1). A sync line with missing grams makes that product **short**:
   ask how much is left before using it.
-- `open_items.md`, with the remaining grams of each row as "Opened perishables" in
-  `CLAUDE.md` prescribes (rule 3).
 - The Grocy recipes: `pt grocy recipe list --json`.
 - `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_schedule`.
 - The clone's memories (Claude Code's auto-memory, its `MEMORY.md` index is in your
@@ -103,8 +101,8 @@ Build the Recipe from the pantry first, then the catalogue.
   shopping-plan rule of `CLAUDE.md` ("Giving diet advice", rule 6) applies.
   `catalog search` shows neither the EAN nor the variable weight: read them with
   `pt catalog show <sku> ... --json` (`ean` and `variable_weight` of each product).
-- **Opened packages**: a Recipe that opens a perishable package not in `open_items.md`
-  passes the absorption check first (rule 1 of "Opened perishables" in `CLAUDE.md`, run
+- **Opened packages**: a Recipe that opens a perishable package not open in Grocy
+  passes the absorption check first (rule 1 of "Opened packages" in `CLAUDE.md`, run
   as the "Opened packages" item of step 4 of `.claude/skills/plan-menu/SKILL.md`
   describes). When it fails, use one of rule 1's alternatives.
 - **An existing Grocy recipe** that answers the request is proposed as it is, with its
@@ -272,10 +270,11 @@ change touches. After the person approves, in this order:
    A batch Recipe writes no diary: tell the person to create the YAZIO recipe in the app
    with the cooked-weight method (README, "Limits"), and that `/plan-menu` plans its
    portions day by day.
-3. **Opened package**: when the Recipe opens one, its row in `open_items.md` ("Opened
-   perishables" in `CLAUDE.md`, rule 2: ask the label's keeping time and printed date;
-   for a package not bought yet, a cautious standard value, noted as such), with the
-   columns Food, Starting g, Opened, Use by, Note.
+3. **Opened package**: when the Recipe opens one on `D` = today, `pt grocy stock open`
+   ("Opened packages" in `CLAUDE.md`, rule 2: ask the label's keeping time and, for
+   an `always_home` product, the printed date; the grams as that rule counts them, after
+   the diary write of step 2). A package opened on a later `D`, or not
+   bought yet, goes in the close message as an opening to record that day.
 4. **Grocy recipe**: `RECIPE.json` in the session scratchpad, its format in `pt grocy
    recipe add --help`: the Recipe's name, portions, today's date, source URL or null,
    steps, totals per portion, and the ingredients with their Grocy `product_id` and grams
@@ -289,6 +288,6 @@ change touches. After the person approves, in this order:
    momentary one ("stasera niente pesce") stays in the session; when unsure which, ask.
 
 Close with what was written: Grocy products created or given a barcode (name, id,
-location), diary entries, the `open_items.md` row, the Grocy recipe (id), the sources
+location), diary entries, the package opened in Grocy (or to open on `D`), the Grocy recipe (id), the sources
 added to `personal_chef_resources.md`, the memories saved. Done when every step above
 that applies has run, or the person said to skip it.

@@ -91,9 +91,6 @@ Read all of these before asking anything:
 - The clone's memories (Claude Code's auto-memory for this repo, its `MEMORY.md` index is
   in your context): every memory file that bears on food, portions or meal planning,
   opened in full.
-- `open_items.md`, with the remaining grams of each row computed from the diary as the
-  "Opened perishables" section of `CLAUDE.md` prescribes: `pt meals` from that row's
-  opening date, which can be older than the 28 days below.
 - Usual foods: `pt foods usual --json`. It reads the 28 days up to today and leaves out
   quick entries and the supplements, which enter the plan only as due supplements.
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
@@ -125,9 +122,10 @@ kept, the two rates and the typical start time, or why there is no rate.
 One message, numbered, these five items:
 
 1. What do you feel like eating?
-2. What needs finishing: the rows of `open_items.md` already written out (food, remaining
-   grams, use-by), or "nothing open in `open_items.md`", and the dated products (food,
-   grams, best-before), plus anything else to finish.
+2. What needs finishing: the opened packages of the pantry already written out (food,
+   `opened_grams`, `opened_best_before_date`), or "no package open in Grocy", and the
+   dated products (food, grams, best-before), plus packages opened that Grocy does not
+   show and anything else to finish.
 3. New foods at home, and purchases not loaded in Grocy yet, with their grams (or packages
    and grams per package) when they are not always rebought.
 4. Will you stop at Coop before these meals?
@@ -204,9 +202,9 @@ confirmed ride with neither km nor time).
 - **Constraints**: every fixed rule from step 2 that applies to `D`; open items and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
-- **Opened packages** (rule 1 of "Opened perishables" in `CLAUDE.md`): a food **opens a
+- **Opened packages** (rule 1 of "Opened packages" in `CLAUDE.md`): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
-  is neither a row of `open_items.md` nor named in answer 2 as already open, and the plan
+  is neither open in Grocy (`opened_grams` above 0) nor named in answer 2 as already open, and the plan
   leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
   bought unpackaged, opens nothing; a variable-weight product comes packed (a 500 g
   tray), so it can open one. For each package the plan opens, run the **absorption
@@ -220,7 +218,7 @@ confirmed ride with neither km nor time).
   - the check passes when grams left ÷ those days is at most the person's usual portion of
     that food (its `typical_amount` in `foods usual`, or the plan's portion for a food
     new to the diary), and each of those days still has an empty slot where that portion
-    fits within the goals, after the weekday's fixed rules and the other open items.
+    fits within the goals, after the weekday's fixed rules and the other opened packages.
 
   When the check fails, change the foods and keep the goals, with one of the alternatives
   of rule 1 (a smaller package, from the catalogue when answer 4 is yes; freezing part;
@@ -334,8 +332,9 @@ change. Ask, in one message, only what applies:
   opening and the printed date, plus the grams in the package when step 4 did not get
   them from the person. A package not at home yet (a catalogue product still to buy)
   gets no label question.
-- For each existing `open_items.md` row whose remaining grams reach 0 with the written
-  plan, or that answer 2 said was thrown away: is it finished?
+- For each package open in Grocy that answer 2 said was thrown away, or whose
+  `opened_grams` the written plan does not finish by its `opened_best_before_date`: how
+  many grams are left at home?
 - For each food the person named at home this session (answer 3 or later, short products
   included), what rules 2 to 4 of "Pantry" in `CLAUDE.md` need and the session did not
   give: the grams (or packages and grams per package) and, for a perishable, the printed
@@ -347,18 +346,21 @@ change. Ask, in one message, only what applies:
 
 Then apply the answers:
 
-- **Opened packages** (rule 2 of "Opened perishables" in `CLAUDE.md`): the use-by comes
+- **Opened packages** (rule 2 of "Opened packages" in `CLAUDE.md`): the use-by comes
   from the label as that rule says; a package not at home yet takes the cautious
   standard value of step 4. When the label's grams or use-by differ from those of step
   4, run the absorption check again. When it fails, say so and propose freezing part if
   the food freezes well; otherwise tell the person how many grams are at risk and let
-  them decide. Then add one row per package to the table of `open_items.md` (when the
-  file is missing, create it with the columns Food, Starting g, Opened, Use by, Note):
-  Food is the product name as `meals` shows it, so remaining grams can be matched to
-  diary entries; Starting g is the package grams minus any part to freeze; Opened is
-  `D`; Note is where the keeping time came from (e.g. "label: 3 days", "standard: 2
-  days, label not read yet") and the grams frozen.
-- **Finished rows**: remove a row the person confirms finished or thrown away.
+  them decide. Then, for a package of a pantry product opened on `D` = today, `pt grocy
+  stock open ID GRAMS` with the package grams minus any part to freeze and minus, for a
+  product that keeps a quantity, the plan's grams of it step 5 already synced (rule 2
+  says why), the label's
+  `--days-after-open` (or the cautious standard value, said as such) and, for an
+  `always_home` product, `--best-before`. Grocy dates the opening the day the command
+  runs: a package opened on a later `D` goes in the close message as an opening to record
+  that day, not now.
+- **Thrown away or left over**: `grocy stock set` with the grams the person gives
+  ("Opened packages", rule 4, in `CLAUDE.md`).
 - **Pantry** ("Pantry" in `CLAUDE.md`), for what the person said at any point of the
   session, with the `pt grocy` commands of its rules:
   - a food at home that Grocy lacks: `grocy product add` (rule 2), name as the person
@@ -385,11 +387,12 @@ Then apply the answers:
   today's time to cook. Save as Claude Code's memory instructions say, updating the memory
   that already covers it rather than adding a second one.
 
-Close with what changed: rows added to or removed from `open_items.md`; Grocy products
-created (name, id, location, `always_home`); grams loaded with `stock add` and grams
-recounted with `stock set`, per product; YAZIO ids given to products; supplements given
-their YAZIO product; memories saved or updated; or "nothing to update". Done when every
-opened package has its row, every confirmed finished row is gone, every food the person
+Close with what changed: packages opened with `stock open` (grams, use-by) and those to
+open in Grocy on a later `D`; Grocy products created (name, id, location, `always_home`);
+grams loaded with `stock add` and grams recounted with `stock set`, per product; YAZIO
+ids given to products; supplements given their YAZIO product; memories saved or updated;
+or "nothing to update". Done when every package opened today is open in Grocy, every
+later one is in the close message, every thrown-away package is out of Grocy, every food the person
 named at home is a Grocy product with its grams (or `always_home`), every count,
 purchase and finished food of the session is in Grocy, every supplement logged in step 5
 has its `yazio_id` and `grams`, every stable preference is saved, and the person has
