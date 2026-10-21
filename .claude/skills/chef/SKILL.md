@@ -60,8 +60,8 @@ Read all of these before going on:
   full. They are constraints of the Recipe (a pairing never to plan, a portion too small,
   how a food is bought).
 - The diary of `D`: `pt meals --from D --to D --json`.
-- The diary of the 28 days up to today: `pt meals --from <today - 27 days> --to <today>
-  --json`.
+- The usual foods: `pt foods usual --json`, with the `food_id` of each, the fixed foods
+  included.
 - The goals of `D`: `pt goals --date D --json`.
 - `personal_chef_resources.md` (the validated recipe sources), when it exists.
 - On a **ride day** (`.claude/skills/ride-goal.md` defines it): that file, in full, with
@@ -117,7 +117,7 @@ Every ingredient gets the YAZIO product its grams will be logged with, and value
 | a packaged catalogue product with an EAN | found in step 8 by `grocy product add --ean` | the catalogue row |
 | a loose food (no EAN, or `variable_weight` 1) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
 
-A pantry product with `yazio_id` that the 28-day diary lacks takes its values from `pt
+A pantry product with `yazio_id` that `pt foods usual` lacks takes its values from `pt
 yazio product <yazio_id>`.
 
 Water, salt, pepper and spices without kcal stay in the steps, out of the ingredient
@@ -181,16 +181,17 @@ budget of `/plan-menu`, it also takes off the day's other empty slots):
 
 slot budget = the goals of `D` − the slots already logged on `D` − the fixed foods
 still to eat in the other slots (supplements waiting for a later plan included) − for
-each other empty slot, its median over the 28 days
+each other empty slot, its slot median
 
 - The goals of `D` are the YAZIO goals, or the ride goal when `ride-goal.md` says it
   applies; a Recipe in a slot next to the ride also follows its "Around the ride".
 - The slots already logged leave out the entries step 3 replaces.
-- A **slot median** is the median of that slot's daily total over the complete days of
-  the 28-day read, leaving out the entries of that slot's fixed foods and supplements:
-  those are counted once, in the previous term, at their real grams. A complete day has
-  1000 kcal or more ("Giving diet advice", rule 7, in `CLAUDE.md`); a complete day with
-  the slot empty counts 0. Quick entries stay in: they are food the person ate.
+- The **slot medians** are the rows of `pt meals slots --exclude <food_id> ... --json`,
+  never computed by hand, with the `food_id` (from `pt foods usual`) of every fixed food
+  of every slot. The command leaves out those foods and the supplements, which are
+  counted once, in the previous term, at their real grams; `--exclude` applies to every
+  slot. Its `pt meals slots --help` gives the rest (complete days only, an empty slot
+  counts 0, quick entries kept).
 
 Done when the Recipe has every part above and the slot budget has its four terms, for
 each of kcal, protein, carbs and fat.

@@ -59,8 +59,11 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   endpoints, may break without notice. Its history also lists Garmin rides ("Cycling"):
   the service drops them.
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
-  food, per-meal totals), `goals` (kcal and macro goals of a day); `--from D` or
-  `--date D`, `--json`. `foods usual` lists the usual foods (rule 6): one row per
+  food, per-meal totals, ids on each line), `goals` (kcal and macro goals of a day);
+  `--from D` or `--date D`, `--json`. `meals --food ID|TEXT --meal M` keeps one food or
+  slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
+  [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
+  the supplements left out. `foods usual` lists the usual foods (rule 6): one row per
   product or recipe with its typical amount, values per 100 g (or per portion) and the
   `food_id` a plan takes. How to read it: "Giving diet advice", rule 7. With `--json`,
   `entry_id` is the diary entry, `food_id` the product or recipe (`null` for quick

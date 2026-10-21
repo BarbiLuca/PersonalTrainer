@@ -46,7 +46,8 @@ A diary day of 1000 kcal or more. A shorter day is an incomplete log, not a fast
 
 **Slot median**:
 The median daily total of one meal slot over the complete days of the last 28, fixed
-foods and supplements left out; a complete day with the slot empty counts 0.
+foods and supplements left out; a complete day with the slot empty counts 0. `pt meals
+slots` computes it.
 
 ## Pantry
 
