@@ -88,6 +88,6 @@ class GarminService:
         """Sex, birth date and height set in Garmin Connect.
 
         @return: Parsed profile.
-        @throws ValueError: If the profile lacks one of the three or has an unknown gender.
+        @throws IncompleteProfileError: If the profile lacks one of the three or has an unknown gender.
         """
         return UserProfile.from_api(self._client.get_user_profile())

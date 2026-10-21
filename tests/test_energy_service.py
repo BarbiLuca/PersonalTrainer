@@ -98,7 +98,7 @@ def test_weekly_trend_averages_weeks_and_balances_energy():
 
 
 def test_week_without_weigh_ins_has_no_weight_resting_energy_or_balances():
-    energy, garmin = service(
+    energy, _ = service(
         weigh_ins=[weigh_in("2026-10-03", 89.0), weigh_in("2026-10-17", 88.0)],
         intakes=[intake("2026-10-09", 2200)],
     )

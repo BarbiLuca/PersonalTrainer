@@ -189,7 +189,9 @@ Compute, on complete days only:
   ("fatty fish 3 days of 24"), never summed vitamins or minerals: YAZIO has them for a
   handful of foods;
 - weight: `weight_kg` of the first week of `trend` (before the period) and of its last
-  week (the last 7 days of the period), and the change per week between them; waist readings in the period;
+  week (the last 7 days of the period), and the change per week between them: the
+  difference divided by the number of weeks of `trend` minus 1 (4 for the default 28
+  days); waist readings in the period;
 - training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count);
 - for each open proposal, the number its Diary line uses (days with pecans, food
   logged during rides...), computed the same way on this period. A proposal whose number

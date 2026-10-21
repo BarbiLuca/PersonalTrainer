@@ -172,7 +172,8 @@ pt() {
 .venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
 
 # Weekly averages for diet advice (Garmin and YAZIO): weeks of 7 days ending on --to
-# (default today; the first may start before --from; default the last 4 weeks). Per week:
+# (default yesterday, as today's diary is still open; the first may start before --from;
+# default the last 4 weeks). Per week:
 # weigh-ins, mean weight, body fat, fat and lean mass (over the weigh-ins with body fat);
 # intake of the complete days (1000 kcal or more) and their count; resting energy
 # (Mifflin-St Jeor on the mean weight, sex, birth date and height from the Garmin
@@ -451,8 +452,9 @@ personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
-                    grocy; trend for Garmin and YAZIO together) registers its commands and prints their output, common.py holds the
-                    shared helpers (tables, JSON, date range, exit codes)
+                    grocy; trend for Garmin and YAZIO together) registers its commands and prints
+                    their output, common.py holds the shared helpers (tables, JSON, date range,
+                    exit codes)
   config.py         .env loading and validation
   plan_inputs.py    reads plan_inputs.yaml: the old `pantry` (for the one-off `grocy import`) and
                     the supplements' YAZIO ids (left out by `foods usual`)

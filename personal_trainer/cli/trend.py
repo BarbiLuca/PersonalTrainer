@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from dataclasses import asdict
 from datetime import date, timedelta
 from typing import Callable, Protocol
@@ -11,6 +12,7 @@ from personal_trainer.cli import garmin, yazio
 from personal_trainer.cli.common import UsageError, add_command, dump_json, remote_errors_to_exit_codes, render_table
 from personal_trainer.energy.models import EnergyTrend
 from personal_trainer.energy.service import DAYS_PER_WEEK, KCAL_PER_KG_BODY_WEIGHT, EnergyBalanceService
+from personal_trainer.garmin.models import IncompleteProfileError
 from personal_trainer.yazio.models import COMPLETE_DAY_MIN_KCAL
 
 DEFAULT_WEEKS = 4
@@ -31,21 +33,29 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         sub,
         "trend",
         "Weekly averages for diet advice, from Garmin and the YAZIO diary: weigh-ins, weight, body fat, fat and "
-        "lean mass; intake of the complete days (1000 kcal or more) and how many; resting energy (Mifflin-St Jeor "
-        "on the week's mean weight, sex, birth date and height from the Garmin profile); training energy (active "
-        "kcal of Garmin activities over 7 days, never total kcal); the balance estimated as intake - (resting + "
-        "training) and the one implied by the change of the weekly mean weight. Energies in kcal per day, a "
-        "balance below 0 is a deficit, '-' where the week lacks the data. Weeks of 7 days end on --to, so the "
-        "first may start before --from. The assumptions are printed under the table (in 'notes' with --json).",
+        f"lean mass; intake of the complete days ({COMPLETE_DAY_MIN_KCAL} kcal or more) and how many; resting "
+        "energy (Mifflin-St Jeor on the week's mean weight, sex, birth date and height from the Garmin profile); "
+        f"training energy (active kcal of Garmin activities over {DAYS_PER_WEEK} days, never total kcal); the "
+        "balance estimated as intake - (resting + training) and the one implied by the change of the weekly mean "
+        "weight. Energies in kcal per day, a balance below 0 is a deficit, '-' where the week lacks the data. "
+        f"Weeks of {DAYS_PER_WEEK} days end on --to, so the first may start before --from. The assumptions are "
+        "printed under the table (in 'notes' with --json). A Garmin profile without sex, birth date or height "
+        "exits with code 2.",
         "pt trend --from 2026-10-08\n  pt trend --from 2026-09-24 --to 2026-10-21 --json",
     )
     cmd.add_argument(
         "--from",
         dest="start",
         type=date.fromisoformat,
-        help=f"A day of the first week, YYYY-MM-DD. Default: {DEFAULT_WEEKS} weeks up to --to.",
+        help=f"A day of the first week, YYYY-MM-DD. Default: the last {DEFAULT_WEEKS} weeks up to --to.",
     )
-    cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day of the last week, YYYY-MM-DD. Default: today.")
+    cmd.add_argument(
+        "--to",
+        dest="end",
+        type=date.fromisoformat,
+        help="Last day of the last week, YYYY-MM-DD. Default: yesterday, as today's diary is still open "
+        "(a plan written ahead would count as a complete day).",
+    )
     cmd.add_argument(
         "--json",
         action="store_true",
@@ -63,16 +73,19 @@ def run_trend(args: argparse.Namespace, make_service: Callable[[], TrendSource],
 
     @param args: Parsed ``trend`` arguments.
     @param make_service: Builds the trend source; called after the dates are checked, as it logs in to Garmin and YAZIO.
-    @param today: Default last day.
-    @return: Exit code 0.
+    @param today: The day the command runs; the default last day is the one before.
+    @return: Exit code 0, or 2 when the Garmin profile lacks sex, birth date or height.
     @throws UsageError: If --from is after --to.
-    @throws ValueError: If the Garmin profile lacks sex, birth date or height.
     """
-    end = args.end or today
+    end = args.end or today - timedelta(days=1)
     start = args.start or end - timedelta(days=DEFAULT_WEEKS * DAYS_PER_WEEK - 1)
     if start > end:
         raise UsageError(f"--from {start} is after --to {end}")
-    trend = make_service().weekly_trend(start, end)
+    try:
+        trend = make_service().weekly_trend(start, end)
+    except IncompleteProfileError as exc:
+        print(f"Garmin profile: {exc}", file=sys.stderr)
+        return 2
     notes = trend_notes(trend, end)
     if args.json:
         print(dump_json({**asdict(trend), "notes": notes}))

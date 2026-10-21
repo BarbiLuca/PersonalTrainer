@@ -10,6 +10,10 @@ Sex = Literal["male", "female"]
 _SEXES: dict[str, Sex] = {"MALE": "male", "FEMALE": "female"}
 
 
+class IncompleteProfileError(ValueError):
+    """The Garmin profile lacks sex, birth date or height; the person sets them in Garmin Connect."""
+
+
 def _seconds_to_minutes(value: int | None) -> int | None:
     return None if value is None else round(value / 60)
 
@@ -89,15 +93,17 @@ class UserProfile:
         @param data: Raw response with ``userData.gender`` (``MALE`` or ``FEMALE``), ``birthDate``
             as ``YYYY-MM-DD`` and ``height`` in cm.
         @return: Parsed profile.
-        @throws ValueError: If the gender is neither ``MALE`` nor ``FEMALE``, or a value is missing:
+        @throws IncompleteProfileError: If the gender is neither ``MALE`` nor ``FEMALE``, or a value is missing:
             resting energy depends on all three, so none is guessed.
         """
         user = data.get("userData") or {}
         sex = _SEXES.get(user.get("gender") or "")
         if sex is None:
-            raise ValueError(f"Garmin profile gender is {user.get('gender')!r}, expected MALE or FEMALE")
+            raise IncompleteProfileError(
+                f"Garmin profile gender is {user.get('gender')!r}, expected MALE or FEMALE: set it in Garmin Connect"
+            )
         if not user.get("birthDate") or not user.get("height"):
-            raise ValueError("Garmin profile lacks birthDate or height: set them in Garmin Connect")
+            raise IncompleteProfileError("Garmin profile lacks birthDate or height: set them in Garmin Connect")
         return cls(sex=sex, birth_date=date.fromisoformat(user["birthDate"]), height_cm=float(user["height"]))
 
 

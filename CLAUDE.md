@@ -38,7 +38,7 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `summary --from D`. Training energy is `active_kcal`, never `total_kcal` ("Giving diet
   advice", rule 3). Rides come only from Garmin.
 - **Energy balance** (Garmin and YAZIO together): `trend [--from D] [--json]`, weeks of
-  7 days ending today (default the last 4): mean weight, body fat, fat and lean mass;
+  7 days ending yesterday (default the last 4; today's diary is still open): mean weight, body fat, fat and lean mass;
   intake of the complete days; resting energy (Mifflin-St Jeor, with sex, birth date and
   height of the Garmin profile); training energy (`active_kcal`); the balance estimated
   as intake − (resting + training) and the one implied by the weight trend. Its

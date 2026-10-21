@@ -46,7 +46,8 @@ class EnergyBalanceService:
         @param start: A day of the first week.
         @param end: Last day of the last week.
         @return: The weeks, oldest first, with the profile and the days left out.
-        @throws ValueError: If ``start`` is after ``end``, or the Garmin profile lacks sex, birth date or height.
+        @throws ValueError: If ``start`` is after ``end``.
+        @throws IncompleteProfileError: If the Garmin profile lacks sex, birth date or height.
         """
         weeks = week_windows(start, end)
         first = weeks[0][0]
@@ -154,8 +155,8 @@ def _week(
     previous_weight_kg: float | None,
 ) -> WeekTrend:
     weight = statistics.fmean(w.weight_kg for w in weigh_ins) if weigh_ins else None
-    # (weight, fat mass) of each weigh-in with a body fat reading.
-    fat = [(w.weight_kg, w.weight_kg * w.body_fat_pct / 100) for w in weigh_ins if w.body_fat_pct is not None]
+    # (weight, body fat %) of each weigh-in with a body fat reading.
+    fat = [(w.weight_kg, w.body_fat_pct) for w in weigh_ins if w.body_fat_pct is not None]
     complete = [i.kcal for i in intakes if i.complete]
     intake = round(statistics.fmean(complete)) if complete else None
     resting = None if weight is None else round(resting_kcal(profile, age, weight))
@@ -170,9 +171,9 @@ def _week(
         end=last,
         weigh_ins=len(weigh_ins),
         weight_kg=shown_weight,
-        body_fat_pct=round(statistics.fmean(100 * f / kg for kg, f in fat), 1) if fat else None,
-        fat_mass_kg=round(statistics.fmean(f for _, f in fat), 1) if fat else None,
-        lean_mass_kg=round(statistics.fmean(kg - f for kg, f in fat), 1) if fat else None,
+        body_fat_pct=round(statistics.fmean(pct for _, pct in fat), 1) if fat else None,
+        fat_mass_kg=round(statistics.fmean(kg * pct / 100 for kg, pct in fat), 1) if fat else None,
+        lean_mass_kg=round(statistics.fmean(kg * (1 - pct / 100) for kg, pct in fat), 1) if fat else None,
         intake_kcal=intake,
         intake_days=len(complete),
         resting_kcal=resting,

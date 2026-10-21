@@ -2,7 +2,7 @@ from datetime import date, datetime
 
 import pytest
 
-from personal_trainer.garmin.models import Activity, DailySummary, SleepNight, UserProfile, WeighIn
+from personal_trainer.garmin.models import IncompleteProfileError, Activity, DailySummary, SleepNight, UserProfile, WeighIn
 from personal_trainer.garmin.service import GarminService
 
 
@@ -102,5 +102,11 @@ def test_user_profile_reads_sex_birth_date_and_height():
 
 def test_user_profile_rejects_unknown_sex():
     client = FakeClient(profile={"userData": {"gender": None, "birthDate": "1983-06-06", "height": 185.0}})
-    with pytest.raises(ValueError, match="gender"):
+    with pytest.raises(IncompleteProfileError, match="gender"):
+        GarminService(client).user_profile()
+
+
+def test_user_profile_rejects_missing_height():
+    client = FakeClient(profile={"userData": {"gender": "MALE", "birthDate": "1983-06-06"}})
+    with pytest.raises(IncompleteProfileError, match="height"):
         GarminService(client).user_profile()

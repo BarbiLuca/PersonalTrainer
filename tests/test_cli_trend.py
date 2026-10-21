@@ -6,7 +6,7 @@ import pytest
 from personal_trainer.cli import build_parser, main
 from personal_trainer.cli.trend import run_trend
 from personal_trainer.energy.models import EnergyTrend, WeekTrend
-from personal_trainer.garmin.models import UserProfile
+from personal_trainer.garmin.models import IncompleteProfileError, UserProfile
 from tests.test_cli import _subparsers
 
 TODAY = date(2026, 10, 21)
@@ -34,12 +34,13 @@ def test_trend_help_shows_its_example():
     assert "pt trend --from" in dict(_subparsers(build_parser()))["trend"].epilog
 
 
-def test_run_trend_defaults_to_four_weeks_up_to_today():
+def test_run_trend_defaults_to_four_weeks_up_to_yesterday():
     service = FakeEnergyService()
 
     assert run_trend(build_parser().parse_args(["trend"]), lambda: service, TODAY) == 0
 
-    assert service.ranges == [(date(2026, 9, 24), TODAY)]
+    # Today's diary is still open: a plan written ahead would pass for a complete day.
+    assert service.ranges == [(date(2026, 9, 23), date(2026, 10, 20))]
 
 
 def test_run_trend_prints_weeks_then_the_assumptions(capsys):
@@ -71,3 +72,13 @@ def test_trend_with_from_after_to_is_a_usage_error(capsys):
 
     assert exit_info.value.code == 2
     assert "--from 2026-10-22 is after --to 2026-10-21" in capsys.readouterr().err
+
+
+def test_trend_with_an_incomplete_garmin_profile_exits_2(capsys):
+    class NoProfile:
+        def weekly_trend(self, start, end):
+            raise IncompleteProfileError("Garmin profile lacks birthDate or height: set them in Garmin Connect")
+
+    assert run_trend(build_parser().parse_args(["trend"]), NoProfile, TODAY) == 2
+
+    assert "set them in Garmin Connect" in capsys.readouterr().err
