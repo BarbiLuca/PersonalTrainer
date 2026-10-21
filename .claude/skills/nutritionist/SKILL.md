@@ -159,7 +159,8 @@ Save each output as JSON in the scratchpad (`--json` on every command):
   goals. When the two differ, use each where it applied and say so in Data used.
 - `pt activities --from <period_from> --to <period_to>`.
 - `pt workouts --from <period_from> --to <period_to>` (Hevy).
-- `pt weight --from <period_from − 7 days> --to <period_to>`.
+- `pt trend --from <period_from − 7 days> --to <period_to> --json`: weeks of 7 days
+  ending on `period_to`; the first one lies wholly before `period_from`.
 - `pt measure list` (all readings; `PROFILE.md` says from which date waist readings are
   comparable).
 
@@ -187,8 +188,8 @@ Compute, on complete days only:
   vegetables, fruit, nuts and seeds) and count the days each group appears. Report counts
   ("fatty fish 3 days of 24"), never summed vitamins or minerals: YAZIO has them for a
   handful of foods;
-- weight: the 7-day mean of the 7 days before `period_from` and of the last 7 days of
-  the period, and the change per week between them; waist readings in the period;
+- weight: `weight_kg` of the first week of `trend` (before the period) and of its last
+  week (the last 7 days of the period), and the change per week between them; waist readings in the period;
 - training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count);
 - for each open proposal, the number its Diary line uses (days with pecans, food
   logged during rides...), computed the same way on this period. A proposal whose number

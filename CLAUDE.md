@@ -37,6 +37,12 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 - **Garmin** (weight, rides, daily kcal): `weight --from D`, `activities --from D`,
   `summary --from D`. Training energy is `active_kcal`, never `total_kcal` ("Giving diet
   advice", rule 3). Rides come only from Garmin.
+- **Energy balance** (Garmin and YAZIO together): `trend [--from D] [--json]`, weeks of
+  7 days ending today (default the last 4): mean weight, body fat, fat and lean mass;
+  intake of the complete days; resting energy (Mifflin-St Jeor, with sex, birth date and
+  height of the Garmin profile); training energy (`active_kcal`); the balance estimated
+  as intake − (resting + training) and the one implied by the weight trend. Its
+  assumptions are printed under the table.
 - **Tape measure** (body circumferences, cm): `measure list`, `measure add waist=90
   hips=100 --date D`. Read them before reasoning on belly fat; record new ones when the
   person gives them. Sites: neck, chest, waist, hips, arm, thigh. Waist at the navel,
@@ -107,16 +113,17 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
 
 ## Giving diet advice
 
-1. Before answering, pull the last 14 days of `weight` and `activities`, and read
+1. Before answering, run `trend`, pull the last 14 days of `activities`, and read
    `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
    respects them, a quick question as much as a meal plan. Advice written without
    fresh data is a guess: say so if the fetch fails.
-2. Reason on 7-day averages. Daily weigh-ins swing about 1 kg with water; a
-   single day proves nothing.
-3. Show the energy math: resting energy (Mifflin-St Jeor from the profile),
-   training energy (`active_kcal` of Garmin activities, never `total_kcal`: the total
-   repeats the resting energy of those minutes), the deficit or surplus implied by the
-   weight trend. Numbers in a short table, assumptions stated.
+2. Reason on 7-day averages, the weeks of `trend`. Daily weigh-ins swing about 1 kg
+   with water; a single day proves nothing.
+3. Show the energy math of `trend`, never redone by hand: resting energy
+   (Mifflin-St Jeor), training energy (`active_kcal` of Garmin activities, never
+   `total_kcal`: the total repeats the resting energy of those minutes), the balance
+   estimated from intake and the one implied by the weight trend. Numbers in a short
+   table, with the assumptions `trend` prints under its own.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change
    in real meals, what to eat around rides. Ride days and rest days differ.
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
@@ -143,7 +150,8 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
      (named in `PROFILE.md`): a product may be missing there or cost differently. Say
      so under the plan.
 7. Read the YAZIO diary as it is logged:
-   - a day under 1000 kcal is an incomplete log, not a fast: leave it out of averages.
+   - a day under 1000 kcal is an incomplete log, not a fast: leave it out of averages
+     (`trend` does).
      Missing days are absent from the response, not zero;
    - quick entries named "Pasto non registrato (stima)" are estimates, not weighed food;
    - `meals` groups by meal slot, not by time: entry timestamps are when the person
