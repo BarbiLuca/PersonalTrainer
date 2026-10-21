@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from typing import Iterator
 
 from personal_trainer.garmin.client import GarminClient
-from personal_trainer.garmin.models import Activity, DailySummary, SleepNight, WeighIn
+from personal_trainer.garmin.models import Activity, DailySummary, SleepNight, UserProfile, WeighIn
 
 
 def _days(start: date, end: date) -> Iterator[date]:
@@ -83,3 +83,11 @@ class GarminService:
         if start > end:
             raise ValueError(f"start ({start}) is after end ({end})")
         return [Activity.from_api(a) for a in self._client.get_activities_by_date(start, end)]
+
+    def user_profile(self) -> UserProfile:
+        """Sex, birth date and height set in Garmin Connect.
+
+        @return: Parsed profile.
+        @throws IncompleteProfileError: If the profile lacks one of the three or has an unknown gender.
+        """
+        return UserProfile.from_api(self._client.get_user_profile())

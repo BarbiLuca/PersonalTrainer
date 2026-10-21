@@ -13,6 +13,8 @@ MealEntryKind = Literal["product", "recipe", "quick"]
 PlanFoodKind = Literal["product", "recipe"]
 # Where the entries of a slot in a plan preview come from.
 PreviewSource = Literal["diary", "plan"]
+# A diary day below this is an incomplete log, not a fast (GLOSSARY.md, "Complete day").
+COMPLETE_DAY_MIN_KCAL = 1000
 
 
 @dataclass(frozen=True)
@@ -42,6 +44,11 @@ class DailyIntake:
             fat_g=round(row.get("fat") or 0),
             goal_kcal=_round_or_none(row.get("energy_goal")),
         )
+
+    @property
+    def complete(self) -> bool:
+        """Whether the day is a complete day (``COMPLETE_DAY_MIN_KCAL`` or more), not an incomplete log."""
+        return self.kcal >= COMPLETE_DAY_MIN_KCAL
 
 
 @dataclass(frozen=True)

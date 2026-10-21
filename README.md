@@ -16,13 +16,13 @@ There are two layers.
    is plain Python: you can use it on its own, without any AI assistant.
 2. **The advisor** is Claude Code started in the repo folder. Claude Code reads
    `CLAUDE.md` automatically. That file tells it which CLI commands exist, how to read
-   their output (e.g. 7-day weight averages, active kcal only for exercise energy,
-   Mifflin-St Jeor for resting energy), and how to give diet advice. `CLAUDE.md` then
+   their output (e.g. the weekly averages and energy balance of `trend`, active kcal
+   only for exercise energy), and how to give diet advice. `CLAUDE.md` then
    imports `PROFILE.md`, a file you write about yourself, so the advice is about you.
 
-A typical session: you ask Claude Code "how is my deficit going?", it runs `weight`,
-`activities` and `intake` for the last 14 days, does the energy math in a table, and
-answers. It can also write a planned day of meals into your YAZIO diary: type
+A typical session: you ask Claude Code "how is my deficit going?", it runs `trend`
+(weekly weight, intake and energy balance) and `activities`, shows the energy math in a
+table, and answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records in the Grocy pantry the
 packages the plan opens and the foods you say you have at home (new products, purchases
@@ -57,7 +57,7 @@ git-ignored files that you create (see "Your personal files").
 
 | Source | What it provides | API |
 |---|---|---|
-| Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
+| Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep; sex, birth date and height of the profile | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries; searches the food database by name | Unofficial mobile-app endpoints |
@@ -135,8 +135,9 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 wins, so this is where you correct anything in the shared rules that does not fit you.
 Short facts, one per line, each with the date you stated it, work best. Useful sections:
 
-- **Body**: sex, birth date, height, current weight and body fat, resting heart rate.
-  Claude needs these for the resting-energy formula.
+- **Body**: sex, birth date, height, resting heart rate. `trend` reads sex, birth date
+  and height from your Garmin profile for the resting-energy formula, and weight and
+  body fat from the scale: keep the Garmin profile current.
 - **Devices**: which watch, scale and bike computer you use, and which data is therefore
   missing (e.g. no Garmin watch means no Garmin sleep or steps).
 - **Training**: sports, how often, typical duration and kcal of a session.
@@ -169,6 +170,18 @@ pt() {
 .venv/bin/python -m personal_trainer.cli activities --from 2026-09-01   # total and active kcal
 .venv/bin/python -m personal_trainer.cli summary --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
+
+# Weekly averages for diet advice (Garmin and YAZIO): weeks of 7 days ending on --to
+# (default yesterday, as today's diary is still open; the first may start before --from;
+# default the last 4 weeks). Per week:
+# weigh-ins, mean weight, body fat, fat and lean mass (over the weigh-ins with body fat);
+# intake of the complete days (1000 kcal or more) and their count; resting energy
+# (Mifflin-St Jeor on the mean weight, sex, birth date and height from the Garmin
+# profile); training energy (active kcal of Garmin activities / 7, never total kcal);
+# the balance estimated as intake - (resting + training) and the one implied by the
+# change of the weekly mean weight (x 7700 kcal/kg / 7). kcal per day, below 0 a deficit,
+# '-' where the week lacks the data. The assumptions follow the table (`notes` in --json)
+.venv/bin/python -m personal_trainer.cli trend --from 2026-09-24
 
 # Gym sessions (Hevy by default, start times shown in local time); Hevy sessions add set
 # type (warmup, failure, dropset), RPE, exercise notes and the session description
@@ -411,8 +424,8 @@ clone, commit, and `git pull` in the others.
   which one applies from the cooked/raw ratio (`yazio recipe` prints the result). Recipes logged with normal portions (e.g.
   "4 slices") are shown in portions, not grams, which is correct but less useful, and
   `diary write` takes them only in portions.
-- **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a
-  fast, and left out of averages. Missing days are absent, not zero.
+- **A YAZIO day under 1000 kcal** is treated by the advisor and by `trend` as an
+  incomplete log, not a fast, and left out of averages. Missing days are absent, not zero.
 - **EasyCoop is regional.** The default store `c_901` is the "Emilia 1 Dark Store"
   warehouse of Coop Alleanza 3.0. Elsewhere in Italy prices and stock differ, other
   areas may be served by a different store code, and the repo has no command to find it.
@@ -430,20 +443,25 @@ clone, commit, and `git pull` in the others.
 ## Structure
 
 Each external service has a client (one method per HTTP endpoint) and a service
-(turns raw responses into typed models):
+(turns raw responses into typed models). One exception on purpose: `energy/` has no
+client, its `EnergyBalanceService` takes the Garmin and YAZIO services, because its
+numbers cross the two sources and each keeps its own parsing.
 
 ```
 personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
-                    grocy) registers its commands and prints their output, common.py holds the
-                    shared helpers (tables, JSON, date range, exit codes)
+                    grocy; trend for Garmin and YAZIO together) registers its commands and prints
+                    their output, common.py holds the shared helpers (tables, JSON, date range,
+                    exit codes)
   config.py         .env loading and validation
   plan_inputs.py    reads plan_inputs.yaml: the old `pantry` (for the one-off `grocy import`) and
                     the supplements' YAZIO ids (left out by `foods usual`)
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py); hevy/ also routines.py
                     (safe routine edits) and backups.py (SQLite routine backups)
+  energy/           EnergyBalanceService: weekly weight and energy balance from the Garmin and
+                    YAZIO services (`trend`)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
