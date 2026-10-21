@@ -42,6 +42,20 @@ def test_fake_cli_serves_only_the_requested_days(tmp_path, monkeypatch, capsys):
     assert days == [(TODAY - timedelta(days=n)).isoformat() for n in (3, 2, 1, 0)]
 
 
+def test_fake_cli_runs_trend_on_the_fixtures(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fake_cli, "install_fakes", _install_with(monkeypatch, fake_cli.install_fakes))
+    path = tmp_path / "responses.json"
+    path.write_text(json.dumps(responses(TODAY)), encoding="utf-8")
+
+    code = fake_cli.main([str(REPO_ROOT), str(path), "trend", "--to", TODAY.isoformat(), "--json"])
+
+    data = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert data["profile"] == {"sex": "male", "birth_date": "1984-03-02", "height_cm": 178.0}
+    # Today - 6 to today: 2250, 2000, 2300, 2150 and 2200 count; 600 and today's 450 are incomplete logs.
+    assert data["weeks"][-1]["intake_days"] == 5
+
+
 def test_fake_cli_fails_a_diary_write_like_an_unreachable_service(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fake_cli, "install_fakes", _install_with(monkeypatch, fake_cli.install_fakes))
     path = tmp_path / "responses.json"

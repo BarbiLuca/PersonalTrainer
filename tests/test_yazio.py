@@ -4,7 +4,15 @@ import pytest
 
 from personal_trainer.config import YazioSearchSettings, YazioSettings
 from personal_trainer.yazio.client import BASE_URL, YazioAuthError, YazioClient, YazioNotFoundError
-from personal_trainer.yazio.models import DailyGoals, DailyIntake, ProductCandidate
+from personal_trainer.yazio.models import (
+    DailyGoals,
+    DailyIntake,
+    Ingredient,
+    NutrientValues,
+    ProductCandidate,
+    ProductDetail,
+    Serving,
+)
 from personal_trainer.yazio.service import YazioService
 
 SETTINGS = YazioSettings(login="me@example.com", password="pw")
@@ -872,3 +880,361 @@ def test_failed_post_reports_the_id_it_tried_to_write():
     with pytest.raises(YazioWriteError) as raised:
         client.add_product(datetime(2026, 10, 8, 13, 0), "lunch", OATS, 80)
     assert raised.value.entry_id == sent[0]["products"][0]["id"]
+
+
+def usual_entry(day, meal, food_id, amount, unit, kcal, protein, carb, fat, kind="product", name=None):
+    from personal_trainer.yazio.models import MealEntry
+
+    return MealEntry(date(2026, 10, day), meal, name or food_id, amount, unit, kcal, protein, carb, fat, None, None, None, None, f"e-{day}-{food_id}", food_id, kind)
+
+
+USUAL_DIARY = [
+    usual_entry(1, "breakfast", "r-torta", 1, "portion", 300, 10, 40, 11, kind="recipe", name="Torta di mele"),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 220, 46, 0, 3, name="Petto di pollo"),
+    usual_entry(2, "snack", "s-creatina", 6, "g", 24, 6, 0, 0, name="Creatina"),
+    usual_entry(2, "dinner", "p-pollo", 450, "g", 495, 104, 0, 6, name="Petto di pollo"),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+    usual_entry(3, "breakfast", "p-latte", 250, "ml", 115, 8, 12, 4, name="Latte"),
+    usual_entry(3, "lunch", "p-pollo", 150, "g", 165, 35, 0, 2, name="Petto di pollo"),
+]
+
+
+def test_usual_foods_leave_out_quick_entries_and_supplements_and_take_values_from_the_largest_entry():
+    from personal_trainer.yazio.models import UsualFood
+    from personal_trainer.yazio.service import usual_foods
+
+    foods = usual_foods(USUAL_DIARY, excluded_food_ids={"s-creatina"})
+    # Period kcal 1969, quick entry and creatine included; chicken per 100 g from the 450 g entry.
+    assert foods == [
+        UsualFood("Petto di pollo", "product", 3, 200, "g", "100 g", 110.0, 23.1, 0.0, 1.3, ("lunch", "dinner"), date(2026, 10, 3), 44.7, "p-pollo"),
+        UsualFood("Torta di mele", "recipe", 1, 1, "portion", "1 portion", 300.0, 10.0, 40.0, 11.0, ("breakfast",), date(2026, 10, 1), 15.2, "r-torta"),
+        UsualFood("Latte", "product", 1, 250, "ml", "100 ml", 46.0, 3.2, 4.8, 1.6, ("breakfast",), date(2026, 10, 3), 5.8, "p-latte"),
+    ]
+
+
+def test_usual_foods_of_an_empty_diary_is_empty():
+    from personal_trainer.yazio.service import usual_foods
+
+    assert usual_foods([], excluded_food_ids=frozenset()) == []
+
+
+def test_service_usual_foods_reads_the_diary_of_the_range():
+    day = date(2026, 9, 23)
+    client = DiaryClient({day: {"products": [product("chicken", "dinner", 450), product("pecan", "snack", 30)], "recipe_portions": [], "simple_products": []}})
+    foods = YazioService(client).usual_foods(day, day, excluded_food_ids={"pecan"})
+    assert [(f.food_id, f.times, f.typical_amount, f.kcal) for f in foods] == [("chicken", 1, 450, 100.0)]
+
+
+PREVIEW_PRODUCTS = {
+    OATS: {"name": "Fiocchi d'avena", "base_unit": "g", "nutrients": {"energy.energy": 3.72, "nutrient.protein": 0.135, "nutrient.carb": 0.587, "nutrient.fat": 0.07}},
+    SKYR: {"name": "Skyr", "base_unit": "g", "nutrients": {"energy.energy": 0.64, "nutrient.protein": 0.112, "nutrient.carb": 0.04, "nutrient.fat": 0.002}},
+    "apple": {"name": "Mela Cosmic Crisp", "base_unit": "g", "nutrients": {"energy.energy": 0.44, "nutrient.protein": 0.003, "nutrient.carb": 0.11, "nutrient.fat": 0.001}},
+}
+PREVIEW_HUMMUS = {**PLAN_RECIPES[HUMMUS], "nutrients": {"energy.energy": 180, "nutrient.protein": 8, "nutrient.carb": 14, "nutrient.fat": 12}}
+APPLE_SNACK = {"products": [product("apple", "snack", 186)], "recipe_portions": [], "simple_products": []}
+
+
+class PreviewClient(PlanClient):
+    """``PlanClient`` with nutrients and goals: what a dry run reads."""
+
+    def __init__(self, diary=None):
+        super().__init__(diary=diary)
+        self.goal_days = []
+
+    def get_product(self, product_id):
+        from personal_trainer.yazio.client import YazioNotFoundError
+
+        if product_id not in PREVIEW_PRODUCTS:
+            raise YazioNotFoundError(f"/products/{product_id} not found")
+        return PREVIEW_PRODUCTS[product_id]
+
+    def get_recipe(self, recipe_id):
+        return PREVIEW_HUMMUS
+
+    def get_goals(self, day):
+        self.goal_days.append(day)
+        return {"energy.energy": 2100, "nutrient.protein": 160, "nutrient.carb": 210}
+
+
+def test_preview_plan_totals_the_plan_with_the_day_against_the_goals_and_writes_nothing():
+    from personal_trainer.yazio.models import Macros, PlanPreview, SlotTotals
+
+    client = PreviewClient(diary=APPLE_SNACK)
+    preview = YazioService(client).preview_plan(
+        plan(
+            {"meal": "lunch", "product": SKYR, "grams": 150},
+            {"meal": "breakfast", "product": OATS, "grams": 60},
+            {"meal": "lunch", "recipe": HUMMUS, "portions": 1.5},
+        ),
+        TODAY,
+    )
+    assert preview == PlanPreview(
+        date(2026, 10, 8),
+        [
+            SlotTotals("breakfast", "plan", 223, 8, 35, 4),
+            SlotTotals("lunch", "plan", 366, 29, 27, 18),
+            SlotTotals("snack", "diary", 82, 1, 20, 0),
+        ],
+        day=Macros(671, 38, 82, 22),
+        goals=Macros(2100, 160, 210, None),
+        left=Macros(1429, 122, 128, None),
+    )
+    assert client.goal_days == [date(2026, 10, 8)]
+    assert client.added == [] and client.deleted == []
+
+
+def test_preview_plan_shows_the_diary_and_the_plan_of_a_filled_slot_when_allowed():
+    preview = YazioService(PreviewClient(diary=APPLE_SNACK)).preview_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY, allow_filled=True)
+    assert [(s.meal, s.source, s.kcal) for s in preview.meals] == [("snack", "diary", 82), ("snack", "plan", 96)]
+
+
+def test_preview_plan_validates_like_write_plan_before_reading_the_goals():
+    from personal_trainer.yazio.service import InvalidPlanError
+
+    client = PreviewClient(diary=APPLE_SNACK)
+    with pytest.raises(InvalidPlanError) as raised:
+        YazioService(client).preview_plan(plan({"meal": "snack", "product": SKYR, "grams": 150}), TODAY)
+    assert raised.value.problems == ["entry 1: snack of 2026-10-08 already has entries; pass --allow-filled to add to it"]
+    assert client.goal_days == [] and client.added == []
+
+
+# Real product detail read on 2026-10-20: nutrients per base unit, ``servings`` in base units.
+ALMONDS_ID = "c08be6af-6eef-4b37-8fe7-cd1bdff0d8cd"
+RAW_ALMONDS = {
+    "name": "mandorle tostate salate coop", "is_verified": False, "is_private": False, "is_deleted": False,
+    "has_ean": True, "category": "seeds", "producer": "Coop",
+    "nutrients": {
+        "energy.energy": 6.23, "nutrient.carb": 0.1, "nutrient.dietaryfiber": 0.11, "nutrient.fat": 0.53,
+        "nutrient.protein": 0.21, "nutrient.salt": 0.012, "nutrient.saturated": 0.040999999999999995, "nutrient.sugar": 0.049,
+    },
+    "updated_at": None, "servings": [{"serving": "portion", "amount": 100.0}], "base_unit": "g",
+    "eans": ["8001120712981"], "language": "it", "countries": ["IT"],
+}
+
+
+class FoodClient:
+    """Serves product and recipe details by id; an unknown id answers 404 like YAZIO."""
+
+    def __init__(self, products=None, recipes=None):
+        self.products, self.recipes = products or {}, recipes or {}
+
+    def get_product(self, product_id):
+        if product_id not in self.products:
+            raise YazioNotFoundError(f"YAZIO has nothing at /products/{product_id}")
+        return self.products[product_id]
+
+    def get_recipe(self, recipe_id):
+        if recipe_id not in self.recipes:
+            raise YazioNotFoundError(f"YAZIO has nothing at /recipes/{recipe_id}")
+        return self.recipes[recipe_id]
+
+
+def test_product_gives_values_per_100_base_units_eans_and_servings():
+    product = YazioService(FoodClient(products={ALMONDS_ID: RAW_ALMONDS})).product(ALMONDS_ID)
+    assert product == ProductDetail(
+        name="mandorle tostate salate coop", brand="Coop", product_id=ALMONDS_ID, eans=("8001120712981",),
+        base_unit="g", verified=False, kcal=623, protein_g=21.0, carb_g=10.0, fat_g=53.0,
+        fibre_g=11.0, sugars_g=4.9, saturated_fat_g=4.1, salt_g=1.2, servings=(Serving("portion", 100.0),),
+    )
+
+
+def test_product_leaves_a_nutrient_yazio_lacks_as_none_and_keeps_a_real_zero():
+    # Real detail read on 2026-10-20: no sugar nor saturated fat, carbs and fibre a real 0, no EAN, no serving.
+    chicken_id = "a33799e2-becf-11e6-b7cb-e0071b8a8723"
+    raw = {
+        "name": "Petto di pollo crudo", "is_verified": True, "producer": "Pollo", "base_unit": "g",
+        "nutrients": {
+            "energy.energy": 1.0, "nutrient.carb": 0.0, "nutrient.dietaryfiber": 0.0, "nutrient.fat": 0.008,
+            "nutrient.protein": 0.233, "nutrient.salt": 0.003,
+        },
+        "servings": [], "eans": [],
+    }
+    product = YazioService(FoodClient(products={chicken_id: raw})).product(chicken_id)
+    assert (product.kcal, product.protein_g, product.carb_g, product.fat_g) == (100, 23.3, 0.0, 0.8)
+    assert (product.fibre_g, product.sugars_g, product.saturated_fat_g, product.salt_g) == (0.0, None, None, 0.3)
+    assert (product.eans, product.servings, product.verified) == ((), (), True)
+    assert str(product.carb_g) == "0.0"
+
+
+def test_product_raises_not_found_for_an_unknown_id():
+    with pytest.raises(YazioNotFoundError):
+        YazioService(FoodClient()).product(ALMONDS_ID)
+
+
+# Real recipe read on 2026-10-20: nutrients per ONE portion; 102 portions from 1175 g raw,
+# so one portion stands for 10 g cooked (1020 g cooked, yield 0.87).
+BATATE_ID = "03c0cfea-ad48-4a8e-bb60-c6922bf418bc"
+RAW_BATATE = {
+    "id": BATATE_ID, "yazio_id": None, "locale": "it", "name": "Torta di batate", "portion_count": 102,
+    "nutrients": {
+        "energy.energy": 11.379901960784315, "mineral.calcium": 0.0014411764705882352, "nutrient.carb": 2.424509803921569,
+        "nutrient.dietaryfiber": 0.20710784313725492, "nutrient.fat": 0.06769607843137256, "nutrient.protein": 0.6763725490196077,
+        "nutrient.salt": 0.020245098039215686, "nutrient.saturated": 0.01215686274509804, "nutrient.sugar": 0.6226960784313725,
+    },
+    "image": None,
+    "servings": [
+        {"producer": "Coop gli spesotti", "name": "UVA sultanina", "amount": 50.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "363fa050-f9c4-44ea-9e46-c83331eeaf2c"},
+        {"producer": "Le Naturelle", "name": "Albume d'uovo", "amount": 500.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "a6051de8-becf-11e6-982e-e0071b8a8723"},
+        {"producer": "Prozis", "name": "Farina di Avena Istantanea al biscotto", "amount": 85.0, "serving": None,
+         "serving_quantity": None, "base_unit": "g", "note": None, "product_id": "2a766acc-1c86-4ee0-8b1f-86b87e887beb"},
+        {"producer": "Truvia (Eridania)", "name": "Truvia - il dolcificante alle foglie di stevia", "amount": 50.0,
+         "serving": None, "serving_quantity": None, "base_unit": "g", "note": None, "product_id": "a741dbec-becf-11e6-934b-e0071b8a8723"},
+        {"producer": "Patate americane", "name": "Patate dolci", "amount": 490.0, "serving": None, "serving_quantity": None,
+         "base_unit": "g", "note": None, "product_id": "976235bb-d3a6-4aaf-bfbd-2ec6217b41fd"},
+    ],
+    "instructions": [], "is_yazio_recipe": False, "available_since": None, "is_pro_recipe": True,
+}
+
+
+def test_recipe_in_cooked_grams_gives_values_per_portion_and_per_100_g_cooked():
+    recipe = YazioService(FoodClient(recipes={BATATE_ID: RAW_BATATE})).recipe(BATATE_ID)
+    assert (recipe.recipe_id, recipe.name, recipe.portion_count) == (BATATE_ID, "Torta di batate", 102)
+    assert (recipe.grams_per_portion, recipe.cooked_g) == (10, 1020)
+    assert recipe.per_portion == NutrientValues(
+        kcal=11, protein_g=0.7, carb_g=2.4, fat_g=0.1, fibre_g=0.2, sugars_g=0.6, saturated_fat_g=0.0, salt_g=0.0,
+    )
+    assert recipe.per_100g_cooked == NutrientValues(
+        kcal=114, protein_g=6.8, carb_g=24.2, fat_g=0.7, fibre_g=2.1, sugars_g=6.2, saturated_fat_g=0.1, salt_g=0.2,
+    )
+    assert recipe.ingredients[0] == Ingredient(
+        name="UVA sultanina", brand="Coop gli spesotti", amount=50.0, base_unit="g", product_id="363fa050-f9c4-44ea-9e46-c83331eeaf2c",
+    )
+    assert [i.amount for i in recipe.ingredients] == [50.0, 500.0, 85.0, 50.0, 490.0]
+
+
+def test_recipe_with_real_portions_gives_values_per_portion_only():
+    raw = {
+        "name": "Humus di ceci", "portion_count": 4,
+        "nutrients": {"energy.energy": 182.4, "nutrient.protein": 7.86, "nutrient.carb": 15.04, "nutrient.fat": 9.96},
+        "servings": [{"name": "Ceci", "producer": None, "amount": 400.0, "base_unit": "g", "product_id": "a3e6f7f2-becf-11e6-9b72-e0071b8a8723"}],
+    }
+    recipe = YazioService(FoodClient(recipes={HUMMUS: raw})).recipe(HUMMUS)
+    assert (recipe.portion_count, recipe.grams_per_portion, recipe.cooked_g, recipe.per_100g_cooked) == (4, None, None, None)
+    assert recipe.per_portion == NutrientValues(
+        kcal=182, protein_g=7.9, carb_g=15.0, fat_g=10.0, fibre_g=None, sugars_g=None, saturated_fat_g=None, salt_g=None,
+    )
+    assert recipe.ingredients == (Ingredient("Ceci", None, 400.0, "g", "a3e6f7f2-becf-11e6-9b72-e0071b8a8723"),)
+
+
+def test_recipe_raises_not_found_for_an_unknown_id():
+    with pytest.raises(YazioNotFoundError):
+        YazioService(FoodClient()).recipe(HUMMUS)
+
+
+def test_search_products_with_eans_reads_each_result_detail():
+    # Search rows carry no EAN (checked 2026-10-20): each comes from the product detail.
+    gone = {**RAW_ZUCCHINE, "product_id": "gone"}
+    client = EanSearchClient([RAW_CHICKPEAS, RAW_ZUCCHINE, gone], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN], RAW_ZUCCHINE["product_id"]: []})
+    candidates = YazioService(client).search_products("ceci", SEARCH_SETTINGS, with_eans=True)
+    assert [c.eans for c in candidates] == [(CHICKPEAS_EAN,), (), ()]
+    assert client.details == [RAW_CHICKPEAS["product_id"], RAW_ZUCCHINE["product_id"], "gone"]
+
+
+def test_search_products_reads_no_detail_without_eans():
+    client = EanSearchClient([RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN]})
+    assert YazioService(client).search_products("ceci", SEARCH_SETTINGS)[0].eans is None
+    assert client.details == []
+
+
+ALMONDS_ID = "c08be6af-1111-4222-8333-944455556666"
+FILTER_DIARY = [
+    usual_entry(1, "breakfast", ALMONDS_ID, 20, "g", 122, 4, 1, 11, name="Mandorle tostate salate"),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 220, 46, 0, 3, name="Petto di pollo"),
+    usual_entry(2, "breakfast", ALMONDS_ID, 25, "g", 153, 5, 1, 13, name="Mandorle tostate salate"),
+    usual_entry(2, "dinner", "r-mandorle", 1, "portion", 210, 6, 20, 12, kind="recipe", name="Biscotti alle mandorle"),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+]
+
+
+def test_select_entries_matches_a_yazio_id_exactly_and_other_text_in_the_name():
+    from personal_trainer.yazio.service import select_entries
+
+    by_id = select_entries(FILTER_DIARY, food=ALMONDS_ID)
+    assert [(e.day.day, e.amount) for e in by_id] == [(1, 20), (2, 25)]
+    by_text = select_entries(FILTER_DIARY, food="MANDORLE")
+    assert [e.name for e in by_text] == ["Mandorle tostate salate", "Mandorle tostate salate", "Biscotti alle mandorle"]
+
+
+def test_select_entries_keeps_one_meal_slot_and_combines_with_the_food():
+    from personal_trainer.yazio.service import select_entries
+
+    assert [e.name for e in select_entries(FILTER_DIARY, meal="dinner")] == ["Biscotti alle mandorle", "Pasto non registrato (stima)"]
+    assert [e.name for e in select_entries(FILTER_DIARY, food="mandorle", meal="dinner")] == ["Biscotti alle mandorle"]
+    assert select_entries(FILTER_DIARY) == FILTER_DIARY
+
+
+def test_sum_entries_totals_the_grams_of_one_food():
+    from personal_trainer.yazio.models import EntriesSum
+    from personal_trainer.yazio.service import sum_entries
+
+    assert sum_entries(FILTER_DIARY[0::2][:2]) == EntriesSum(2, 45, "g", 275, 9, 2, 24)
+
+
+def test_sum_entries_gives_no_amount_when_the_units_differ():
+    from personal_trainer.yazio.models import EntriesSum
+    from personal_trainer.yazio.service import sum_entries
+
+    assert sum_entries(FILTER_DIARY[2:]) == EntriesSum(3, None, None, 1013, 71, 21, 25)
+    assert sum_entries([]) == EntriesSum(0, None, None, 0, 0, 0, 0)
+
+
+SLOT_DIARY = [
+    usual_entry(1, "breakfast", "p-avena", 80, "g", 400, 20, 50, 10),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 600, 40, 60, 20),
+    usual_entry(1, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(1, "snack", "p-skyr", 150, "g", 150, 15, 10, 5),
+    usual_entry(1, "dinner", "p-branzino", 300, "g", 700, 50, 50, 25),
+    usual_entry(2, "breakfast", "p-avena", 60, "g", 300, 10, 40, 10),
+    usual_entry(2, "lunch", "p-pollo", 150, "g", 500, 30, 50, 15),
+    usual_entry(2, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+    # Day 3 has nothing logged; day 4 is an incomplete log.
+    usual_entry(4, "breakfast", "p-avena", 60, "g", 300, 10, 40, 10),
+    usual_entry(4, "lunch", "p-pollo", 150, "g", 500, 30, 50, 15),
+    # 1030 kcal with the apple, 950 without: complete all the same.
+    usual_entry(5, "breakfast", "p-avena", 90, "g", 450, 20, 50, 15),
+    usual_entry(5, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(5, "dinner", "p-branzino", 200, "g", 500, 40, 40, 20),
+]
+
+
+def test_slot_medians_count_complete_days_only_an_empty_slot_as_0_and_leave_out_the_excluded_foods():
+    from personal_trainer.yazio.models import SlotMedian, SlotMedians
+    from personal_trainer.yazio.service import slot_medians
+
+    medians = slot_medians(SLOT_DIARY, excluded_food_ids={"p-mela"})
+    assert medians == SlotMedians(
+        complete_days=[date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 5)],
+        incomplete_days=[date(2026, 10, 4)],
+        slots=[
+            SlotMedian("breakfast", 400, 20, 50, 10, empty_days=0),
+            SlotMedian("lunch", 500, 30, 50, 15, empty_days=1),
+            SlotMedian("snack", 0, 0, 0, 0, empty_days=2),
+            # The quick entry of day 2 is food eaten: it stays in.
+            SlotMedian("dinner", 650, 50, 40, 20, empty_days=0),
+        ],
+    )
+
+
+def test_slot_medians_keep_every_food_without_exclusions():
+    from personal_trainer.yazio.service import slot_medians
+
+    snack = slot_medians(SLOT_DIARY, excluded_food_ids=frozenset()).slots[2]
+    assert (snack.meal, snack.kcal, snack.empty_days) == ("snack", 80, 0)
+
+
+def test_slot_medians_without_complete_days_have_no_slots():
+    from personal_trainer.yazio.service import slot_medians
+
+    medians = slot_medians(SLOT_DIARY[9:11], excluded_food_ids=frozenset())
+    assert (medians.complete_days, medians.incomplete_days, medians.slots) == ([], [date(2026, 10, 4)], [])
+
+
+def test_service_slot_medians_reads_the_diary_of_the_range():
+    day = date(2026, 9, 23)
+    client = DiaryClient({day: {"products": [product("chicken", "dinner", 1100), product("pecan", "snack", 30)], "recipe_portions": [], "simple_products": []}})
+    medians = YazioService(client).slot_medians(day, day, excluded_food_ids={"pecan"})
+    assert medians.complete_days == [day]
+    assert [(s.meal, s.kcal) for s in medians.slots] == [("breakfast", 0), ("lunch", 0), ("snack", 0), ("dinner", 1100)]

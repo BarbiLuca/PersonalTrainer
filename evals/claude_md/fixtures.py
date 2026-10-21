@@ -80,13 +80,6 @@ period: 2026-09-14 to 2026-10-11
 None: this is the first report.
 """
 
-OPEN_ITEMS = """# Opened perishables
-
-| Food | Starting grams | Opened | Use by |
-|---|---|---|---|
-"""
-
-
 def write_personal_files(repo: Path) -> None:
     """Write the git-ignored files of the invented person into an exported checkout.
 
@@ -94,7 +87,6 @@ def write_personal_files(repo: Path) -> None:
     """
     (repo / "PROFILE.md").write_text(PROFILE, encoding="utf-8")
     (repo / "plan_inputs.yaml").write_text(PLAN_INPUTS, encoding="utf-8")
-    (repo / "open_items.md").write_text(OPEN_ITEMS, encoding="utf-8")
     reports = repo / "docs" / "nutrition" / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     (reports / f"{REPORT_DATE}.md").write_text(REPORT, encoding="utf-8")
@@ -130,6 +122,7 @@ def responses(today: date) -> dict[str, Any]:
         for offset, minutes, km, total, active in ((11, 95, 48.2, 1010, 860), (6, 120, 61.5, 1290, 1100), (4, 80, 40.3, 850, 720))
     ]
     return {
+        "profile": {"sex": "male", "birth_date": "1984-03-02", "height_cm": 178.0},
         "intake": intake,
         "goals": {"kcal": 2200, "protein_g": 150, "carb_g": 220, "fat_g": 70},
         "weight": weight,

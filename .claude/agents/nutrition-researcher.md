@@ -38,7 +38,7 @@ so; never guess the date. If the note path is missing or not under
 - **No personal data.** The note answers a general question and is reused for years.
   Your context may hold facts about the person this repo belongs to (a profile, goals,
   weight, foods, supplements): ignore them. Do not read `PROFILE.md`, `plan_inputs.yaml`,
-  `CONTEXT.md`, `open_items.md`, the memories, `docs/goals/` or the diary. The note names
+  `CONTEXT.md`, the memories, `docs/goals/`, the diary or the pantry. The note names
   no one and quotes none of their numbers; write "an 85 kg athlete", never their weight.
 - **No unsourced claims.** Your own knowledge is for finding your way (what to search,
   which position stand exists), never a source. Every claim in the note comes from a page

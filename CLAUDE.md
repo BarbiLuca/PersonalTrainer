@@ -23,9 +23,8 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
   to the diary, and its YAZIO product (`yazio`, `yazio_id`) with `grams`, the diary
   amount of one dose: fill those three in from the diary when a new supplement has only
   a `name`. Template: `plan_inputs.example.yaml`.
-- `open_items.md`: the opened perishable packages ("Opened perishables").
-- The foods at home are in Grocy ("Pantry"); tape measurements and the catalogue copy in
-  `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
+- The foods at home are in Grocy ("Pantry"); tape measurements, the catalogue copy and the
+  Hevy routine backups in `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
 
 ## Data sources
 
@@ -38,30 +37,55 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 - **Garmin** (weight, rides, daily kcal): `weight --from D`, `activities --from D`,
   `summary --from D`. Training energy is `active_kcal`, never `total_kcal` ("Giving diet
   advice", rule 3). Rides come only from Garmin.
+- **Energy balance** (Garmin and YAZIO together): `trend [--from D] [--json]`, weeks of
+  7 days ending yesterday (default the last 4; today's diary is still open): mean weight, body fat, fat and lean mass;
+  intake of the complete days; resting energy (Mifflin-St Jeor, with sex, birth date and
+  height of the Garmin profile); training energy (`active_kcal`); the balance estimated
+  as intake − (resting + training) and the one implied by the weight trend. Its
+  assumptions are printed under the table.
 - **Tape measure** (body circumferences, cm): `measure list`, `measure add waist=90
   hips=100 --date D`. Read them before reasoning on belly fat; record new ones when the
   person gives them. Sites: neck, chest, waist, hips, arm, thigh. Waist at the navel,
   relaxed, end of a normal exhale, same spot every time or the trend is noise.
-- **Hevy** (gym sessions: exercises, sets, reps, loads), the default source:
-  `workouts --from D [--json]`. A programme kept in Hevy as routines changes through
-  `HevyClient.update_routine`, not by hand.
+- **Hevy** (gym sessions: exercises, sets with type and RPE, reps, loads, notes), the
+  default source: `workouts --from D [--json]`. The programme is kept in Hevy as routines:
+  `hevy routine show "Seduta B" [--json]` reads one; `hevy routine set "Seduta B" --exercise
+  NAME [--weight KG] [--reps 6-8] [--note TEXT] [--dry-run]` changes one exercise and
+  leaves the rest intact, never a script. `NAME` is part of the routine's English title as
+  `show` prints it ("incline bench"; the workouts show Italian names) or its position. Run
+  `--dry-run` first and show the person the diff. Every write prints the id of the backup
+  of the routine as it was: `hevy routine backups [ROUTINE]`, `hevy routine restore ID`.
 - **Technogym** (older gym sessions): `workouts --source technogym --from D`. Unofficial
   endpoints, may break without notice. Its history also lists Garmin rides ("Cycling"):
   the service drops them.
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
-  food, per-meal totals), `goals` (kcal and macro goals of a day); `--from D` or
-  `--date D`, `--json`. How to read it: "Giving diet advice", rule 7. With `--json`,
+  food, per-meal totals, ids on each line), `goals` (kcal and macro goals of a day);
+  `intake` and `meals` take `--from D [--to D]`, `goals` takes `--date D`; all take
+  `--json`. `meals --food ID|TEXT --meal M` keeps one food or
+  slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
+  [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
+  the supplements left out. `foods usual` lists the usual foods (rule 6): one row per
+  product or recipe with its typical amount, values per 100 g (or per portion) and the
+  `food_id` a plan takes. How to read it: "Giving diet advice", rule 7. With `--json`,
   `entry_id` is the diary entry, `food_id` the product or recipe (`null` for quick
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
   shown in grams like a product. `YazioClient.get_goals` / `update_goals` read and change
   the in-app goals (kcal, macros, weight, steps); `YazioClient.get_exercises` reads the
-  steps YAZIO receives from the phone.
-- **Grocy** (the pantry): `grocy sync`, `grocy list --json`, `grocy product add|update`,
+  steps YAZIO receives from the phone. A product or recipe by id (`food_id`, or
+  `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
+  and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
+  ingredients); `yazio search "<words>"` finds products by name, with brand and EANs.
+- **Grocy** (the pantry): `grocy sync`, `grocy list --json` (filters `--at-home`,
+  `--search TEXT` on name and description, `--id N`), `grocy product add|update`,
   `grocy stock add|set`. Rules in "Pantry".
 - **EasyCoop catalogue** (Coop online shop: prices, promos, availability, nutrition per
-  100 g), a local copy: `catalog sync --prices-only`, `catalog search "<words>"`,
-  read-only `sqlite3` on the database file (schema: README, "EasyCoop catalogue").
-  For shopping plans only ("Giving diet advice", rule 6).
+  100 g), a local copy: `catalog sync --prices-only`; `catalog search "<words>"` with
+  `--category`, `--ingredient`, `--manufacturer`, per-100 g bounds, `--sort`, `--limit`
+  (a compact table: brand, price, price per kg, running promo, kcal and macros; `--wide`
+  or `--json` for every column); `catalog show SKU…` or `catalog show --ean EAN` for a
+  product's whole row (EAN, `variable_weight`, ingredients, `promo_running`); read-only
+  SQL only for what neither covers (README, "Reading it with SQL"). For shopping plans
+  only ("Giving diet advice", rule 6).
 - **PubMed** (new sports-nutrition reviews by research area): `research new --since D`,
   read by `/nutritionist`.
 
@@ -73,6 +97,10 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   Ids: `food_id` of `meals --json` or `yazio_id` of a Grocy product. A recipe that
   `meals` shows in grams takes its cooked `grams`; one that `meals` shows in `portion`
   (e.g. "Humus di ceci") takes `portions`.
+- `diary write PLAN.json --dry-run` runs the same checks and prints the day's kcal and
+  macros with the plan, per slot and for the day, against the YAZIO goals of the day;
+  it writes nothing. Run it on every draft of a plan: its totals come from YAZIO, never
+  add them up by hand.
 - To fix an entry: `diary delete ID`, then write it again with `--allow-filled`.
 - `log` adds a quick entry, an estimate.
 - `diary write` and `log` run `grocy sync` after a successful write.
@@ -84,28 +112,29 @@ them with the sandbox disabled. Grocy (the host of `GROCY_URL`), PubMed
 (`eutils.ncbi.nlm.nih.gov`) and EasyCoop (`www.easycoop.com`) work inside it once their
 host is allowed. In a git worktree, `personal_trainer.db` is the main clone's, outside
 the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
-`grocy sync`, `grocy stock set`, and the sync run by `diary write` and `log`) run with
-the sandbox disabled there.
+`grocy sync`, `grocy stock set`, `hevy routine set|restore`, and the sync run by
+`diary write` and `log`) run with the sandbox disabled there.
 
 ## Giving diet advice
 
-1. Before answering, pull the last 14 days of `weight` and `activities`, and read
+1. Before answering, run `trend`, pull the last 14 days of `activities`, and read
    `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
    respects them, a quick question as much as a meal plan. Advice written without
    fresh data is a guess: say so if the fetch fails.
-2. Reason on 7-day averages. Daily weigh-ins swing about 1 kg with water; a
-   single day proves nothing.
-3. Show the energy math: resting energy (Mifflin-St Jeor from the profile),
-   training energy (`active_kcal` of Garmin activities, never `total_kcal`: the total
-   repeats the resting energy of those minutes), the deficit or surplus implied by the
-   weight trend. Numbers in a short table, assumptions stated.
+2. Reason on 7-day averages, the weeks of `trend`. Daily weigh-ins swing about 1 kg
+   with water; a single day proves nothing.
+3. Show the energy math of `trend`, never redone by hand: resting energy
+   (Mifflin-St Jeor), training energy (`active_kcal` of Garmin activities, never
+   `total_kcal`: the total repeats the resting energy of those minutes), the balance
+   estimated from intake and the one implied by the weight trend. Numbers in a short
+   table, with the assumptions `trend` prints under its own.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change
    in real meals, what to eat around rides. Ride days and rest days differ.
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il
    piano alimentare per oggi") uses only usual foods (foods and recipes in the YAZIO
-   diary of the last 28 days, quick entries left out) and what the pantry ("Pantry") and
+   diary of the last 28 days, quick entries left out: `pt foods usual`) and what the pantry ("Pantry") and
    the person say is at home. A **shopping plan** may use any catalogue product; make
    one only when the person says they are going shopping or asks to optimise cost.
    When unsure which, ask "devi andare a fare la spesa?". A `/chef` Recipe is always a
@@ -113,8 +142,8 @@ the sandbox disabled there.
    plan:
    - optimised on cost: run `catalog sync --prices-only` first; if it fails, use the
      stored prices and give their date;
-   - in SQL a promo stays in `special_price` outside its dates: quote it only while
-     `special_from` <= today <= `special_to`;
+   - quote a promo price only when `catalog search` shows it or `catalog show` gives
+     `promo_running` true: `special_price` stays set outside the promo's dates;
    - a loose fresh product without nutrition values (e.g. "Petto Di Pollo 500 G Ca")
      takes standard per-100 g values from the CREA food composition tables, labelled
      as CREA values;
@@ -125,7 +154,8 @@ the sandbox disabled there.
      (named in `PROFILE.md`): a product may be missing there or cost differently. Say
      so under the plan.
 7. Read the YAZIO diary as it is logged:
-   - a day under 1000 kcal is an incomplete log, not a fast: leave it out of averages.
+   - a day under 1000 kcal is an incomplete log, not a fast: leave it out of averages
+     (`trend` does).
      Missing days are absent from the response, not zero;
    - quick entries named "Pasto non registrato (stima)" are estimates, not weighed food;
    - `meals` groups by meal slot, not by time: entry timestamps are when the person
@@ -139,27 +169,42 @@ the sandbox disabled there.
      in the day totals at once, but lists them in the meals only after logging out of
      YAZIO and back in (closing the app or switching day is not enough).
 
-## Opened perishables
+## Opened packages
 
 A meal plan that opens a perishable package (chicken, surimi, fresh gnocchi, boiled
 carrots...) must also get it eaten before it spoils: spread over the next meals, never
-by breaking the day's kcal target. The list lives in `open_items.md` (git-ignored): one
-row per opened package with food, starting grams, opening date and use-by date.
+by breaking the day's kcal target. Opened packages live in the pantry ("Pantry"):
+`opened_grams`, `opened_best_before_date` (use-by) and `opened_on` of `pt grocy list
+--json`, kept current by `grocy sync`, which takes the diary grams off the opened grams
+first.
 
 1. Before proposing to open a package, check that the coming days can absorb all of it
    within the targets. If not, propose a smaller pack, freezing part of it (only foods
    that freeze well, e.g. raw meat), or another food.
-2. When the person opens one, ask how much there is and what the label says about
-   keeping after opening. Use-by = the earlier of the printed date and opening date +
-   those days. If the label says nothing, pick a cautious standard value and say which.
-   Add the row.
-3. Before planning any meal, read `open_items.md` first. Remaining grams = starting
-   grams minus what the YAZIO diary (`meals`) shows of that food since the opening
-   date, not what was planned; ask when the diary does not settle it. Items closest to
-   their use-by date are constraints of the plan. A food with grams in Grocy loses the
-   same diary grams in both places: the row follows the open package, Grocy the whole
-   stock, open package included.
-4. Remove a row once the food is finished, or thrown away (ask, do not assume).
+2. When the person opens one, ask how much there is and, for a product without days
+   stored (the command stops and says so), the days the label gives once opened; for an
+   `always_home` product also the printed date. Then `pt grocy stock open ID GRAMS
+   [--days-after-open N] [--best-before D]` on the day it is opened, the day Grocy
+   records: Grocy sets the use-by to the earlier of the printed date and that day + N,
+   and keeps N on the product for its next package. If the label says nothing, pick a
+   cautious standard value and say which. GRAMS leaves out what Grocy will never take off
+   the package:
+   - a product that keeps a quantity: the package grams minus the diary grams of it a
+     sync already took off (`diary write` syncs today's entries at once, eaten or not):
+     they came off the closed stock;
+   - an `always_home` product: the package grams minus what was eaten from it on days
+     before the one recorded (`pt meals --food <yazio_id> --from <first day of the
+     package> --to <day before> --sum`); the sync takes off the entries from that day on.
+
+   A food the household eats from too (e.g. chickpeas the family finishes) stays out of
+   Grocy's opened packages: its grams would drift.
+3. Before planning any meal, read the pantry after its sync ("Pantry", rule 1): products
+   with `opened_grams` above 0 are constraints of the plan, nearest
+   `opened_best_before_date` first. When the diary does not settle what is left (food
+   eaten and not logged), ask and count it (`grocy stock set`, "Pantry", rule 4).
+4. A finished package leaves Grocy with the sync. One thrown away (ask, do not assume):
+   `grocy stock set ID GRAMS` with the grams still at home without it (for an
+   `always_home` product, those of its other open packages: 0 when it was the only one).
 
 ## Pantry
 
@@ -172,15 +217,17 @@ home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `descr
   A food the rest of the household eats too (e.g. protein powder shared with a partner)
   is `always_home`, since its package also shrinks with doses that are not in this
   person's diary and counted grams would drift. Ask how much is left when a plan needs
-  it and it may be running out.
+  it and it may be running out. Grocy holds only its open package, from `grocy stock
+  open` until it is finished ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.
 
 The **sync window** runs from `GROCY_SYNC_LOOKBACK_DAYS` days ago (default 7) to today.
 `grocy sync` takes off the stock the grams of the diary's product entries of that
-window whose `food_id` is the `yazio_id` of a product not `always_home`; recipes, quick
-entries and plans written ahead for later days are left out (README, "Usage").
+window whose `food_id` is the `yazio_id` of a product not `always_home`, or of an
+`always_home` one with an open package from its `opened_on` day; recipes, quick entries
+and plans written ahead for later days are left out (README, "Usage").
 
 1. Before any advice that uses the pantry, a meal plan included, run `pt grocy sync`,
    then read `pt grocy list --json`: the grams left are Grocy's after that sync. A sync
@@ -188,8 +235,10 @@ entries and plans written ahead for later days are left out (README, "Usage").
    that food. When the sync fails, say the grams may be stale. Products with a real
    `best_before_date` are constraints of the plan, nearest date first. `/nutritionist`
    reads the list without a sync: it writes nothing.
-2. A food the person names at home that Grocy lacks becomes a product: `grocy product
-   add`, with the location where it is kept (names as `grocy list` shows them; ask when
+2. A food the person names at home that Grocy lacks becomes a product. First look it up
+   with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
+   at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy
+   product add`, with the location where it is kept (names as `grocy list` shows them; ask when
    unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
    when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
    instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
@@ -202,7 +251,8 @@ entries and plans written ahead for later days are left out (README, "Usage").
 4. A count at home ("restano 2 scatolette"), or a food finished or thrown away (0):
    `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
    window as already eaten, so when today's diary holds a portion of it not eaten yet (a
-   plan written ahead), pass the counted grams minus that portion.
+   plan written ahead), pass the counted grams minus that portion. An `always_home`
+   product is counted only while a package of it is open, and only that package.
 5. A product without `yazio_id` (created by the person in Grocy, or by `--ean` for an
    EAN YAZIO lacks) gets it from the diary at the first chance: `grocy product update
    ID --yazio "Name (Brand)" --yazio-id ID`, the `food_id` of `meals --json`. Until
@@ -210,11 +260,11 @@ entries and plans written ahead for later days are left out (README, "Usage").
 6. The `description` holds notes on the food (package grams, values per 100 g) and the
    rule reference of an adopted rule ("Nutritionist"). Grocy stores it as HTML
    (Summernote editor): the CLI writes plain text, but one the person edited in the
-   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`), so
-   search it through the tags. `--note` replaces the whole description: to add or
+   Grocy UI comes back as HTML (`<p>355 g a bottiglia (P4, report 2026-10-12)</p>`):
+   `grocy list --search TEXT` finds TEXT with or without the tags. `--note` replaces the whole description: to add or
    remove a part, read it first and pass the whole new text, plain.
-7. When a plan opens a package of a perishable with grams in Grocy, the package also
-   gets an `open_items.md` row ("Opened perishables", rules 2 and 3).
+7. A plan that opens a package of a perishable opens it in Grocy too ("Opened
+   packages", rule 2).
 
 ## Nutritionist
 

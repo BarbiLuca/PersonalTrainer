@@ -16,18 +16,17 @@ There are two layers.
    is plain Python: you can use it on its own, without any AI assistant.
 2. **The advisor** is Claude Code started in the repo folder. Claude Code reads
    `CLAUDE.md` automatically. That file tells it which CLI commands exist, how to read
-   their output (e.g. 7-day weight averages, active kcal only for exercise energy,
-   Mifflin-St Jeor for resting energy), and how to give diet advice. `CLAUDE.md` then
+   their output (e.g. the weekly averages and energy balance of `trend`, active kcal
+   only for exercise energy), and how to give diet advice. `CLAUDE.md` then
    imports `PROFILE.md`, a file you write about yourself, so the advice is about you.
 
-A typical session: you ask Claude Code "how is my deficit going?", it runs `weight`,
-`activities` and `intake` for the last 14 days, does the energy math in a table, and
-answers. It can also write a planned day of meals into your YAZIO diary: type
+A typical session: you ask Claude Code "how is my deficit going?", it runs `trend`
+(weekly weight, intake and energy balance) and `activities`, shows the energy math in a
+table, and answers. It can also write a planned day of meals into your YAZIO diary: type
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
-of that day and writes them after your ok. Afterwards it records the packages the plan
-opens in `open_items.md`, the foods you say you have at home in the Grocy pantry (new
-products, purchases and recounts, in grams), and the lasting preferences you mention as
-memories. About once a month, `/nutritionist` (optionally
+of that day and writes them after your ok. Afterwards it records in the Grocy pantry the
+packages the plan opens and the foods you say you have at home (new products, purchases
+and recounts, in grams), and the lasting preferences you mention as memories. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
@@ -58,14 +57,14 @@ git-ignored files that you create (see "Your personal files").
 
 | Source | What it provides | API |
 |---|---|---|
-| Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
+| Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep; sex, birth date and height of the profile | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
 | YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries; searches the food database by name | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
 | Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
-| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`) | — |
+| Local SQLite | Body circumferences taken with a tape measure; the catalogue copy; the diary entries already taken off the Grocy stock (`grocy_consumed`); the Hevy routine backups (`hevy_routine_backups`) | — |
 
 You do not need every service. Each command only needs the credentials of its own source:
 with only Garmin and YAZIO set, `weight`, `activities` and `intake` work and `workouts`
@@ -94,15 +93,15 @@ command from. Values are stored in plain text: keep the file private.
 |---|---|---|
 | `GARMIN_LOGIN`, `GARMIN_PASSWORD` | `login`, `weight`, `activities`, `summary`, `sleep` | Your Garmin Connect email and password. The password is used only by `login`: after it, you can delete it from `.env` |
 | `GARMIN_TOKENSTORE` | Optional, default `.garmin_tokens` | Folder where `login` saves the Garmin session |
-| `HEVY_API_KEY` | `workouts` (default source) | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
+| `HEVY_API_KEY` | `workouts` (default source), `hevy routine` | An API key generated in the developer settings of your Hevy account; needs a Hevy Pro subscription |
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
-| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
+| `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search\|product\|recipe`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
 | `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search` and `grocy product add --ean`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
 | `GROCY_SYNC_LOOKBACK_DAYS` | Optional, default 7; a whole number above 0 | How many days of the YAZIO diary the pantry sync will read back |
-| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements and the catalogue copy |
+| `PERSONAL_TRAINER_DB` | Optional, default `personal_trainer.db` | SQLite file for tape measurements, the catalogue copy and the Hevy routine backups |
 | `EASYCOOP_BASE_URL`, `EASYCOOP_STORE` | Optional, default `https://www.easycoop.com` and `c_901` | See "Limits": `c_901` is a warehouse in Emilia |
 | `EASYCOOP_PAGE_SIZE` | Optional, default 100; 1-500 (above 500 the API silently returns nothing) | — |
 | `EASYCOOP_PRICES_PAGE_SIZE` | Optional, page size of `catalog sync --prices-only`, default 500; 1-500 | — |
@@ -125,10 +124,9 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | File | Content |
 |---|---|
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
-| `personal_trainer.db` | Tape measurements and the catalogue copy |
+| `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
-| `open_items.md` | Opened perishable packages still to finish, with their use-by date; kept by Claude (see `CLAUDE.md`) |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
@@ -137,8 +135,9 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 wins, so this is where you correct anything in the shared rules that does not fit you.
 Short facts, one per line, each with the date you stated it, work best. Useful sections:
 
-- **Body**: sex, birth date, height, current weight and body fat, resting heart rate.
-  Claude needs these for the resting-energy formula.
+- **Body**: sex, birth date, height, resting heart rate. `trend` reads sex, birth date
+  and height from your Garmin profile for the resting-energy formula, and weight and
+  body fat from the scale: keep the Garmin profile current.
 - **Devices**: which watch, scale and bike computer you use, and which data is therefore
   missing (e.g. no Garmin watch means no Garmin sleep or steps).
 - **Training**: sports, how often, typical duration and kcal of a session.
@@ -172,16 +171,57 @@ pt() {
 .venv/bin/python -m personal_trainer.cli summary --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
 
-# Gym sessions (Hevy by default, start times shown in local time)
+# Weekly averages for diet advice (Garmin and YAZIO): weeks of 7 days ending on --to
+# (default yesterday, as today's diary is still open; the first may start before --from;
+# default the last 4 weeks). Per week:
+# weigh-ins, mean weight, body fat, fat and lean mass (over the weigh-ins with body fat);
+# intake of the complete days (1000 kcal or more) and their count; resting energy
+# (Mifflin-St Jeor on the mean weight, sex, birth date and height from the Garmin
+# profile); training energy (active kcal of Garmin activities / 7, never total kcal);
+# the balance estimated as intake - (resting + training) and the one implied by the
+# change of the weekly mean weight (x 7700 kcal/kg / 7). kcal per day, below 0 a deficit,
+# '-' where the week lacks the data. The assumptions follow the table (`notes` in --json)
+.venv/bin/python -m personal_trainer.cli trend --from 2026-09-24
+
+# Gym sessions (Hevy by default, start times shown in local time); Hevy sessions add set
+# type (warmup, failure, dropset), RPE, exercise notes and the session description
 .venv/bin/python -m personal_trainer.cli workouts --from 2026-09-01 [--source technogym] [--json]
+# Hevy routines: one routine with sets, loads, rep ranges, rest, supersets, notes
+.venv/bin/python -m personal_trainer.cli hevy routine show "Seduta B" [--json]
+# Change one exercise (part of its English title, or its position in `show`): load and reps
+# of the working sets (not warm-up or drop sets), the note. Backs the routine up, writes it whole, prints the diff
+# and the backup id; --dry-run prints the diff and writes nothing
+.venv/bin/python -m personal_trainer.cli hevy routine set "Seduta B" --exercise "incline bench" --weight 25 [--reps 6-8] [--note TEXT] [--dry-run]
+.venv/bin/python -m personal_trainer.cli hevy routine backups ["Seduta B"] [--json]
+# Put a backup back; the routine as it is now is backed up first
+.venv/bin/python -m personal_trainer.cli hevy routine restore ID [--dry-run]
 
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
+# Only one food (a YAZIO id matches food_id, other text the name) and/or one slot; --sum
+# prints their count, amount (when they share one unit), kcal and macros instead
+.venv/bin/python -m personal_trainer.cli meals --from 2026-10-13 --food "mandorle" [--meal breakfast] [--sum] [--json]
+# Slot medians: per slot, the median daily kcal and macros over the complete days (1000
+# kcal or more) of the last 28 days (--days) up to yesterday; a complete day with the slot
+# empty counts 0, quick entries stay in, the --exclude foods (e.g. fixed foods) and the
+# supplements of plan_inputs.yaml are left out
+.venv/bin/python -m personal_trainer.cli meals slots [--days 28] [--exclude FOOD_ID ...] [--json]
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
-# YAZIO products by name, best match first: brand, id, language, values per 100 g (ml);
-# languages are mixed, pick the Italian product yourself
+# Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
+# entries and the supplements of plan_inputs.yaml left out; typical amount, values per
+# 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
+.venv/bin/python -m personal_trainer.cli foods usual [--days 28] [--match "pollo"] [--kind product|recipe] [--json]
+# YAZIO products by name, best match first: brand, id, language, values per 100 g (ml),
+# EANs (one more YAZIO call per result, about 2 s for 50); languages are mixed, pick the
+# Italian product yourself
 .venv/bin/python -m personal_trainer.cli yazio search "zucchine" [--json]
+# YAZIO products by id (food_id of `meals --json`, yazio_id of a Grocy product): values
+# per 100 g (ml) with fibre, sugars, saturated fat and salt, EANs, servings
+.venv/bin/python -m personal_trainer.cli yazio product ID [ID ...] [--json]
+# A YAZIO recipe by id: portions, cooked grams per portion (none for real portions),
+# values per portion and per 100 g cooked, ingredients
+.venv/bin/python -m personal_trainer.cli yazio recipe ID [--json]
 # `log` and `diary write` run `grocy sync` (below) after a successful write; a sync
 # failure prints what to run next (`pt grocy sync`, or the recount `grocy sync` itself
 # would ask for) and leaves the exit code of the write as it is
@@ -191,6 +231,8 @@ pt() {
 # plan.json: {"date": "2026-10-08", "entries": [{"meal": "lunch", "product": "<YAZIO product id>", "grams": 80},
 #             {"meal": "snack", "recipe": "<YAZIO recipe id>", "grams": 120}]}
 .venv/bin/python -m personal_trainer.cli diary write plan.json [--allow-filled] [--json]
+# Same checks, then the day's totals with the plan against the YAZIO goals; writes nothing
+.venv/bin/python -m personal_trainer.cli diary write plan.json --dry-run [--json]
 .venv/bin/python -m personal_trainer.cli diary delete ENTRY_ID [ENTRY_ID ...]
 
 # Body circumferences, in cm (sites: neck, chest, waist, hips, arm, thigh)
@@ -203,9 +245,13 @@ pt() {
 .venv/bin/python -m personal_trainer.cli catalog sync --prices-only
 # Re-read the stored nutrition labels into per-100 g values, no network (after a parser fix)
 .venv/bin/python -m personal_trainer.cli catalog reparse
-# Search the local copy, no network: text, category, per-100 g bounds, sort
+# Search the local copy, no network: text, category, ingredient, manufacturer, per-100 g bounds, sort, limit
 .venv/bin/python -m personal_trainer.cli catalog search --category "Latte, Latticini, Uova" --min-protein 10 --max-fat 3
+.venv/bin/python -m personal_trainer.cli catalog search --ingredient "olio di palma" --manufacturer coop --limit 20 [--wide]
 .venv/bin/python -m personal_trainer.cli catalog search "petto di pollo" --sort protein-per-euro --json
+# The whole stored row of products, by sku or by barcode, no network
+.venv/bin/python -m personal_trainer.cli catalog show 7207113 7896162 [--json]
+.venv/bin/python -m personal_trainer.cli catalog show --ean 8001120727916 [--json]
 
 # PubMed: reviews and position stands that entered PubMed since a day, by research area
 .venv/bin/python -m personal_trainer.cli research new --since 2026-09-12 [--until 2026-10-12] [--json]
@@ -214,8 +260,12 @@ pt() {
 .venv/bin/python -m personal_trainer.cli grocy setup
 
 # Grocy pantry products: list them (--json adds the description, HTML once edited in the
-# Grocy UI, and the barcodes); create, change or delete one (locations by name, created in Grocy)
-.venv/bin/python -m personal_trainer.cli grocy list [--json]
+# Grocy UI, the barcodes and opened_on); create, change or delete one (locations by name,
+# created in Grocy). opened_grams are the grams of the opened packages (`stock open`),
+# opened_best_before_date their nearest due date.
+# Filters, combined: --at-home (always_home or grams above 0), --search TEXT (name or
+# description, with or without HTML tags), --id N (an id Grocy lacks exits with code 2)
+.venv/bin/python -m personal_trainer.cli grocy list [--at-home] [--search TEXT] [--id N] [--json]
 .venv/bin/python -m personal_trainer.cli grocy product add "Skyr" --location Fridge [--yazio "Skyr (Milbona)" --yazio-id <YAZIO product id>] [--always-home] [--note TEXT]
 # A product from the barcode (EAN) on its package; the name is optional. Runs outside the
 # sandbox (it searches YAZIO; needs YAZIO_SEARCH_SEX and YAZIO_SEARCH_COUNTRIES) and reads
@@ -236,13 +286,25 @@ pt() {
 # window and rule, below), as the count already left them out, days without a sync included.
 .venv/bin/python -m personal_trainer.cli grocy stock add 7 355 [--best-before 2027-03-01]
 .venv/bin/python -m personal_trainer.cli grocy stock set 7 319 [--best-before 2027-03-01]
+# Open a package: Grocy moves the due date of the opened grams to today plus the days the
+# product keeps once opened (--days-after-open, stored on the product for its next
+# package; without it the stored days, and none stored exits with code 2), unless the
+# printed date is nearer. Every later consumption, `grocy sync` included, takes off the
+# opened grams first (Grocy 4.7.1, checked on 2026-10-20). A product that keeps a quantity
+# opens grams of its closed stock. An always_home product keeps no closed stock: the
+# package enters Grocy here, with --best-before its printed date, the sync takes off it the
+# diary entries from the opening day on, and `stock set` counts only that package (0
+# closes it, e.g. thrown away).
+.venv/bin/python -m personal_trainer.cli grocy stock open 21 400 --days-after-open 2 [--best-before 2026-10-22]
 
 # Grocy sync: take off the stock the diary entries of the last GROCY_SYNC_LOOKBACK_DAYS
 # days up to today (never later days, so plans written ahead wait for their day). Only
 # product entries whose food_id is the yazio_id of a product not always at home, of a day
 # not before the product was created in Grocy (`created_on` of `grocy list`), not already
-# in `grocy_consumed`. Short stock: takes off what is there, prints the missing grams
-# (recount the product) and records the entry anyway. --dry-run writes nothing. Runs by
+# in `grocy_consumed`; and those of an always_home product with an open package, from its
+# opening day (`opened_on`) on. Short stock: takes off what is there, prints the missing
+# grams (recount the product; for an always_home open package, it is finished) and
+# records the entry anyway. --dry-run writes nothing. Runs by
 # itself after `log` and `diary write`; run it by hand after logging food in the app.
 .venv/bin/python -m personal_trainer.cli grocy sync [--dry-run]
 
@@ -279,7 +341,8 @@ to 0.1 g (same names as the catalogue columns). Each is `null` when YAZIO has no
 for that food (a missing value is never turned into 0; a real 0 stays 0), and always
 `null` for quick entries: YAZIO has these nutrients for only part of the foods, so a
 total over a period covers only the entries that are not `null`. The table output shows
-only kcal and macros.
+only kcal and macros, and ends each food line with `kind`, `food_id` (`-` for a quick
+entry) and `entry_id`.
 
 Each `diary write` entry has `product` or `recipe` (a YAZIO id) and `grams` or
 `portions`:
@@ -297,6 +360,19 @@ grams or portions above 0, product or recipe id known to YAZIO, slot still empty
 deletes the entries already written; if that fails too, it prints the `diary delete`
 command to run by hand.
 
+`diary write --dry-run` runs the same checks (a filled slot included), then prints one
+row per meal slot and source (`diary` for the entries already there, `plan` for the
+plan's), the day, the YAZIO goals of that day and what they leave (negative past a
+goal). The values are those YAZIO gives for the plan's products and recipes, rounded per
+entry as the diary rounds them. It writes nothing and runs no `grocy sync`; with `--json`
+it prints one object with `date`, `meals`, `day`, `goals` and `left`.
+
+`foods usual` reads `supplements` of `plan_inputs.yaml` to leave out every food whose
+`food_id` is a supplement's `yazio_id`; without the file it leaves out nothing and says
+so on stderr. Per-entry values in the diary are rounded, so a food's values per 100 g
+come from its entry with the largest amount; `kcal_share` is its percent of the kcal of
+every entry of the period, quick entries included, also with `--match` or `--kind`.
+
 `diary delete` checks that every id is a YAZIO id (a UUID) before calling YAZIO; a bad
 one means nothing is deleted, exit code 2. Each id must be its own argument: in zsh an
 unquoted `$ids` holding several ids is not split on spaces (use `${=ids}` or an array).
@@ -311,8 +387,18 @@ article. The query texts, and how many articles they found per month, are in
 `personal_trainer/pubmed/service.py`; a month gives a few dozen articles.
 
 Some functions have no CLI command and are used by Claude Code from Python: reading and
-changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`), and editing Hevy
-routines (`HevyClient.update_routine`).
+changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`).
+
+`hevy routine set` exists because `PUT /v1/routines/{id}` replaces the whole routine: a
+payload built by hand that forgets a field (a note, `superset_id`, `rep_range`,
+`rest_seconds`) deletes it. The command reads the routine, changes only the options given,
+saves the routine as it was in `hevy_routine_backups` (`personal_trainer.db`: the main
+clone's, from a worktree too, so a backup outlives the worktree) and writes the whole
+routine back. It copies every field the PUT accepts (`personal_trainer/hevy/routines.py`)
+and refuses to write when Hevy returns a field it does not know, since that field could
+be lost. `--weight` and `--reps` never touch warm-up or drop sets. Hevy names the exercises of a
+routine in English ("Incline Bench Press (Dumbbell)") and those of a logged workout in the
+app's language, so `--exercise` takes the English name or the position.
 
 ### Several people
 
@@ -340,15 +426,15 @@ clone, commit, and `git pull` in the others.
 - **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
   once, but appear in the app's meal lists only after logging out of YAZIO and back in.
   Closing the app or switching day is not enough.
-- **`meals` and `diary write` assume a way of logging your own recipes.** The
+- **`meals`, `diary write` and `yazio recipe` assume a way of logging your own recipes.** The
   "cooked-weight method": ingredients weighed raw, the cooked dish weighed, and the
   recipe's portion count set to the cooked grams, so 1 portion = 1 g eaten; dishes over
-  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. Both commands infer
-  which one applies from the cooked/raw ratio. Recipes logged with normal portions (e.g.
+  999 g cooked (YAZIO's portion cap) get a tenth, so 1 portion = 10 g. The three commands infer
+  which one applies from the cooked/raw ratio (`yazio recipe` prints the result). Recipes logged with normal portions (e.g.
   "4 slices") are shown in portions, not grams, which is correct but less useful, and
   `diary write` takes them only in portions.
-- **A YAZIO day under 1000 kcal** is treated by the advisor as an incomplete log, not a
-  fast, and left out of averages. Missing days are absent, not zero.
+- **A YAZIO day under 1000 kcal** is treated by the advisor and by `trend` as an
+  incomplete log, not a fast, and left out of averages. Missing days are absent, not zero.
 - **EasyCoop is regional.** The default store `c_901` is the "Emilia 1 Dark Store"
   warehouse of Coop Alleanza 3.0. Elsewhere in Italy prices and stock differ, other
   areas may be served by a different store code, and the repo has no command to find it.
@@ -366,14 +452,25 @@ clone, commit, and `git pull` in the others.
 ## Structure
 
 Each external service has a client (one method per HTTP endpoint) and a service
-(turns raw responses into typed models):
+(turns raw responses into typed models). One exception on purpose: `energy/` has no
+client, its `EnergyBalanceService` takes the Garmin and YAZIO services, because its
+numbers cross the two sources and each keeps its own parsing.
 
 ```
 personal_trainer/
-  cli.py            command-line entry point
+  cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
+                    parser and runs a command, one module per data source (garmin, hevy, technogym,
+                    diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
+                    grocy; trend for Garmin and YAZIO together) registers its commands and prints
+                    their output, common.py holds the shared helpers (tables, JSON, date range,
+                    exit codes)
   config.py         .env loading and validation
-  plan_inputs.py    reads the old `pantry` of plan_inputs.yaml (for the one-off `grocy import`)
-  garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py)
+  plan_inputs.py    reads plan_inputs.yaml: the old `pantry` (for the one-off `grocy import`) and
+                    the supplements' YAZIO ids (left out by `foods usual`)
+  garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py); hevy/ also routines.py
+                    (safe routine edits) and backups.py (SQLite routine backups)
+  energy/           EnergyBalanceService: weekly weight and energy balance from the Garmin and
+                    YAZIO services (`trend`)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
@@ -384,7 +481,7 @@ personal_trainer/
 .claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
-tests/              pytest suite, no network calls
+tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
 evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 ```
 
@@ -426,7 +523,7 @@ symlinks each of them from the main checkout into the worktree:
 bin/worktree setup ../PersonalTrainer-feature
 ```
 
-Symlinks, not copies: a `measure add` or an `open_items.md` change made in a worktree
+Symlinks, not copies: a `measure add` or a `plan_inputs.yaml` change made in a worktree
 lands in the real file. The `.venv` is shared too; pytest and `python -m` still import the
 worktree's own code. Removing the worktree removes the links, not the files. Files
 missing from the main checkout are skipped, files already in the worktree are left alone.
@@ -472,8 +569,9 @@ not a physical store: a product may be missing or priced differently on the shel
 
 ### Variable-weight products
 
-Loose fresh products (`variable_weight = 1`, e.g. "Speck Di Filetto Da Suini
-100% Italiani 200 G Ca") are all priced in `KG`, and their regular, final and
+Loose fresh products (`variable_weight = 1`, true in `catalog show --json`, e.g.
+"Speck Di Filetto Da Suini 100% Italiani 200 G Ca") are all priced in `KG`, and
+their regular, final and
 promo prices are the price of **one package of estimated weight**, not a price
 per kg; the charge follows the weighed package. Their `unit_size` is that
 estimated weight, from the shop's `package_weight` attribute, so
@@ -533,16 +631,22 @@ usual failures.
 
 ### Search
 
-`catalog search` reads only the local copy and prints a table (or `--json`, an
-object with `synced_at`, `prices_synced_at`, `excluded_without_nutrition` and
-`products`). The first line gives the time of the last full sync and the time
-of the prices: the newer of the last full and the last `--prices-only` sync.
+`catalog search` reads only the local copy. The first line gives the time of the
+last full sync and the time of the prices: the newer of the last full and the
+last `--prices-only` sync. Then a compact table: sku, name, brand (manufacturer
+and product line, e.g. `Coop (FIOR FIORE)`), regular price, price per kg, litre
+or piece, promo (price and last day), stock, and kcal, protein, carbs and fat
+per 100 g. `--wide` prints every field instead (about 260 characters wide).
+`--json` prints an object with `synced_at`, `prices_synced_at`,
+`excluded_without_nutrition` and `products`, each product with every field of
+`--wide`; `pt catalog search --help` lists them.
 
 - Filters: words that must all appear in the name (any order; case is ignored
   for unaccented letters only, a SQLite `LIKE` limit),
-  `--category` by name, and per-100 g bounds `--min-protein`, `--max-kcal`,
-  `--max-fat`, `--max-saturated-fat`, `--max-carbs`, `--max-sugars`,
-  `--min-fibre`, `--max-salt`.
+  `--category` by name, `--ingredient` (a phrase of the ingredient list),
+  `--manufacturer` (part of its name), and per-100 g bounds `--min-protein`,
+  `--max-kcal`, `--max-fat`, `--max-saturated-fat`, `--max-carbs`,
+  `--max-sugars`, `--min-fibre`, `--max-salt`.
 - With any nutrient bound, a product whose bounded value is unknown (no label,
   or that row missing) is left out and counted in the last line, unless a known
   value already breaks a bound. Without nutrient bounds, products without a
@@ -556,26 +660,37 @@ of the prices: the newer of the last full and the last `--prices-only` sync.
   while the promo runs: its last day is today or later and its first day, when
   known, today or earlier. A promo without an end date is not shown.
 - Out-of-stock products are hidden unless `--include-out-of-stock`.
+- `--limit N` keeps the first N products of the sorted list, in the table and in
+  `--json`; the last line still counts every product found.
+
+### One product
+
+`catalog show SKU…` (or `catalog show --ean EAN`, several skus can share one
+barcode) prints the whole stored row of each product, out of stock included:
+prices and the raw promo fields, `promo_running` (whether the promo price applies
+today, by the same dates rule as search), package size, `variable_weight`, EAN,
+manufacturer, product line, ingredients, allergens, flags, categories and the
+per-100 g values. `--json` adds `nutrition_raw`, the label as the shop sends it.
+A sku or EAN the copy lacks exits with code 2.
 
 ### Reading it with SQL
 
-`catalog search` covers the common questions. For the others (a join on
-categories, a ratio the CLI does not sort by) the advisor queries the tables
-directly, read-only, with the schema above (the file is `PERSONAL_TRAINER_DB`,
-default `personal_trainer.db`):
+`catalog search` and `catalog show` cover the common questions. For the others
+(a flag the CLI does not filter on, a ratio it does not sort by) the advisor
+queries the tables directly, read-only, with the schema above (the file is
+`PERSONAL_TRAINER_DB`, default `personal_trainer.db`):
 
 ```sh
 sqlite3 -readonly personal_trainer.db "
-  SELECT p.sku, p.name, p.protein_g, p.price_per_unit
-  FROM catalogue_products p JOIN catalogue_product_categories c ON c.sku = p.sku
-  WHERE c.category_name = 'Sport & Proteico' AND p.stock_status = 'IN_STOCK'
-    AND p.unit = 'KG' AND p.protein_g >= 20 AND p.sugars_g <= 5
-  ORDER BY p.protein_g / p.price_per_unit DESC LIMIT 5"
+  SELECT sku, name, kcal, protein_g, round(protein_g * 100 / kcal, 1) AS protein_per_100_kcal
+  FROM catalogue_products
+  WHERE organic = 1 AND stock_status = 'IN_STOCK' AND kcal > 0 AND protein_g >= 10
+  ORDER BY protein_g / kcal DESC LIMIT 5"
 ```
 
-Unlike `catalog search`, SQL shows a promo whatever its dates: `special_price`
-stays set before `special_from` and after `special_to`. Check both dates before
-quoting a promo price.
+Unlike `catalog search` and `catalog show`, SQL shows a promo whatever its dates:
+`special_price` stays set before `special_from` and after `special_to`. Check both
+dates before quoting a promo price.
 
 ### How the advisor uses it
 

@@ -1,4 +1,4 @@
-"""Typed views over Technogym gym sessions."""
+"""Typed views over gym sessions: built from Technogym here, from Hevy by ``personal_trainer.hevy.service``."""
 
 from __future__ import annotations
 
@@ -12,11 +12,15 @@ GYM_SESSION_TYPE = "WorkoutSession"
 
 @dataclass(frozen=True)
 class WorkSet:
-    """One set of one exercise. Fields are ``None`` when the exercise has no such target."""
+    """One set of one exercise. Fields are ``None`` when the exercise has no such target, or the source no such value."""
 
     reps: int | None
     weight_kg: float | None
     duration_s: int | None
+    set_type: str | None = None
+    """Hevy only: ``warmup``, ``normal``, ``failure`` or ``dropset``."""
+    rpe: float | None = None
+    """Hevy only: rate of perceived exertion, e.g. 8.5."""
 
     @classmethod
     def from_api(cls, step: dict[str, Any]) -> "WorkSet":
@@ -44,6 +48,8 @@ class Exercise:
     kind: str
     kcal: int | None
     sets: list[WorkSet] = field(default_factory=list)
+    notes: str | None = None
+    """Hevy only: the note written on the exercise during the session."""
 
     @property
     def volume_kg(self) -> float:
@@ -70,7 +76,7 @@ class Exercise:
 
 @dataclass(frozen=True)
 class WorkoutSession:
-    """A gym session recorded in the Technogym app."""
+    """A gym session recorded in the Technogym or Hevy app."""
 
     started_at: datetime
     name: str
@@ -78,6 +84,8 @@ class WorkoutSession:
     duration_min: int | None
     kcal: int | None
     exercises: list[Exercise] = field(default_factory=list)
+    description: str | None = None
+    """Hevy only: the description written on the session."""
 
     @property
     def volume_kg(self) -> float:

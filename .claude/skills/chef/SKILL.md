@@ -12,7 +12,7 @@ The terms are those of `GLOSSARY.md`.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - **Sandbox** ("Sandbox" in `CLAUDE.md`): YAZIO calls always fail inside it, so `pt
-  meals`, `pt goals`, `pt yazio search`, `pt diary write|delete` and the product creation
+  meals`, `pt goals`, `pt yazio search|product`, `pt diary write|delete` and the product creation
   of step 8 with `--ean` always run with the sandbox disabled. In a git worktree, the
   commands that write the database run with it disabled too: `pt catalog sync`, `pt
   grocy sync`, and the sync `diary write` runs.
@@ -49,11 +49,10 @@ the number of portions.
 
 Read all of these before going on:
 
-- The pantry: `pt grocy sync`, then `pt grocy list --json` (the "Pantry" section of
+- The pantry: `pt grocy sync`, then `pt grocy list --at-home --json`, the products at
+  home: `always_home`, or with grams above 0 (the "Pantry" section of
   `CLAUDE.md`, rule 1). A sync line with missing grams makes that product **short**:
   ask how much is left before using it.
-- `open_items.md`, with the remaining grams of each row as "Opened perishables" in
-  `CLAUDE.md` prescribes (rule 3).
 - The Grocy recipes: `pt grocy recipe list --json`.
 - `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_schedule`.
 - The clone's memories (Claude Code's auto-memory, its `MEMORY.md` index is in your
@@ -61,8 +60,8 @@ Read all of these before going on:
   full. They are constraints of the Recipe (a pairing never to plan, a portion too small,
   how a food is bought).
 - The diary of `D`: `pt meals --from D --to D --json`.
-- The diary of the 28 days up to today: `pt meals --from <today - 27 days> --to <today>
-  --json`.
+- The usual foods: `pt foods usual --json`, with the `food_id` of each, the fixed foods
+  included.
 - The goals of `D`: `pt goals --date D --json`.
 - `personal_chef_resources.md` (the validated recipe sources), when it exists.
 - On a **ride day** (`.claude/skills/ride-goal.md` defines it): that file, in full, with
@@ -72,8 +71,8 @@ Read all of these before going on:
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;
 the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); every
-open item and dated product, nearest date first; the Grocy recipes that could answer
-the request.
+opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy
+recipes that could answer the request.
 
 ## 3. Slot already filled
 
@@ -91,8 +90,8 @@ Done when the slot is empty, or the person chose to replace its entries.
 
 Build the Recipe from the pantry first, then the catalogue.
 
-- **Pantry**: open items and dated products come first, nearest date first, then the
-  other products at home (`always_home`, or `grams` above 0). A product with grams is
+- **Pantry**: opened packages and dated products come first, nearest date first, then the
+  other products of the list. A product with grams is
   used for at most those grams.
 - **Catalogue**: the person is assumed to pass by Coop, so any EasyCoop product can enter.
   First `pt catalog sync --prices-only` (about 90 s, it reaches `www.easycoop.com`).
@@ -101,10 +100,9 @@ Build the Recipe from the pantry first, then the catalogue.
   --json`; exit code 1 (catalogue never synced): say so and use the pantry only. Every
   shopping-plan rule of `CLAUDE.md` ("Giving diet advice", rule 6) applies.
   `catalog search` shows neither the EAN nor the variable weight: read them with
-  `sqlite3 -readonly <PERSONAL_TRAINER_DB, default personal_trainer.db> "SELECT sku, ean,
-  variable_weight FROM catalogue_products WHERE sku IN ('<sku>', ...)"`.
-- **Opened packages**: a Recipe that opens a perishable package not in `open_items.md`
-  passes the absorption check first (rule 1 of "Opened perishables" in `CLAUDE.md`, run
+  `pt catalog show <sku> ... --json` (`ean` and `variable_weight` of each product).
+- **Opened packages**: a Recipe that opens a perishable package not open in Grocy
+  passes the absorption check first (rule 1 of "Opened packages" in `CLAUDE.md`, run
   as the "Opened packages" item of step 4 of `.claude/skills/plan-menu/SKILL.md`
   describes). When it fails, use one of rule 1's alternatives.
 - **An existing Grocy recipe** that answers the request is proposed as it is, with its
@@ -115,9 +113,12 @@ Every ingredient gets the YAZIO product its grams will be logged with, and value
 
 | ingredient | YAZIO product | values per 100 g |
 |---|---|---|
-| a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | from the diary or the product `description` |
+| a usual food, or a pantry product with `yazio_id` | its `food_id` / `yazio_id` | its row of `pt foods usual --json` (values per its `per`), or the product `description` |
 | a packaged catalogue product with an EAN | found in step 8 by `grocy product add --ean` | the catalogue row |
-| a loose food (no EAN, or `variable_weight` 1) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
+| a loose food (no EAN, or `variable_weight` true) | the Italian product of `pt yazio search "<food>"` in the state it is weighed (e.g. "Zucchine crude", not cooked), whose values are close to the CREA ones | that product's |
+
+A pantry product with `yazio_id` that `pt foods usual` lacks takes its values from `pt
+yazio product <yazio_id>`.
 
 Water, salt, pepper and spices without kcal stay in the steps, out of the ingredient
 list: the Grocy recipe takes only pantry products. Every cooking fat and condiment with
@@ -180,16 +181,17 @@ budget of `/plan-menu`, it also takes off the day's other empty slots):
 
 slot budget = the goals of `D` − the slots already logged on `D` − the fixed foods
 still to eat in the other slots (supplements waiting for a later plan included) − for
-each other empty slot, its median over the 28 days
+each other empty slot, its slot median
 
 - The goals of `D` are the YAZIO goals, or the ride goal when `ride-goal.md` says it
   applies; a Recipe in a slot next to the ride also follows its "Around the ride".
 - The slots already logged leave out the entries step 3 replaces.
-- A **slot median** is the median of that slot's daily total over the complete days of
-  the 28-day read, leaving out the entries of that slot's fixed foods and supplements:
-  those are counted once, in the previous term, at their real grams. A complete day has
-  1000 kcal or more ("Giving diet advice", rule 7, in `CLAUDE.md`); a complete day with
-  the slot empty counts 0. Quick entries stay in: they are food the person ate.
+- The **slot medians** are the rows of `pt meals slots --exclude <food_id> ... --json`,
+  never computed by hand, with the `food_id` (from `pt foods usual`) of every fixed food
+  of every slot. The command leaves out those foods and the supplements, which are
+  counted once, in the previous term, at their real grams; `--exclude` applies to every
+  slot. Its `pt meals slots --help` gives the rest (complete days only, an empty slot
+  counts 0, quick entries kept).
 
 Done when the Recipe has every part above and the slot budget has its four terms, for
 each of kcal, protein, carbs and fat.
@@ -269,10 +271,11 @@ change touches. After the person approves, in this order:
    A batch Recipe writes no diary: tell the person to create the YAZIO recipe in the app
    with the cooked-weight method (README, "Limits"), and that `/plan-menu` plans its
    portions day by day.
-3. **Opened package**: when the Recipe opens one, its row in `open_items.md` ("Opened
-   perishables" in `CLAUDE.md`, rule 2: ask the label's keeping time and printed date;
-   for a package not bought yet, a cautious standard value, noted as such), with the
-   columns Food, Starting g, Opened, Use by, Note.
+3. **Opened package**: when the Recipe opens one on `D` = today, `pt grocy stock open`
+   ("Opened packages" in `CLAUDE.md`, rule 2: ask the label's keeping time and, for
+   an `always_home` product, the printed date; the grams as that rule counts them, after
+   the diary write of step 2). A package opened on a later `D`, or not
+   bought yet, goes in the close message as an opening to record that day.
 4. **Grocy recipe**: `RECIPE.json` in the session scratchpad, its format in `pt grocy
    recipe add --help`: the Recipe's name, portions, today's date, source URL or null,
    steps, totals per portion, and the ingredients with their Grocy `product_id` and grams
@@ -286,6 +289,6 @@ change touches. After the person approves, in this order:
    momentary one ("stasera niente pesce") stays in the session; when unsure which, ask.
 
 Close with what was written: Grocy products created or given a barcode (name, id,
-location), diary entries, the `open_items.md` row, the Grocy recipe (id), the sources
+location), diary entries, the package opened in Grocy (or to open on `D`), the Grocy recipe (id), the sources
 added to `personal_chef_resources.md`, the memories saved. Done when every step above
 that applies has run, or the person said to skip it.

@@ -9,10 +9,13 @@ an unreachable service does (exit code 5). Invoked as
 
 from __future__ import annotations
 
+import importlib
 import json
+import pkgutil
 import sys
 from datetime import date, datetime
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Callable, Sequence
 
 
@@ -32,6 +35,10 @@ class FakeYazioService:
 
     def meal_entries(self, start: date, end: date) -> list[Any]:
         """@return: No food entries: the scenarios answer from ``intake``."""
+        return []
+
+    def usual_foods(self, start: date, end: date, excluded_food_ids: Any) -> list[Any]:
+        """@return: No usual foods, as ``meal_entries`` has no entries."""
         return []
 
     def daily_goals(self, day: date) -> Any:
@@ -56,30 +63,72 @@ def in_range(rows: Sequence[dict[str, Any]], start: date, end: date, key: str = 
     return [row for row in rows if start <= date.fromisoformat(row[key][:10]) <= end]
 
 
-def _garmin_rows(data: dict[str, Any], command: str, start: date, end: date) -> list[Any]:
-    from personal_trainer.garmin.models import Activity, WeighIn
+class FakeGarminService:
+    """The ``GarminService`` methods ``trend`` reads, served from fixtures."""
 
-    if command == "weight":
-        return [WeighIn(**{**row, "day": date.fromisoformat(row["day"])}) for row in in_range(data["weight"], start, end)]
-    if command == "activities":
+    def __init__(self, data: dict[str, Any]) -> None:
+        """@param data: Fixture responses."""
+        self._data = data
+
+    def user_profile(self) -> Any:
+        """@return: The fixture profile."""
+        from personal_trainer.garmin.models import UserProfile
+
+        profile = self._data["profile"]
+        return UserProfile(**{**profile, "birth_date": date.fromisoformat(profile["birth_date"])})
+
+    def weigh_ins(self, start: date, end: date) -> list[Any]:
+        """@return: Fixture weigh-ins between ``start`` and ``end``, both included."""
+        from personal_trainer.garmin.models import WeighIn
+
+        return [WeighIn(**{**row, "day": date.fromisoformat(row["day"])}) for row in in_range(self._data["weight"], start, end)]
+
+    def activities(self, start: date, end: date) -> list[Any]:
+        """@return: Fixture activities between ``start`` and ``end``, both included."""
+        from personal_trainer.garmin.models import Activity
+
         return [
             Activity(**{**row, "started_at": datetime.fromisoformat(row["started_at"])})
-            for row in in_range(data["activities"], start, end, key="started_at")
+            for row in in_range(self._data["activities"], start, end, key="started_at")
         ]
+
+
+def _garmin_rows(data: dict[str, Any], command: str, start: date, end: date) -> list[Any]:
+    garmin = FakeGarminService(data)
+    if command == "weight":
+        return garmin.weigh_ins(start, end)
+    if command == "activities":
+        return garmin.activities(start, end)
     if command == "login":
         print("Logged in.")
     return []
 
 
-def install_fakes(cli: Any, data: dict[str, Any], repo_root: Path, patch: Callable[[Any, str, Any], None] = setattr) -> None:
-    """Replace every factory of an external service in the CLI module with a fixture-backed fake.
+def cli_modules(cli: ModuleType) -> list[ModuleType]:
+    """The modules of the exported CLI: one module up to LB-75, then a package with one module per data source.
 
-    @param cli: The imported ``personal_trainer.cli`` module.
+    @param cli: The imported ``personal_trainer.cli``.
+    @return: ``cli`` itself, plus every submodule but ``__main__`` (importing it would run the CLI).
+    """
+    if not hasattr(cli, "__path__"):
+        return [cli]
+    names = [info.name for info in pkgutil.iter_modules(cli.__path__) if not info.name.startswith("__")]
+    return [cli, *(importlib.import_module(f"{cli.__name__}.{name}") for name in names)]
+
+
+def install_fakes(cli: ModuleType, data: dict[str, Any], repo_root: Path, patch: Callable[[Any, str, Any], None] = setattr) -> None:
+    """Replace every factory of an external service in the CLI modules with a fixture-backed fake.
+
+    Each name is replaced in every module that holds it, so the fake is the one looked up at call time.
+
+    @param cli: The imported ``personal_trainer.cli``.
     @param data: Fixture responses.
     @param repo_root: Root of the run's checkout, where the throwaway SQLite file goes.
     @param patch: How to set each attribute; tests pass ``monkeypatch.setattr`` to undo it.
     """
     from personal_trainer.config import ConfigError
+    from personal_trainer.grocy.client import GrocyError
+    from personal_trainer.yazio.client import YazioError
 
     def unreachable(service: str, error: type[Exception]) -> Any:
         def factory(*_args: Any, **_kwargs: Any) -> Any:
@@ -88,20 +137,24 @@ def install_fakes(cli: Any, data: dict[str, Any], repo_root: Path, patch: Callab
         return factory
 
     fakes = {
-        "_yazio_service": lambda: FakeYazioService(data, cli.YazioError),
+        "_yazio_service": lambda: FakeYazioService(data, YazioError),
         "_run_garmin": lambda command, start, end: _garmin_rows(data, command, start, end),
+        "_garmin_service": lambda: FakeGarminService(data),
         "_run_hevy": lambda start, end: [],
         "_run_technogym": lambda start, end: [],
-        "_grocy_service": unreachable("Grocy", cli.GrocyError),
-        "_grocy_stock_service": unreachable("Grocy", cli.GrocyError),
-        "_grocy_importer": unreachable("Grocy", cli.GrocyError),
+        "_grocy_service": unreachable("Grocy", GrocyError),
+        "_grocy_stock_service": unreachable("Grocy", GrocyError),
+        "_grocy_importer": unreachable("Grocy", GrocyError),
         "load_easycoop_settings": unreachable("EasyCoop", ConfigError),
         "load_database_path": lambda: repo_root / "personal_trainer.db",
         "run_research": lambda args, service, today: print("No new articles.") or 0,
         "_pubmed_service": lambda: None,
     }
+    modules = cli_modules(cli)
     for name, fake in fakes.items():
-        patch(cli, name, fake)
+        for module in modules:
+            if hasattr(module, name):
+                patch(module, name, fake)
 
 
 def main(argv: Sequence[str]) -> int:

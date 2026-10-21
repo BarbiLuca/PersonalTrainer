@@ -56,7 +56,7 @@ def test_workout_sessions_maps_fields_onto_shared_models():
             exercises=[
                 Exercise(
                     "Bench press", "", "", None,
-                    [WorkSet(8, 17.5, None), WorkSet(8, 17.5, None)],
+                    [WorkSet(8, 17.5, None), WorkSet(8, 17.5, None, set_type="warmup")],
                 )
             ],
         )
@@ -147,3 +147,49 @@ def test_routines_pages_through_all_routines():
     routines = HevyService(client).routines()
     assert [r["id"] for r in routines] == ["r1", "r2"]
     assert client.calls == [(1, 10), (2, 10)]
+
+
+def test_workout_sessions_keep_set_type_rpe_exercise_notes_and_description():
+    raw = workout(
+        "w1",
+        "2026-10-19T12:00:00+00:00",
+        "2026-10-19T12:40:00+00:00",
+        title="Seduta B",
+        exercises=[
+            {
+                "title": "Incline Bench Press (Dumbbell)",
+                "notes": "Manubri da 25 non disponibili.",
+                "sets": [
+                    a_set(reps=10, weight_kg=12, type="warmup", rpe=None),
+                    a_set(reps=8, weight_kg=24, type="normal", rpe=8.5),
+                    a_set(reps=6, weight_kg=22, type="failure", rpe=10),
+                ],
+            },
+            exercise("Seated Row (Machine)", sets=[a_set(reps=8, weight_kg=70)]),
+        ],
+    )
+    raw["description"] = "Gambe stanche dalla bici."
+    client = FakeClient([{"page": 1, "page_count": 1, "workouts": [raw]}])
+
+    [session] = HevyService(client).workout_sessions(date(2026, 10, 19), date(2026, 10, 19))
+
+    assert session.description == "Gambe stanche dalla bici."
+    bench, row = session.exercises
+    assert bench.notes == "Manubri da 25 non disponibili."
+    assert bench.sets == [
+        WorkSet(10, 12, None, set_type="warmup", rpe=None),
+        WorkSet(8, 24, None, set_type="normal", rpe=8.5),
+        WorkSet(6, 22, None, set_type="failure", rpe=10),
+    ]
+    assert row.notes is None
+    assert row.sets == [WorkSet(8, 70, None)]
+
+
+def test_workout_sessions_empty_description_is_none():
+    raw = workout("w1", "2026-10-19T12:00:00+00:00")
+    raw["description"] = ""
+    client = FakeClient([{"page": 1, "page_count": 1, "workouts": [raw]}])
+
+    [session] = HevyService(client).workout_sessions(date(2026, 10, 19), date(2026, 10, 19))
+
+    assert session.description is None
