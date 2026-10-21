@@ -1,4 +1,4 @@
-"""YAZIO diary commands: ``intake``, ``meals``, ``goals``, ``log``, ``diary write|delete``, ``foods usual``."""
+"""YAZIO diary commands: ``intake``, ``meals``, ``meals slots``, ``goals``, ``log``, ``diary write|delete``, ``foods usual``."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from itertools import groupby
 from pathlib import Path
-from typing import Any, Callable, Sequence, TextIO
+from typing import Callable, Sequence, TextIO
 
 from personal_trainer.cli import yazio
 from personal_trainer.cli.common import (
@@ -25,20 +25,22 @@ from personal_trainer.cli.common import (
     to_json,
 )
 from personal_trainer.plan_inputs import PLAN_INPUTS_PATH, InvalidPlanInputsError, read_supplement_ids
-from personal_trainer.yazio.models import MealEntry, PlanFoodKind, PlanPreview
-from personal_trainer.yazio.service import MEAL_TIMES, InvalidEntryIdsError, InvalidPlanError, PlanWriteError, YazioService
+from personal_trainer.yazio.models import COMPLETE_DAY_MIN_KCAL, MealEntry, PlanFoodKind, PlanPreview
+from personal_trainer.yazio.service import (
+    MEAL_TIMES,
+    InvalidEntryIdsError,
+    InvalidPlanError,
+    PlanWriteError,
+    YazioService,
+    invalid_id_problem,
+    is_yazio_id,
+    select_entries,
+    sum_entries,
+)
 
-YAZIO_COMMANDS = {
-    "intake": "Daily calories and macros logged in the food diary (YAZIO).",
-    "meals": "Every food logged, grouped by day and meal with per-meal totals (YAZIO).",
-}
-EXAMPLES = {
-    "intake": "pt intake --from 2026-09-16 --to 2026-09-22",
-    "meals": "pt meals --from 2026-09-23 --to 2026-09-23",
-}
-
-# The window of a usual food (GLOSSARY.md): the diary of the last 28 days.
+# The window of a usual food and of a slot median (GLOSSARY.md): the diary of the last 28 days.
 USUAL_FOOD_DAYS = 28
+SLOT_MEDIAN_DAYS = 28
 FOOD_KINDS: tuple[PlanFoodKind, ...] = ("product", "recipe")
 
 AfterDiaryWrite = Callable[[YazioService, date, TextIO | None], None]
@@ -51,11 +53,72 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     @param sub: Subparsers of the root parser.
     @param after_write: Run after ``log`` and ``diary write`` succeed; ``main`` passes the Grocy sync.
     """
-    for name, help_text in YAZIO_COMMANDS.items():
-        cmd = add_command(sub, name, help_text, EXAMPLES[name])
-        add_range_options(cmd)
-        cmd.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
-        cmd.set_defaults(handler=remote_errors_to_exit_codes(_handle_diary_read))
+    intake = add_command(
+        sub, "intake", "Daily calories and macros logged in the food diary (YAZIO).", "pt intake --from 2026-09-16 --to 2026-09-22"
+    )
+    add_range_options(intake)
+    intake.add_argument("--json", action="store_true", help="Print JSON instead of a table.")
+    intake.set_defaults(handler=remote_errors_to_exit_codes(_handle_intake))
+
+    meals = add_command(
+        sub,
+        "meals",
+        "Every food logged, grouped by day and meal with per-meal totals (YAZIO); each food line ends with "
+        "its kind (product, recipe, quick), food_id and entry_id, as in --json. --food and --meal keep only "
+        "the matching entries; --sum prints their totals instead of the entries. Subcommands: slots.",
+        "pt meals --from 2026-09-23 --to 2026-09-23\n"
+        '  pt meals --from 2026-10-13 --food "mandorle" --sum\n'
+        "  pt meals slots --exclude <food_id of a fixed food>",
+    )
+    add_range_options(meals)
+    meals.add_argument(
+        "--food",
+        metavar="ID|TEXT",
+        help="Only the entries of this food: a YAZIO id matches food_id exactly, any other text the name, case ignored.",
+    )
+    meals.add_argument("--meal", choices=list(MEAL_TIMES), help="Only the entries of this meal slot.")
+    meals.add_argument(
+        "--sum",
+        action="store_true",
+        help="Print the totals of the entries instead: count, amount and unit (when they all share one "
+        "unit), kcal and macros.",
+    )
+    meals.add_argument("--json", action="store_true", help="Print JSON instead of a table (with --sum one object).")
+    meals.set_defaults(handler=remote_errors_to_exit_codes(_handle_meals))
+    meals_sub = meals.add_subparsers(
+        dest="meals_command", metavar="<subcommand>", help="Run 'pt meals slots --help' for its options."
+    )
+    slots = add_command(
+        meals_sub,
+        "slots",
+        "The slot medians: for each meal slot, the median of its daily kcal, protein, carbs and fat over the "
+        "complete days (1000 kcal or more, every entry counted) of the last --days days up to yesterday "
+        "(today's diary is still open). A complete day with the slot empty counts 0. Quick entries stay in; "
+        "the entries of the --exclude ids and of the supplements of plan_inputs.yaml (their yazio_id; "
+        "without the file nothing is left out, with a warning) are left out of every slot, after the "
+        "complete days are picked. The incomplete days are listed under the table.",
+        "pt meals slots --exclude 0b6f2c1e-5d3a-4e8b-9c7d-1a2b3c4d5e6f --json",
+    )
+    slots.add_argument(
+        "--days",
+        type=positive_int,
+        default=SLOT_MEDIAN_DAYS,
+        help=f"Days of diary up to yesterday. Default: {SLOT_MEDIAN_DAYS}.",
+    )
+    slots.add_argument(
+        "--exclude",
+        nargs="+",
+        default=[],
+        type=yazio_id,
+        metavar="FOOD_ID",
+        help="food_id of the fixed foods to leave out (as 'meals --json' or 'foods usual' give them).",
+    )
+    slots.add_argument(
+        "--json",
+        action="store_true",
+        help="Print JSON instead of a table: one object with start, end, complete_days, incomplete_days, excluded, slots.",
+    )
+    slots.set_defaults(handler=remote_errors_to_exit_codes(_handle_meals_slots))
 
     goals = add_command(
         sub, "goals", "Daily kcal, protein, carb and fat goals set in the YAZIO app for one day.", "pt goals --date 2026-10-09 --json"
@@ -165,25 +228,103 @@ def read_plan_file(path: str) -> dict[str, object]:
     return read_json_object(path, "'date' and 'entries'")
 
 
-def _run_yazio(command: str, start: date, end: date) -> Sequence[Any]:
-    service = yazio._yazio_service()
-    handlers: dict[str, Callable[[date, date], Sequence[Any]]] = {
-        "intake": service.daily_intake,
-        "meals": service.meal_entries,
-    }
-    return handlers[command](start, end)
+def yazio_id(value: str) -> str:
+    """Accept a YAZIO id; used as an argparse ``type``, so errors exit with code 2.
+
+    @param value: The id as typed.
+    @return: The id.
+    @throws argparse.ArgumentTypeError: Not a UUID, the shape of every YAZIO id.
+    """
+    if not is_yazio_id(value):
+        raise argparse.ArgumentTypeError(invalid_id_problem(value))
+    return value
 
 
-def _handle_diary_read(args: argparse.Namespace) -> int:
+def _handle_intake(args: argparse.Namespace) -> int:
     start, end = resolve_range(args.start, args.end, date.today())
-    rows = _run_yazio(args.command, start, end)
-    if args.json:
-        print(to_json(rows))
-    elif args.command == "meals":
-        print(render_meals(rows))
-    else:
-        print(render_table(rows))
+    rows = yazio._yazio_service().daily_intake(start, end)
+    print(to_json(rows) if args.json else render_table(rows))
     return 0
+
+
+def _handle_meals(args: argparse.Namespace) -> int:
+    return run_meals(args, yazio._yazio_service(), date.today())
+
+
+def _handle_meals_slots(args: argparse.Namespace) -> int:
+    return run_meals_slots(args, yazio._yazio_service(), date.today(), PLAN_INPUTS_PATH)
+
+
+def run_meals(args: argparse.Namespace, service: YazioService, today: date) -> int:
+    """Handle ``meals``: print the diary entries of the range, filtered by ``--food`` and ``--meal``, or their ``--sum``.
+
+    @param args: Parsed CLI arguments for the ``meals`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param today: Reference day for the default range.
+    @return: Process exit code.
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    start, end = resolve_range(args.start, args.end, today)
+    entries = select_entries(service.meal_entries(start, end), food=args.food, meal=args.meal)
+    if args.sum:
+        total = sum_entries(entries)
+        print(dump_json(asdict(total)) if args.json else render_table([total]))
+    else:
+        print(to_json(entries) if args.json else render_meals(entries))
+    return 0
+
+
+def run_meals_slots(args: argparse.Namespace, service: YazioService, today: date, plan_inputs: Path) -> int:
+    """Handle ``meals slots``: print the slot medians of the last ``--days`` days up to yesterday.
+
+    Yesterday, not today: today's diary is still open, and the meal being planned today is
+    counted apart from the medians.
+
+    @param args: Parsed CLI arguments for the ``meals slots`` command.
+    @param service: YAZIO service with a logged-in client.
+    @param today: The day the command runs; the period ends the day before.
+    @param plan_inputs: The ``plan_inputs.yaml`` whose supplements are left out; a missing
+        file leaves out only ``--exclude`` and prints a warning on stderr.
+    @return: Process exit code: 0 on success, 2 on an invalid ``plan_inputs.yaml`` (the diary is not read).
+    @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
+    """
+    supplements = _supplement_ids(plan_inputs, "slot medians")
+    if supplements is None:
+        return 2
+    excluded = supplements | frozenset(args.exclude)
+    end = today - timedelta(days=1)
+    start = end - timedelta(days=args.days - 1)
+    medians = service.slot_medians(start, end, excluded)
+    if args.json:
+        print(dump_json({"start": start, "end": end, **asdict(medians), "excluded": sorted(excluded)}))
+        return 0
+    print(render_table(medians.slots))
+    print()
+    print(
+        f"- Medians over {len(medians.complete_days)} complete days from {start} to {end} "
+        f"({COMPLETE_DAY_MIN_KCAL} kcal or more); incomplete logs left out: "
+        f"{', '.join(map(str, medians.incomplete_days)) or 'none'}. Days with nothing logged are left out too."
+    )
+    print(f"- Left out of every slot (--exclude and supplements): {', '.join(sorted(excluded)) or 'nothing'}.")
+    return 0
+
+
+def _supplement_ids(plan_inputs: Path, purpose: str) -> frozenset[str] | None:
+    """The YAZIO ids of the supplements of ``plan_inputs.yaml``, left out of ``purpose``.
+
+    @param plan_inputs: Path of ``plan_inputs.yaml``.
+    @param purpose: What the supplements are left out of, for the messages, e.g. "usual foods".
+    @return: The ids; empty, with a warning on stderr, when the file is missing; ``None``,
+        with the problems on stderr, when it is invalid.
+    """
+    if not plan_inputs.exists():
+        print(f"{plan_inputs.name} not found: supplements are not left out of the {purpose}.", file=sys.stderr)
+        return frozenset()
+    try:
+        return read_supplement_ids(plan_inputs)
+    except InvalidPlanInputsError as exc:
+        print(f"Cannot leave out the supplements, {exc}", file=sys.stderr)
+        return None
 
 
 def _handle_goals(args: argparse.Namespace) -> int:
@@ -225,15 +366,9 @@ def run_foods_usual(args: argparse.Namespace, service: YazioService, today: date
     @return: Process exit code: 0 on success, 2 on an invalid ``plan_inputs.yaml`` (the diary is not read).
     @throws YazioError: The diary could not be read; ``main`` maps it to exit code 3 or 5.
     """
-    if plan_inputs.exists():
-        try:
-            excluded = read_supplement_ids(plan_inputs)
-        except InvalidPlanInputsError as exc:
-            print(f"Cannot leave out the supplements, {exc}", file=sys.stderr)
-            return 2
-    else:
-        print(f"{plan_inputs.name} not found: supplements are not left out of the usual foods.", file=sys.stderr)
-        excluded = frozenset()
+    excluded = _supplement_ids(plan_inputs, "usual foods")
+    if excluded is None:
+        return 2
     foods = service.usual_foods(today - timedelta(days=args.days - 1), today, excluded)
     match = args.match.casefold() if args.match else None
     foods = [f for f in foods if (match is None or match in f.name.casefold()) and args.kind in (None, f.kind)]
@@ -339,7 +474,9 @@ def render_plan_preview(preview: PlanPreview) -> str:
 def render_meals(entries: Sequence[MealEntry]) -> str:
     """Format food entries as a subtotal line per day and meal plus one line per food.
 
-    Subtotals add up the rounded values shown below them, so the lines always sum.
+    Subtotals add up the rounded values shown below them, so the lines always sum. Each
+    food line ends with its kind, ``food_id`` (``-`` for a quick entry) and ``entry_id``,
+    the ids ``diary write`` and ``diary delete`` take.
 
     @param entries: ``MealEntry`` instances, already ordered by day and meal.
     @return: Text, or a placeholder line when there are no entries.
@@ -353,7 +490,8 @@ def render_meals(entries: Sequence[MealEntry]) -> str:
         out.append(f"{day} {meal}  {_macros(total('kcal'), total('protein_g'), total('carb_g'), total('fat_g'))}")
         for e in items:
             amount = "" if e.amount is None else f" {e.amount:g} {e.unit or ''}".rstrip()
-            out.append(f"    {e.name}{amount}: {_macros(e.kcal, e.protein_g, e.carb_g, e.fat_g)}")
+            ids = f"[{e.kind} food_id {e.food_id or '-'} entry_id {e.entry_id}]"
+            out.append(f"    {e.name}{amount}: {_macros(e.kcal, e.protein_g, e.carb_g, e.fat_g)}  {ids}")
     return "\n".join(out)
 
 

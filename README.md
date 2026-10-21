@@ -199,6 +199,14 @@ pt() {
 # Food diary
 .venv/bin/python -m personal_trainer.cli intake --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli meals --from 2026-09-01    # food by food, per-meal totals; own recipes in cooked grams
+# Only one food (a YAZIO id matches food_id, other text the name) and/or one slot; --sum
+# prints their count, amount (when they share one unit), kcal and macros instead
+.venv/bin/python -m personal_trainer.cli meals --from 2026-10-13 --food "mandorle" [--meal breakfast] [--sum] [--json]
+# Slot medians: per slot, the median daily kcal and macros over the complete days (1000
+# kcal or more) of the last 28 days (--days) up to yesterday; a complete day with the slot
+# empty counts 0, quick entries stay in, the --exclude foods (e.g. fixed foods) and the
+# supplements of plan_inputs.yaml are left out
+.venv/bin/python -m personal_trainer.cli meals slots [--days 28] [--exclude FOOD_ID ...] [--json]
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
 # Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
 # entries and the supplements of plan_inputs.yaml left out; typical amount, values per
@@ -333,7 +341,8 @@ to 0.1 g (same names as the catalogue columns). Each is `null` when YAZIO has no
 for that food (a missing value is never turned into 0; a real 0 stays 0), and always
 `null` for quick entries: YAZIO has these nutrients for only part of the foods, so a
 total over a period covers only the entries that are not `null`. The table output shows
-only kcal and macros.
+only kcal and macros, and ends each food line with `kind`, `food_id` (`-` for a quick
+entry) and `entry_id`.
 
 Each `diary write` entry has `product` or `recipe` (a YAZIO id) and `grams` or
 `portions`:

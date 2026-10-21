@@ -1136,3 +1136,105 @@ def test_search_products_reads_no_detail_without_eans():
     client = EanSearchClient([RAW_CHICKPEAS], {RAW_CHICKPEAS["product_id"]: [CHICKPEAS_EAN]})
     assert YazioService(client).search_products("ceci", SEARCH_SETTINGS)[0].eans is None
     assert client.details == []
+
+
+ALMONDS_ID = "c08be6af-1111-4222-8333-944455556666"
+FILTER_DIARY = [
+    usual_entry(1, "breakfast", ALMONDS_ID, 20, "g", 122, 4, 1, 11, name="Mandorle tostate salate"),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 220, 46, 0, 3, name="Petto di pollo"),
+    usual_entry(2, "breakfast", ALMONDS_ID, 25, "g", 153, 5, 1, 13, name="Mandorle tostate salate"),
+    usual_entry(2, "dinner", "r-mandorle", 1, "portion", 210, 6, 20, 12, kind="recipe", name="Biscotti alle mandorle"),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+]
+
+
+def test_select_entries_matches_a_yazio_id_exactly_and_other_text_in_the_name():
+    from personal_trainer.yazio.service import select_entries
+
+    by_id = select_entries(FILTER_DIARY, food=ALMONDS_ID)
+    assert [(e.day.day, e.amount) for e in by_id] == [(1, 20), (2, 25)]
+    by_text = select_entries(FILTER_DIARY, food="MANDORLE")
+    assert [e.name for e in by_text] == ["Mandorle tostate salate", "Mandorle tostate salate", "Biscotti alle mandorle"]
+
+
+def test_select_entries_keeps_one_meal_slot_and_combines_with_the_food():
+    from personal_trainer.yazio.service import select_entries
+
+    assert [e.name for e in select_entries(FILTER_DIARY, meal="dinner")] == ["Biscotti alle mandorle", "Pasto non registrato (stima)"]
+    assert [e.name for e in select_entries(FILTER_DIARY, food="mandorle", meal="dinner")] == ["Biscotti alle mandorle"]
+    assert select_entries(FILTER_DIARY) == FILTER_DIARY
+
+
+def test_sum_entries_totals_the_grams_of_one_food():
+    from personal_trainer.yazio.models import EntriesSum
+    from personal_trainer.yazio.service import sum_entries
+
+    assert sum_entries(FILTER_DIARY[0::2][:2]) == EntriesSum(2, 45, "g", 275, 9, 2, 24)
+
+
+def test_sum_entries_gives_no_amount_when_the_units_differ():
+    from personal_trainer.yazio.models import EntriesSum
+    from personal_trainer.yazio.service import sum_entries
+
+    assert sum_entries(FILTER_DIARY[2:]) == EntriesSum(3, None, None, 1013, 71, 21, 25)
+    assert sum_entries([]) == EntriesSum(0, None, None, 0, 0, 0, 0)
+
+
+SLOT_DIARY = [
+    usual_entry(1, "breakfast", "p-avena", 80, "g", 400, 20, 50, 10),
+    usual_entry(1, "lunch", "p-pollo", 200, "g", 600, 40, 60, 20),
+    usual_entry(1, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(1, "snack", "p-skyr", 150, "g", 150, 15, 10, 5),
+    usual_entry(1, "dinner", "p-branzino", 300, "g", 700, 50, 50, 25),
+    usual_entry(2, "breakfast", "p-avena", 60, "g", 300, 10, 40, 10),
+    usual_entry(2, "lunch", "p-pollo", 150, "g", 500, 30, 50, 15),
+    usual_entry(2, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(2, "dinner", None, None, None, 650, 60, 0, 0, kind="quick", name="Pasto non registrato (stima)"),
+    # Day 3 has nothing logged; day 4 is an incomplete log.
+    usual_entry(4, "breakfast", "p-avena", 60, "g", 300, 10, 40, 10),
+    usual_entry(4, "lunch", "p-pollo", 150, "g", 500, 30, 50, 15),
+    # 1030 kcal with the apple, 950 without: complete all the same.
+    usual_entry(5, "breakfast", "p-avena", 90, "g", 450, 20, 50, 15),
+    usual_entry(5, "snack", "p-mela", 186, "g", 80, 0, 20, 0),
+    usual_entry(5, "dinner", "p-branzino", 200, "g", 500, 40, 40, 20),
+]
+
+
+def test_slot_medians_count_complete_days_only_an_empty_slot_as_0_and_leave_out_the_excluded_foods():
+    from personal_trainer.yazio.models import SlotMedian, SlotMedians
+    from personal_trainer.yazio.service import slot_medians
+
+    medians = slot_medians(SLOT_DIARY, excluded_food_ids={"p-mela"})
+    assert medians == SlotMedians(
+        complete_days=[date(2026, 10, 1), date(2026, 10, 2), date(2026, 10, 5)],
+        incomplete_days=[date(2026, 10, 4)],
+        slots=[
+            SlotMedian("breakfast", 400, 20, 50, 10, empty_days=0),
+            SlotMedian("lunch", 500, 30, 50, 15, empty_days=1),
+            SlotMedian("snack", 0, 0, 0, 0, empty_days=2),
+            # The quick entry of day 2 is food eaten: it stays in.
+            SlotMedian("dinner", 650, 50, 40, 20, empty_days=0),
+        ],
+    )
+
+
+def test_slot_medians_keep_every_food_without_exclusions():
+    from personal_trainer.yazio.service import slot_medians
+
+    snack = slot_medians(SLOT_DIARY, excluded_food_ids=frozenset()).slots[2]
+    assert (snack.meal, snack.kcal, snack.empty_days) == ("snack", 80, 0)
+
+
+def test_slot_medians_without_complete_days_have_no_slots():
+    from personal_trainer.yazio.service import slot_medians
+
+    medians = slot_medians(SLOT_DIARY[9:11], excluded_food_ids=frozenset())
+    assert (medians.complete_days, medians.incomplete_days, medians.slots) == ([], [date(2026, 10, 4)], [])
+
+
+def test_service_slot_medians_reads_the_diary_of_the_range():
+    day = date(2026, 9, 23)
+    client = DiaryClient({day: {"products": [product("chicken", "dinner", 1100), product("pecan", "snack", 30)], "recipe_portions": [], "simple_products": []}})
+    medians = YazioService(client).slot_medians(day, day, excluded_food_ids={"pecan"})
+    assert medians.complete_days == [day]
+    assert [(s.meal, s.kcal) for s in medians.slots] == [("breakfast", 0), ("lunch", 0), ("snack", 0), ("dinner", 1100)]

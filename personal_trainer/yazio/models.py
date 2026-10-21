@@ -17,6 +17,15 @@ PreviewSource = Literal["diary", "plan"]
 COMPLETE_DAY_MIN_KCAL = 1000
 
 
+def is_complete_day(kcal: int) -> bool:
+    """Tell a complete day from an incomplete log (GLOSSARY.md, "Complete day").
+
+    @param kcal: The day's kcal, every entry counted.
+    @return: True at ``COMPLETE_DAY_MIN_KCAL`` or more.
+    """
+    return kcal >= COMPLETE_DAY_MIN_KCAL
+
+
 @dataclass(frozen=True)
 class DailyIntake:
     """Food logged on one day, totals in kcal and grams, plus the goal set in the app."""
@@ -48,7 +57,7 @@ class DailyIntake:
     @property
     def complete(self) -> bool:
         """Whether the day is a complete day (``COMPLETE_DAY_MIN_KCAL`` or more), not an incomplete log."""
-        return self.kcal >= COMPLETE_DAY_MIN_KCAL
+        return is_complete_day(self.kcal)
 
 
 @dataclass(frozen=True)
@@ -182,6 +191,47 @@ class UsualFood:
     last_day: date
     kcal_share: float  # percent of the kcal of every entry of the period, quick entries included
     food_id: str
+
+
+@dataclass(frozen=True)
+class EntriesSum:
+    """The totals of some diary entries (``pt meals --sum``), e.g. the grams of one food since a day.
+
+    ``amount`` and ``unit`` are ``None`` unless every entry has the same unit: grams,
+    millilitres and portions do not add up, and quick entries have no amount.
+    """
+
+    count: int  # entries added up
+    amount: float | None
+    unit: str | None
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+
+
+@dataclass(frozen=True)
+class SlotMedian:
+    """The slot median of one meal slot (GLOSSARY.md): the median of its daily totals over the complete days."""
+
+    meal: str
+    kcal: int
+    protein_g: int
+    carb_g: int
+    fat_g: int
+    empty_days: int  # complete days with nothing left in the slot, each counted as 0
+
+
+@dataclass(frozen=True)
+class SlotMedians:
+    """The slot medians of a diary period (``pt meals slots``), with the days they stand on.
+
+    ``slots`` follows the order meals are eaten and is empty without complete days.
+    """
+
+    complete_days: list[date]
+    incomplete_days: list[date]  # days with entries under ``COMPLETE_DAY_MIN_KCAL``; days with none are in neither list
+    slots: list[SlotMedian]
 
 
 @dataclass(frozen=True)
