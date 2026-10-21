@@ -192,7 +192,8 @@ first.
      sync already took off (`diary write` syncs today's entries at once, eaten or not):
      they came off the closed stock;
    - an `always_home` product: the package grams minus what was eaten from it on days
-     before the one recorded; the sync takes off the entries from that day on.
+     before the one recorded (`pt meals --food <yazio_id> --from <first day of the
+     package> --to <day before> --sum`); the sync takes off the entries from that day on.
 
    A food the household eats from too (e.g. chickpeas the family finishes) stays out of
    Grocy's opened packages: its grams would drift.
