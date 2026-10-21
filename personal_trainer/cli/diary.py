@@ -80,7 +80,7 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     meals.add_argument(
         "--sum",
         action="store_true",
-        help="Print the totals of the entries instead: how many, amount and unit (when they all share one "
+        help="Print the totals of the entries instead: count, amount and unit (when they all share one "
         "unit), kcal and macros.",
     )
     meals.add_argument("--json", action="store_true", help="Print JSON instead of a table (with --sum one object).")
@@ -369,7 +369,7 @@ def run_foods_usual(args: argparse.Namespace, service: YazioService, today: date
     excluded = _supplement_ids(plan_inputs, "usual foods")
     if excluded is None:
         return 2
-    foods =service.usual_foods(today - timedelta(days=args.days - 1), today, excluded)
+    foods = service.usual_foods(today - timedelta(days=args.days - 1), today, excluded)
     match = args.match.casefold() if args.match else None
     foods = [f for f in foods if (match is None or match in f.name.casefold()) and args.kind in (None, f.kind)]
     print(to_json(foods) if args.json else render_table(foods))

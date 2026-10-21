@@ -12,7 +12,6 @@ from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVa
 from personal_trainer.config import YazioSearchSettings
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
 from personal_trainer.yazio.models import (
-    COMPLETE_DAY_MIN_KCAL,
     DailyGoals,
     DailyIntake,
     EntriesSum,
@@ -30,6 +29,7 @@ from personal_trainer.yazio.models import (
     SlotTotals,
     UsualFood,
     WrittenEntry,
+    is_complete_day,
     scaled_value,
 )
 
@@ -645,7 +645,8 @@ def slot_medians(entries: Sequence[MealEntry], excluded_food_ids: Collection[str
     by_day: dict[date, list[MealEntry]] = {}
     for entry in entries:
         by_day.setdefault(entry.day, []).append(entry)
-    complete = sorted(day for day, items in by_day.items() if sum(e.kcal for e in items) >= COMPLETE_DAY_MIN_KCAL)
+    # The sum of the rounded entries can differ from the day's intake by 1-2 kcal (CLAUDE.md, rule 7).
+    complete = sorted(day for day, items in by_day.items() if is_complete_day(sum(e.kcal for e in items)))
     incomplete = sorted(by_day.keys() - set(complete))
     if not complete:
         return SlotMedians(complete, incomplete, [])

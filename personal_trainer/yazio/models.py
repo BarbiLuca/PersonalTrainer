@@ -17,6 +17,15 @@ PreviewSource = Literal["diary", "plan"]
 COMPLETE_DAY_MIN_KCAL = 1000
 
 
+def is_complete_day(kcal: int) -> bool:
+    """Tell a complete day from an incomplete log (GLOSSARY.md, "Complete day").
+
+    @param kcal: The day's kcal, every entry counted.
+    @return: True at ``COMPLETE_DAY_MIN_KCAL`` or more.
+    """
+    return kcal >= COMPLETE_DAY_MIN_KCAL
+
+
 @dataclass(frozen=True)
 class DailyIntake:
     """Food logged on one day, totals in kcal and grams, plus the goal set in the app."""
@@ -48,7 +57,7 @@ class DailyIntake:
     @property
     def complete(self) -> bool:
         """Whether the day is a complete day (``COMPLETE_DAY_MIN_KCAL`` or more), not an incomplete log."""
-        return self.kcal >= COMPLETE_DAY_MIN_KCAL
+        return is_complete_day(self.kcal)
 
 
 @dataclass(frozen=True)
@@ -192,7 +201,7 @@ class EntriesSum:
     millilitres and portions do not add up, and quick entries have no amount.
     """
 
-    entries: int
+    count: int  # entries added up
     amount: float | None
     unit: str | None
     kcal: int

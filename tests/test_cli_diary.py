@@ -627,13 +627,13 @@ def test_run_meals_matches_a_yazio_id_on_food_id(capsys):
 def test_run_meals_sum_prints_the_totals_of_the_filtered_entries(capsys):
     run_meals("--from", "2026-10-13", "--food", ALMOND_ID, "--sum")
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].split() == ["entries", "amount", "unit", "kcal", "protein_g", "carb_g", "fat_g"]
+    assert lines[0].split() == ["count", "amount", "unit", "kcal", "protein_g", "carb_g", "fat_g"]
     assert lines[2].split() == ["2", "45", "g", "275", "20", "10", "4"]
 
 
 def test_run_meals_sum_json_is_one_object(capsys):
     run_meals("--food", "mandorle", "--sum", "--json")
-    assert json.loads(capsys.readouterr().out) == {"entries": 3, "amount": None, "unit": None, "kcal": 485, "protein_g": 30, "carb_g": 15, "fat_g": 6}
+    assert json.loads(capsys.readouterr().out) == {"count": 3, "amount": None, "unit": None, "kcal": 485, "protein_g": 30, "carb_g": 15, "fat_g": 6}
 
 
 class FakeSlotsService:
