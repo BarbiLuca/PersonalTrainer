@@ -1,4 +1,4 @@
-"""Garmin commands: ``login``, ``summary``, ``weight``, ``sleep``, ``activities``."""
+"""Garmin commands: ``login``, ``summary``, ``weight``, ``sleep``, ``activities``; the Garmin login shared by ``trend``."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from personal_trainer.cli.common import (
     resolve_range,
     to_json,
 )
-from personal_trainer.config import load_garmin_settings
+from personal_trainer.config import GarminSettings, load_garmin_settings
 from personal_trainer.garmin.client import GarminClient
 from personal_trainer.garmin.service import GarminService
 
@@ -59,13 +59,12 @@ def _handle_query(args: argparse.Namespace) -> int:
 
 
 def _run_garmin(command: str, start: date, end: date) -> Sequence[Any]:
-    settings = load_garmin_settings()
-    client = GarminClient(settings)
-    client.login(prompt_mfa=lambda: input("Garmin MFA code: "))
     if command == "login":
+        settings = load_garmin_settings()
+        _login(settings)
         print(f"Logged in. Tokens saved to {settings.tokenstore}")
         return []
-    service = GarminService(client)
+    service = _garmin_service()
     handlers: dict[str, Callable[[date, date], Sequence[Any]]] = {
         "summary": service.daily_summaries,
         "weight": service.weigh_ins,
@@ -73,3 +72,13 @@ def _run_garmin(command: str, start: date, end: date) -> Sequence[Any]:
         "activities": service.activities,
     }
     return handlers[command](start, end)
+
+
+def _garmin_service() -> GarminService:
+    return GarminService(_login(load_garmin_settings()))
+
+
+def _login(settings: GarminSettings) -> GarminClient:
+    client = GarminClient(settings)
+    client.login(prompt_mfa=lambda: input("Garmin MFA code: "))
+    return client

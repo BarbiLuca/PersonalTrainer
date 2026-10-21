@@ -93,6 +93,14 @@ class GarminClient:
             start.isoformat(), end.isoformat(), sortorder="asc"
         )
 
+    def get_user_profile(self) -> dict[str, Any]:
+        """Account settings, with sex, birth date and height under ``userData``.
+
+        @return: Raw ``userprofile-service/userprofile/user-settings`` response.
+        @throws GarminClientError: If called before ``login``.
+        """
+        return self._require_api().get_user_profile()
+
     def _require_api(self) -> Garmin:
         if self._api is None:
             raise GarminClientError("GarminClient.login() must be called first")

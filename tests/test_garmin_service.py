@@ -2,12 +2,13 @@ from datetime import date, datetime
 
 import pytest
 
-from personal_trainer.garmin.models import Activity, DailySummary, SleepNight, WeighIn
+from personal_trainer.garmin.models import Activity, DailySummary, SleepNight, UserProfile, WeighIn
 from personal_trainer.garmin.service import GarminService
 
 
 class FakeClient:
-    def __init__(self, summaries=None, weigh_ins=None, sleep=None, activities=None):
+    def __init__(self, summaries=None, weigh_ins=None, sleep=None, activities=None, profile=None):
+        self._profile = profile or {}
         self._summaries = summaries or {}
         self._weigh_ins = weigh_ins or {}
         self._sleep = sleep or {}
@@ -24,6 +25,9 @@ class FakeClient:
 
     def get_activities_by_date(self, start, end):
         return self._activities
+
+    def get_user_profile(self):
+        return self._profile
 
 
 def test_daily_summaries_returns_one_model_per_day():
@@ -89,3 +93,14 @@ def test_activities_active_kcal_is_none_without_bmr():
     rows = GarminService(client).activities(date(2026, 9, 20), date(2026, 9, 20))
     assert rows[0].total_kcal == 411
     assert rows[0].active_kcal is None
+
+
+def test_user_profile_reads_sex_birth_date_and_height():
+    client = FakeClient(profile={"userData": {"gender": "MALE", "birthDate": "1983-06-06", "height": 185.0, "weight": 88970.0}})
+    assert GarminService(client).user_profile() == UserProfile("male", date(1983, 6, 6), 185.0)
+
+
+def test_user_profile_rejects_unknown_sex():
+    client = FakeClient(profile={"userData": {"gender": None, "birthDate": "1983-06-06", "height": 185.0}})
+    with pytest.raises(ValueError, match="gender"):
+        GarminService(client).user_profile()

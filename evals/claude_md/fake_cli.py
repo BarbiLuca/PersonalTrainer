@@ -63,16 +63,42 @@ def in_range(rows: Sequence[dict[str, Any]], start: date, end: date, key: str = 
     return [row for row in rows if start <= date.fromisoformat(row[key][:10]) <= end]
 
 
-def _garmin_rows(data: dict[str, Any], command: str, start: date, end: date) -> list[Any]:
-    from personal_trainer.garmin.models import Activity, WeighIn
+class FakeGarminService:
+    """The ``GarminService`` methods ``trend`` reads, served from fixtures."""
 
-    if command == "weight":
-        return [WeighIn(**{**row, "day": date.fromisoformat(row["day"])}) for row in in_range(data["weight"], start, end)]
-    if command == "activities":
+    def __init__(self, data: dict[str, Any]) -> None:
+        """@param data: Fixture responses."""
+        self._data = data
+
+    def user_profile(self) -> Any:
+        """@return: The fixture profile."""
+        from personal_trainer.garmin.models import UserProfile
+
+        profile = self._data["profile"]
+        return UserProfile(**{**profile, "birth_date": date.fromisoformat(profile["birth_date"])})
+
+    def weigh_ins(self, start: date, end: date) -> list[Any]:
+        """@return: Fixture weigh-ins between ``start`` and ``end``, both included."""
+        from personal_trainer.garmin.models import WeighIn
+
+        return [WeighIn(**{**row, "day": date.fromisoformat(row["day"])}) for row in in_range(self._data["weight"], start, end)]
+
+    def activities(self, start: date, end: date) -> list[Any]:
+        """@return: Fixture activities between ``start`` and ``end``, both included."""
+        from personal_trainer.garmin.models import Activity
+
         return [
             Activity(**{**row, "started_at": datetime.fromisoformat(row["started_at"])})
-            for row in in_range(data["activities"], start, end, key="started_at")
+            for row in in_range(self._data["activities"], start, end, key="started_at")
         ]
+
+
+def _garmin_rows(data: dict[str, Any], command: str, start: date, end: date) -> list[Any]:
+    garmin = FakeGarminService(data)
+    if command == "weight":
+        return garmin.weigh_ins(start, end)
+    if command == "activities":
+        return garmin.activities(start, end)
     if command == "login":
         print("Logged in.")
     return []
@@ -113,6 +139,7 @@ def install_fakes(cli: ModuleType, data: dict[str, Any], repo_root: Path, patch:
     fakes = {
         "_yazio_service": lambda: FakeYazioService(data, YazioError),
         "_run_garmin": lambda command, start, end: _garmin_rows(data, command, start, end),
+        "_garmin_service": lambda: FakeGarminService(data),
         "_run_hevy": lambda start, end: [],
         "_run_technogym": lambda start, end: [],
         "_grocy_service": unreachable("Grocy", GrocyError),

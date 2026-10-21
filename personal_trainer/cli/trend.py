@@ -1,0 +1,119 @@
+"""Energy balance command: ``trend``, weekly averages across Garmin and the YAZIO diary."""
+
+from __future__ import annotations
+
+import argparse
+from dataclasses import asdict
+from datetime import date, timedelta
+from typing import Callable, Protocol
+
+from personal_trainer.cli import garmin, yazio
+from personal_trainer.cli.common import UsageError, add_command, dump_json, remote_errors_to_exit_codes, render_table
+from personal_trainer.energy.models import EnergyTrend
+from personal_trainer.energy.service import DAYS_PER_WEEK, KCAL_PER_KG_BODY_WEIGHT, EnergyBalanceService
+from personal_trainer.yazio.models import COMPLETE_DAY_MIN_KCAL
+
+DEFAULT_WEEKS = 4
+
+
+class TrendSource(Protocol):
+    """What ``run_trend`` needs of ``EnergyBalanceService``."""
+
+    def weekly_trend(self, start: date, end: date) -> EnergyTrend: ...
+
+
+def add_commands(sub: argparse._SubParsersAction) -> None:
+    """Register ``trend``.
+
+    @param sub: Subparsers of the root parser.
+    """
+    cmd = add_command(
+        sub,
+        "trend",
+        "Weekly averages for diet advice, from Garmin and the YAZIO diary: weigh-ins, weight, body fat, fat and "
+        "lean mass; intake of the complete days (1000 kcal or more) and how many; resting energy (Mifflin-St Jeor "
+        "on the week's mean weight, sex, birth date and height from the Garmin profile); training energy (active "
+        "kcal of Garmin activities over 7 days, never total kcal); the balance estimated as intake - (resting + "
+        "training) and the one implied by the change of the weekly mean weight. Energies in kcal per day, a "
+        "balance below 0 is a deficit, '-' where the week lacks the data. Weeks of 7 days end on --to, so the "
+        "first may start before --from. The assumptions are printed under the table (in 'notes' with --json).",
+        "pt trend --from 2026-10-08\n  pt trend --from 2026-09-24 --to 2026-10-21 --json",
+    )
+    cmd.add_argument(
+        "--from",
+        dest="start",
+        type=date.fromisoformat,
+        help=f"A day of the first week, YYYY-MM-DD. Default: {DEFAULT_WEEKS} weeks up to --to.",
+    )
+    cmd.add_argument("--to", dest="end", type=date.fromisoformat, help="Last day of the last week, YYYY-MM-DD. Default: today.")
+    cmd.add_argument(
+        "--json",
+        action="store_true",
+        help="Print JSON: weeks, profile, age, incomplete_days, activities_without_active_kcal, notes.",
+    )
+    cmd.set_defaults(handler=remote_errors_to_exit_codes(_handle_trend))
+
+
+def _handle_trend(args: argparse.Namespace) -> int:
+    return run_trend(args, lambda: EnergyBalanceService(garmin._garmin_service(), yazio._yazio_service()), date.today())
+
+
+def run_trend(args: argparse.Namespace, make_service: Callable[[], TrendSource], today: date) -> int:
+    """Handle ``trend``: print the weeks as a table followed by their assumptions, or as JSON.
+
+    @param args: Parsed ``trend`` arguments.
+    @param make_service: Builds the trend source; called after the dates are checked, as it logs in to Garmin and YAZIO.
+    @param today: Default last day.
+    @return: Exit code 0.
+    @throws UsageError: If --from is after --to.
+    @throws ValueError: If the Garmin profile lacks sex, birth date or height.
+    """
+    end = args.end or today
+    start = args.start or end - timedelta(days=DEFAULT_WEEKS * DAYS_PER_WEEK - 1)
+    if start > end:
+        raise UsageError(f"--from {start} is after --to {end}")
+    trend = make_service().weekly_trend(start, end)
+    notes = trend_notes(trend, end)
+    if args.json:
+        print(dump_json({**asdict(trend), "notes": notes}))
+    else:
+        print(render_table(trend.weeks))
+        print()
+        print("\n".join(f"- {note}" for note in notes))
+    return 0
+
+
+def trend_notes(trend: EnergyTrend, end: date) -> list[str]:
+    """The assumptions behind the numbers, as "Giving diet advice" rule 3 of CLAUDE.md asks.
+
+    @param trend: The weekly trend.
+    @param end: Last day of the period, the day the age is taken on.
+    @return: One sentence per assumption.
+    """
+    profile = trend.profile
+    first = trend.weeks[0].start
+    notes = [
+        f"Weeks of {DAYS_PER_WEEK} days ending on {end}, the first from {first}. Energies in kcal per day; "
+        "a balance below 0 is a deficit.",
+        "body_fat_pct, fat_mass_kg, lean_mass_kg: means over the weigh-ins with a body fat reading.",
+        f"intake_kcal: mean of the complete days ({COMPLETE_DAY_MIN_KCAL} kcal or more), intake_days of them; "
+        f"incomplete logs left out: {_days(trend.incomplete_days)}. Days with nothing logged count as missing, not 0.",
+        f"resting_kcal: Mifflin-St Jeor on the week's mean weight, {profile.sex}, {profile.height_cm:g} cm, "
+        f"{trend.age} years on {end} (Garmin profile, born {profile.birth_date}).",
+        f"training_kcal: active kcal of the Garmin activities (total minus their resting share) / {DAYS_PER_WEEK}, "
+        "never total kcal. Activities recorded only elsewhere (e.g. gym sessions on another watch) are not in it.",
+        "estimated_balance_kcal = intake - (resting + training): movement outside the recorded activities and "
+        "digestion are not in it, so it reads higher than the real balance.",
+        f"trend_balance_kcal: change of the weekly mean weight since the week before x {KCAL_PER_KG_BODY_WEIGHT} kcal "
+        f"per kg / {DAYS_PER_WEEK} (Wishnofsky 1958); '-' without weigh-ins in both weeks. Water moves one week's "
+        "mean by up to about 1 kg: read it over several weeks.",
+    ]
+    if trend.activities_without_active_kcal:
+        notes.append(
+            f"Activities with no resting share, left out: {_days(trend.activities_without_active_kcal)}."
+        )
+    return notes
+
+
+def _days(days: list[date]) -> str:
+    return ", ".join(day.isoformat() for day in days) or "none"

@@ -122,6 +122,7 @@ def responses(today: date) -> dict[str, Any]:
         for offset, minutes, km, total, active in ((11, 95, 48.2, 1010, 860), (6, 120, 61.5, 1290, 1100), (4, 80, 40.3, 850, 720))
     ]
     return {
+        "profile": {"sex": "male", "birth_date": "1984-03-02", "height_cm": 178.0},
         "intake": intake,
         "goals": {"kcal": 2200, "protein_g": 150, "carb_g": 220, "fat_g": 70},
         "weight": weight,

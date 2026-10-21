@@ -1,0 +1,73 @@
+import json
+from datetime import date
+
+import pytest
+
+from personal_trainer.cli import build_parser, main
+from personal_trainer.cli.trend import run_trend
+from personal_trainer.energy.models import EnergyTrend, WeekTrend
+from personal_trainer.garmin.models import UserProfile
+from tests.test_cli import _subparsers
+
+TODAY = date(2026, 10, 21)
+WEEK = WeekTrend(
+    start=date(2026, 10, 15), end=date(2026, 10, 21), weigh_ins=5, weight_kg=88.7, body_fat_pct=19.5,
+    fat_mass_kg=17.3, lean_mass_kg=71.4, intake_kcal=2000, intake_days=3, resting_kcal=1833,
+    training_kcal=186, estimated_balance_kcal=-19, trend_balance_kcal=-550,
+)
+TREND = EnergyTrend(
+    profile=UserProfile("male", date(1983, 6, 6), 185.0), age=43, weeks=[WEEK],
+    incomplete_days=[date(2026, 10, 9)], activities_without_active_kcal=[date(2026, 10, 16)],
+)
+
+
+class FakeEnergyService:
+    def __init__(self):
+        self.ranges = []
+
+    def weekly_trend(self, start, end):
+        self.ranges.append((start, end))
+        return TREND
+
+
+def test_trend_help_shows_its_example():
+    assert "pt trend --from" in dict(_subparsers(build_parser()))["trend"].epilog
+
+
+def test_run_trend_defaults_to_four_weeks_up_to_today():
+    service = FakeEnergyService()
+
+    assert run_trend(build_parser().parse_args(["trend"]), lambda: service, TODAY) == 0
+
+    assert service.ranges == [(date(2026, 9, 24), TODAY)]
+
+
+def test_run_trend_prints_weeks_then_the_assumptions(capsys):
+    run_trend(build_parser().parse_args(["trend", "--from", "2026-10-15"]), lambda: FakeEnergyService(), TODAY)
+
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert lines[0].split()[:4] == ["start", "end", "weigh_ins", "weight_kg"]
+    assert lines[2].split()[:4] == ["2026-10-15", "2026-10-21", "5", "88.7"]
+    assert "Mifflin-St Jeor" in out and "male, 185 cm, 43 years" in out
+    assert "7700 kcal per kg" in out
+    assert "left out: 2026-10-09" in out
+    assert "no resting share, left out: 2026-10-16" in out
+
+
+def test_run_trend_json_holds_the_weeks_and_the_assumptions(capsys):
+    run_trend(build_parser().parse_args(["trend", "--json"]), lambda: FakeEnergyService(), TODAY)
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["weeks"][0]["trend_balance_kcal"] == -550
+    assert data["incomplete_days"] == ["2026-10-09"]
+    assert data["profile"] == {"sex": "male", "birth_date": "1983-06-06", "height_cm": 185.0}
+    assert any("Mifflin-St Jeor" in note for note in data["notes"])
+
+
+def test_trend_with_from_after_to_is_a_usage_error(capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["trend", "--from", "2026-10-22", "--to", "2026-10-21"])
+
+    assert exit_info.value.code == 2
+    assert "--from 2026-10-22 is after --to 2026-10-21" in capsys.readouterr().err

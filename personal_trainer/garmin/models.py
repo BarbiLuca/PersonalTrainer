@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
+
+Sex = Literal["male", "female"]
+_SEXES: dict[str, Sex] = {"MALE": "male", "FEMALE": "female"}
 
 
 def _seconds_to_minutes(value: int | None) -> int | None:
@@ -69,6 +72,33 @@ class WeighIn:
             bmi=None if entry.get("bmi") is None else round(entry["bmi"], 1),
             body_fat_pct=entry.get("bodyFat"),
         )
+
+
+@dataclass(frozen=True)
+class UserProfile:
+    """The account data resting energy needs (from ``get_user_profile`` → ``userData``)."""
+
+    sex: Sex
+    birth_date: date
+    height_cm: float
+
+    @classmethod
+    def from_api(cls, data: dict[str, Any]) -> "UserProfile":
+        """Map a ``user-settings`` response onto the model.
+
+        @param data: Raw response with ``userData.gender`` (``MALE`` or ``FEMALE``), ``birthDate``
+            as ``YYYY-MM-DD`` and ``height`` in cm.
+        @return: Parsed profile.
+        @throws ValueError: If the gender is neither ``MALE`` nor ``FEMALE``, or a value is missing:
+            resting energy depends on all three, so none is guessed.
+        """
+        user = data.get("userData") or {}
+        sex = _SEXES.get(user.get("gender") or "")
+        if sex is None:
+            raise ValueError(f"Garmin profile gender is {user.get('gender')!r}, expected MALE or FEMALE")
+        if not user.get("birthDate") or not user.get("height"):
+            raise ValueError("Garmin profile lacks birthDate or height: set them in Garmin Connect")
+        return cls(sex=sex, birth_date=date.fromisoformat(user["birthDate"]), height_cm=float(user["height"]))
 
 
 @dataclass(frozen=True)
