@@ -52,7 +52,8 @@ $ pt grocy list --json                           (output reale)
 **T1 · Claude**
 
 > Ciao Federica. Ti faccio qualche domanda per poterti preparare i menù da subito,
-> senza aspettare settimane di diario. Ci vogliono circa 20 minuti. A ogni domanda puoi
+> senza aspettare settimane di diario. Ci vogliono circa 25 minuti, fallo quando hai
+> tempo: scrivo tutto solo alla fine. A ogni domanda puoi
 > rispondere "non so" o "preferisco non dirlo".
 >
 > Ho già letto quello che i tuoi account mi mostrano, quindi non te lo chiedo:
@@ -447,22 +448,32 @@ formularla.]*
 > Ti vanno anche **orata** e **merluzzo** come il branzino? E con il pollo, oltre alle
 > verdure, **patate** o **riso**?
 >
+> La **pizza del venerdì**: la pesi e la registri ingrediente per ingrediente, oppure è
+> una serata libera da registrare a stima? Se la pesi, cosa ci metti? In dispensa per
+> la pizza ci sono: impasto Coop, mozzarella pizza perfetta, passata Mutti, olio,
+> prosciutto crudo, olive nere.
+>
 > Regole proposte:
 >
 > - **"Cena in comune con Luca e Pietro: stesso piatto, porzioni proprie"** (questo lo
 >   segno nel profilo, è un fatto)
-> - **"Venerdì sera pizza fatta in casa con la famiglia"**
 > - **"Niente funghi"**
 > - **"Carne rossa al massimo una volta a settimana"**
 
 **T20 · Federica**
 
 > Orata sì, merluzzo no. Patate sì. La carne rossa non serve come regola, se capita
-> capita.
+> capita. La pizza la peso, come Luca: impasto, mozzarella, pomodoro, un filo d'olio e
+> il crudo quando c'è. Le olive no.
 
 **T21 · Claude**
 
-> Tolgo la regola sulla carne rossa. Cena:
+> Tolgo la regola sulla carne rossa e aggiungo:
+>
+> - **"Venerdì sera pizza in famiglia: impasto, mozzarella, passata, olio e crudo
+>   quando c'è, registrati uno per uno; niente olive"**
+>
+> Cena:
 >
 > | Cibo | Prodotto YAZIO | id |
 > |---|---|---|
@@ -473,10 +484,16 @@ formularla.]*
 > | patate | Patate bollite Coop (dispensa) | `6dfdea46…` |
 > | carote | Carote bollite Coop (dispensa) | `10a6beaf…` |
 > | minestrone | (cerco) | … |
-> | pizza | — | vuoto: la pizza del venerdì non si pesa |
+> | impasto per pizza | Impasto per pizza Coop (dispensa) | `4e98ab1d…` |
+> | mozzarella | Mozzarella pizza perfetta Santa Lucia (dispensa) | `d1d61521…` |
+> | prosciutto crudo | Prosciutto crudo di Parma (dispensa) | `a4265f78…` |
+>
+> (Passata e olio sono già nella tabella del pranzo.)
 
-*[La pizza: Luca la registra con i suoi ingredienti; per Federica la skill lascia
-l'id vuoto finché non si decide come registrarla (domanda per Luca, punto 7 sotto).
+*[La pizza: un piatto si dichiara come i suoi ingredienti (LB-90, decisione 7). Come
+registrarla lo sceglie la persona: pesata ingrediente per ingrediente, come Luca, o
+serata libera a stima come l'aperitivo del sabato; la skill lo chiede sempre. I grammi
+li sceglie il menù del venerdì dentro il budget della cena.
 La nota sul branzino viene da una memoria di Luca, che la clone di Federica non vede:
 nella skill vera questa riga non ci sarebbe.]*
 
