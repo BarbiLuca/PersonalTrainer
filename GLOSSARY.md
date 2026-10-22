@@ -51,6 +51,11 @@ slots` computes it.
 
 ## Pantry
 
+**Pantry**:
+The household's Grocy instance: one for the whole family, shared by every person's
+clone.
+_Avoid_: the person's pantry, dispensa della persona
+
 **Opened package**:
 A package of a pantry product that has been opened, recorded in Grocy with `grocy stock
 open`: it keeps its own, earlier use-by date and is eaten before the closed ones. An
