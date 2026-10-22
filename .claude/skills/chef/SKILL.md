@@ -285,12 +285,13 @@ change touches. After the person approves, in this order:
 5. **iPhone**: after a `diary write`, give the person the reminder of "Giving diet
    advice", rule 7, in `CLAUDE.md` (log out of YAZIO and back in to see the entries).
 6. **Preferences**: a stable preference stated in the session ("il pesce lo voglio in
-   padella") becomes an entry of `diet_rules`, written as the "Diet rules" item of step 7
-   of `.claude/skills/plan-menu/SKILL.md` says; a momentary one ("stasera niente pesce")
+   padella") becomes an entry of `diet_rules`, written as step 7 of
+   `.claude/skills/plan-menu/SKILL.md` says (its opening paragraph on editing
+   `plan_inputs.yaml`, and its "Diet rules" item); a momentary one ("stasera niente pesce")
    stays in the session; when unsure which, ask.
 
 Close with what was written: Grocy products created or given a barcode (name, id,
 location), diary entries, the package opened in Grocy (or to open on `D`), the Grocy recipe (id), the sources
 added to `personal_chef_resources.md`, the `diet_rules` entries written and the memories
-they replaced. Done when every step above
-that applies has run, or the person said to skip it.
+they replaced. Done when every step above that applies has run, or the person said to
+skip it.

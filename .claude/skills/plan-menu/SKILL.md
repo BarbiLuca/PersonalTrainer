@@ -331,7 +331,10 @@ entries (see "Giving diet advice", rule 7, in `CLAUDE.md`).
 ## 7. Update the clone's files
 
 These files (git-ignored) and the Grocy pantry belong to the person; the session's answers decide every
-change. Ask, in one message, only what applies:
+change. Edit `plan_inputs.yaml` lines in place, never by loading and dumping it with a
+YAML parser: the file's comments and `>-` blocks stay as they are. In a git worktree it
+is a symlink, which Edit refuses: edit the path `realpath plan_inputs.yaml` prints.
+Ask, in one message, only what applies:
 
 - For each package the written plan opens: what the label says about keeping after
   opening and the printed date, plus the grams in the package when step 4 did not get
@@ -390,29 +393,26 @@ Then apply the answers:
   too small, a food they never eat, how they like a dish cooked), the same kind as the
   food rules read in step 2. A **momentary preference** stays in this session: today's
   craving, what is at home today, today's time to cook. Write the entry so:
-  - one entry (a `>-` block, like the others), one idea, free text in Italian, ending
-    with the day it was said, in the form the file already uses: `(deciso 2026-10-22)`;
-  - an entry that already covers the subject is rewritten, its date replaced with
-    today's, so the subject keeps one entry;
+  - one entry, one idea, free text in Italian, ending with the day it was said, in the
+    form the file already uses: `(deciso 2026-10-22)`;
   - an entry holding a rule reference (e.g. `(P3, report 2026-10-12)`) is changed or
     dropped as `.claude/skills/adopt-report/adopted-rules-by-hand.md` says
     ("Nutritionist" in `CLAUDE.md`);
+  - any other entry that already covers the subject is rewritten, its date replaced
+    with today's, so the subject keeps one entry;
   - a preference that corrects a rule held in a memory read in step 2 (e.g. a gnocchi
     portion): the corrected rule becomes the `diet_rules` entry and that memory is
     deleted, both its file and its line in `MEMORY.md`, so the rule lives in one place.
     The memory folder is outside the sandbox's writable paths: delete with the sandbox
-    disabled;
-  - edit lines in place: the file's comments and `>-` blocks stay as they are. In a git
-    worktree `plan_inputs.yaml` is a symlink, which Edit refuses: edit the path
-    `realpath plan_inputs.yaml` prints.
+    disabled.
 
 Close with what changed: packages opened with `stock open` (grams, use-by) and those to
 open in Grocy on a later `D`; Grocy products created (name, id, location, `always_home`);
 grams loaded with `stock add` and grams recounted with `stock set`, per product; YAZIO
 ids given to products; supplements given their YAZIO product; `diet_rules` entries added
 or rewritten, and the memories they replaced; or "nothing to update". Done when every
-package opened today is open in Grocy, every later one is in the close message, every thrown-away package is out of Grocy, every food the person
-named at home is a Grocy product with its grams (or `always_home`), every count,
-purchase and finished food of the session is in Grocy, every supplement logged in step 5
+package opened today is open in Grocy, every later one is in the close message, every
+thrown-away package is out of Grocy, every food the person named at home is a Grocy
+product with its grams (or `always_home`), every count, purchase and finished food of the session is in Grocy, every supplement logged in step 5
 has its `yazio_id` and `grams`, every stable preference is a `diet_rules` entry, every
 memory it corrected is deleted, and the person has seen that list.
