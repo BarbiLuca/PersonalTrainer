@@ -26,7 +26,8 @@ table, and answers. It can also write a planned day of meals into your YAZIO dia
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records in the Grocy pantry the
 packages the plan opens and the foods you say you have at home (new products, purchases
-and recounts, in grams), and the lasting preferences you mention as memories. About once a month, `/nutritionist` (optionally
+and recounts, in grams); the lasting preferences you mention become rules in `diet_rules`
+of `plan_inputs.yaml`. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From

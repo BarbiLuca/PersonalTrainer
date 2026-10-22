@@ -385,20 +385,34 @@ Then apply the answers:
   `supplements` entry, `yazio` (the name `meals` shows), `yazio_id` (the `food_id` read
   in step 5) and `grams` (the `amount` of that entry), so the next plan writes it with
   `diary write`. Its other fields stay as they are.
-- **Memories**: a **stable preference** stated during the session becomes a memory of the
-  clone: a general rule or a lasting correction (a portion too small, a food they never
-  eat, how they like a dish cooked), the same kind as the food memories read in step 2. A
-  **momentary preference** stays in this session: today's craving, what is at home today,
-  today's time to cook. Save as Claude Code's memory instructions say, updating the memory
-  that already covers it rather than adding a second one.
+- **Diet rules**: a **stable preference** stated during the session becomes an entry of
+  `diet_rules` in `plan_inputs.yaml`: a general rule or a lasting correction (a portion
+  too small, a food they never eat, how they like a dish cooked), the same kind as the
+  food rules read in step 2. A **momentary preference** stays in this session: today's
+  craving, what is at home today, today's time to cook. Write the entry so:
+  - one entry (a `>-` block, like the others), one idea, free text in Italian, ending
+    with the day it was said, in the form the file already uses: `(deciso 2026-10-22)`;
+  - an entry that already covers the subject is rewritten, its date replaced with
+    today's, so the subject keeps one entry;
+  - an entry holding a rule reference (e.g. `(P3, report 2026-10-12)`) is changed or
+    dropped as `.claude/skills/adopt-report/adopted-rules-by-hand.md` says
+    ("Nutritionist" in `CLAUDE.md`);
+  - a preference that corrects a rule held in a memory read in step 2 (e.g. a gnocchi
+    portion): the corrected rule becomes the `diet_rules` entry and that memory is
+    deleted, both its file and its line in `MEMORY.md`, so the rule lives in one place.
+    The memory folder is outside the sandbox's writable paths: delete with the sandbox
+    disabled;
+  - edit lines in place: the file's comments and `>-` blocks stay as they are. In a git
+    worktree `plan_inputs.yaml` is a symlink, which Edit refuses: edit the path
+    `realpath plan_inputs.yaml` prints.
 
 Close with what changed: packages opened with `stock open` (grams, use-by) and those to
 open in Grocy on a later `D`; Grocy products created (name, id, location, `always_home`);
 grams loaded with `stock add` and grams recounted with `stock set`, per product; YAZIO
-ids given to products; supplements given their YAZIO product; memories saved or updated;
-or "nothing to update". Done when every package opened today is open in Grocy, every
-later one is in the close message, every thrown-away package is out of Grocy, every food the person
+ids given to products; supplements given their YAZIO product; `diet_rules` entries added
+or rewritten, and the memories they replaced; or "nothing to update". Done when every
+package opened today is open in Grocy, every later one is in the close message, every thrown-away package is out of Grocy, every food the person
 named at home is a Grocy product with its grams (or `always_home`), every count,
 purchase and finished food of the session is in Grocy, every supplement logged in step 5
-has its `yazio_id` and `grams`, every stable preference is saved, and the person has
-seen that list.
+has its `yazio_id` and `grams`, every stable preference is a `diet_rules` entry, every
+memory it corrected is deleted, and the person has seen that list.
