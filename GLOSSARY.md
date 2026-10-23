@@ -49,6 +49,19 @@ The median daily total of one meal slot over the complete days of the 28 up to
 yesterday, fixed foods and supplements left out; a complete day with the slot empty counts 0. `pt meals
 slots` computes it.
 
+## Goals
+
+**Cardio day**:
+A day whose `training_schedule` holds a cardio session: a bike ride outdoors, a trainer
+session or a run. Defined in `.claude/skills/ride-goal.md`.
+_Avoid_: ride day, training day (a gym-only day is not one)
+
+**Cardio goal**:
+The kcal and carb goals of a cardio day: the rest-day goals plus a bonus from the
+estimated active kcal of the session, rated on recent Garmin activities of the same
+kind.
+_Avoid_: ride goal
+
 ## Pantry
 
 **Pantry**:

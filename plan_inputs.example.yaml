@@ -5,7 +5,7 @@
 # The foods at home live in the Grocy pantry (CLAUDE.md, "Pantry").
 
 # Typical week. One list per day: what is done that day.
-# Empty list [] = rest day. e.g. [gym], [road_bike], [gym, road_bike]
+# Empty list [] = rest day. e.g. [gym], [road_bike], [run], [gym, road_bike]
 training_schedule:
   monday: []
   tuesday: []

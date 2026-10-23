@@ -64,13 +64,13 @@ Read all of these before going on:
   included.
 - The goals of `D`: `pt goals --date D --json`.
 - `personal_chef_resources.md` (the validated recipe sources), when it exists.
-- On a **ride day** (`.claude/skills/ride-goal.md` defines it): that file, in full, with
-  its inputs. Ask in one message whether the ride is confirmed and its planned km or
-  minutes, unless the person already said.
+- On a **cardio day** (`.claude/skills/ride-goal.md` defines it): that file, in full,
+  with its inputs. When they give a rate, ask in one message whether the session is
+  confirmed and its planned km or minutes, unless the person already said.
 
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;
-the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); every
+the goals that hold on `D` (the YAZIO goals, or the cardio goal with its numbers); every
 opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy
 recipes that could answer the request.
 
@@ -183,8 +183,8 @@ slot budget = the goals of `D` − the slots already logged on `D` − the fixed
 still to eat in the other slots (supplements waiting for a later plan included) − for
 each other empty slot, its slot median
 
-- The goals of `D` are the YAZIO goals, or the ride goal when `ride-goal.md` says it
-  applies; a Recipe in a slot next to the ride also follows its "Around the ride".
+- The goals of `D` are the YAZIO goals, or the cardio goal when `ride-goal.md` says it
+  applies; a Recipe in a slot next to the session also follows its "Around the session".
 - The slots already logged leave out the entries step 3 replaces.
 - The **slot medians** are the rows of `pt meals slots --exclude <food_id> ... --json`,
   never computed by hand, with the `food_id` (from `pt foods usual`) of every fixed food
@@ -205,7 +205,7 @@ no file paths:
 - **quality-check**: the whole Recipe: name, portions, grams per portion, ingredients
   with grams and state, steps with temperatures and times, and every sentence the person
   will read, health claims included.
-- **nutrition-check**: `D`, the slot, which goals hold (YAZIO or ride goal); the
+- **nutrition-check**: `D`, the slot, which goals hold (YAZIO or cardio goal); the
   slot budget with its four terms; the portion: one portion of the Recipe's
   ingredients, the slot's fixed foods and the slot's supplements, each marked as such,
   with grams and values per 100 g; your totals of the portion.
