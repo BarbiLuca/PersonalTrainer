@@ -127,7 +127,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
 | `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements, the `onboarding` block of a new person's first 28 days (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |

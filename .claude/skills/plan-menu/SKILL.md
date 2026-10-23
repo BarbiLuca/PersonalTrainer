@@ -37,6 +37,11 @@ clone's own files and the Grocy pantry up to date (step 7).
   whose name is that supplement counts the same; when you cannot tell, ask in step 3.
   A due supplement is a food of the plan: it
   is written to the diary with the rest, and its kcal and macros count in every total.
+- The **onboarding block** is the `onboarding` key of `plan_inputs.yaml` (its fields are
+  described in `plan_inputs.example.yaml`), written for a person whose diary is still
+  empty. It is **active** on `D` when `D` is not after its `until`. A **declared food**
+  is an entry of its `declared_foods`. An absent or inactive block plays no part: every
+  step runs on the diary alone. The block stays as written, after `until` too.
 
 ## 1. Pick the day
 
@@ -81,12 +86,13 @@ Done when the person has confirmed the day and answered for every past-time empt
 Read all of these before asking anything:
 
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`. The due
-  supplements come from `supplements` and the diary of `D` read in step 1.
+- `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`, and the
+  onboarding block when the file has one. The due supplements come from `supplements`
+  and the diary of `D` read in step 1.
 - The pantry: `pt grocy sync`, then `pt grocy list --json` (every product, those at 0 g
   included), so the grams are those left after the foods logged so far. The products at
   home are the `always_home` ones and those with grams above 0. A product at 0 g is a
-  food not at home now ("Pantry" in `CLAUDE.md`): a usual food whose `food_id` is the
+  food not at home now ("Pantry" in `CLAUDE.md`): a usual or declared food whose id is the
   `yazio_id` of such a product stays out of the plan, unless answer 3 names it at home
   (step 7 loads its grams) or it is bought at Coop (answer 4). A sync line with missing
   grams makes that product **short**: Grocy held less than the diary, so its grams are
@@ -113,7 +119,10 @@ with no label question (a dose weighs a few grams), and step 6 reads the real to
 
 Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
-at 0 g in Grocy; every opened package with its `opened_grams` (above 0) and
+at 0 g in Grocy; whether the onboarding block is active on `D` (absent, active, or
+inactive since `until`) and, when active, every declared food with its slot and its
+`yazio_id` or no id, the ones at 0 g in Grocy, and the `meal_split`; every opened
+package with its `opened_grams` (above 0) and
 `opened_best_before_date`; every product at home, `always_home` or with its
 grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
@@ -156,12 +165,15 @@ confirmed ride with neither km nor time).
 ## 4. Build and present the plan
 
 - **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with
-  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3, and
-  catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
-  diary or the `yazio_id` of its product. A food with an id that is not a usual food
-  (e.g. a product at home not eaten in the 28 days) takes its values from `pt yazio
-  product <id>`, or `pt yazio recipe <id>` for a recipe. A **no-id food** has neither: a named food never logged, or a
-  catalogue product not yet bought. It enters the plan like the others and the person
+  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3,
+  catalogue products when answer 4 is yes, and, while the onboarding block is active,
+  the declared foods (not those at 0 g in Grocy), a pool like the usual foods: each
+  enters only in its `slot`. A food's YAZIO id
+  is its `food_id` in the diary, the `yazio_id` of its product, or the `yazio_id` of its
+  declared food. A food with an id that is not a usual food
+  (e.g. a product at home not eaten in the 28 days, a declared food not logged yet) takes its values from `pt yazio
+  product <id>`, or `pt yazio recipe <id>` for a recipe. A **no-id food** has neither: a named food never logged, a
+  declared food without `yazio_id`, or a catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
   quick entry. Its values per 100 g come from its catalogue row, a product `description`, the
   package label, or, for a variable-weight catalogue product only, the CREA tables (see
@@ -204,6 +216,12 @@ confirmed ride with neither km nor time).
   logs that dose in the app.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
+  While the onboarding block is active, its `meal_split` guides how the remaining budget
+  is divided among the slots the plan fills: each takes its percentage, rescaled so the
+  percentages of those slots add up to 100 (with breakfast defined, lunch 35, snack 10
+  and dinner 35 become 43.75, 12.5 and 43.75 % of what is left). A slot eaten and not
+  logged yet first takes its percentage of the goals out of the remaining budget, as its
+  estimate. A guide, not a bound: the day still closes on the goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
