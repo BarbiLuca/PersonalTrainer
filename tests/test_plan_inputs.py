@@ -151,3 +151,33 @@ def test_read_supplement_ids_rejects_a_malformed_file(tmp_path, text, problem):
     with pytest.raises(InvalidPlanInputsError) as error:
         read_supplement_ids(write(tmp_path, text))
     assert error.value.problems[0].startswith(problem)
+
+
+def test_read_sections_ignore_an_onboarding_block(tmp_path):
+    # The onboarding block is read only by /plan-menu and /chef: the code must not trip on it.
+    path = write(
+        tmp_path,
+        """
+onboarding:
+  until: 2026-11-20
+  declared_foods:
+    - name: Skyr bianco
+      yazio_id: 3f2a9c1e-0b7d-4e61-9a55-2c8d7e4f1b02
+      slot: breakfast
+    - name: Kefir bianco
+      yazio_id:
+      slot: snack
+  meal_split:
+    breakfast: 20
+    lunch: 35
+    snack: 10
+    dinner: 35
+pantry:
+  - name: Sale
+supplements:
+  - name: Creatina monoidrato
+    yazio_id: c014be63-dc1a-4f97-a31f-6c01b9145ff5
+""",
+    )
+    assert read_supplement_ids(path) == frozenset({"c014be63-dc1a-4f97-a31f-6c01b9145ff5"})
+    assert read_pantry(path) == [PantryEntry(name="Sale")]

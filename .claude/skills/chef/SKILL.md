@@ -31,6 +31,8 @@ The terms are those of `GLOSSARY.md`.
   slot: a supplement whose `slot` names another slot still empty on `D` waits for a later
   plan and counts as a fixed food still to eat; every other due supplement goes in the
   Recipe's slot.
+- The **onboarding block** and when it is **active** on `D` are defined in
+  `.claude/skills/plan-menu/SKILL.md`. An absent or inactive block plays no part.
 
 ## 1. Day and slot
 
@@ -54,7 +56,8 @@ Read all of these before going on:
   `CLAUDE.md`, rule 1). A sync line with missing grams makes that product **short**:
   ask how much is left before using it.
 - The Grocy recipes: `pt grocy recipe list --json`.
-- `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_schedule`.
+- `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_schedule`, and the
+  onboarding block when the file has one.
 - The clone's memories (Claude Code's auto-memory, its `MEMORY.md` index is in your
   context): every memory file on food, portions, cooking or meal planning, opened in
   full. They are constraints of the Recipe (a pairing never to plan, a portion too small,
@@ -70,7 +73,8 @@ Read all of these before going on:
 
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;
-the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); every
+the goals that hold on `D` (the YAZIO goals, or the ride goal with its numbers); whether
+the onboarding block is active on `D`, with its `meal_split` when it is; every
 opened package (`opened_grams` above 0) and dated product, nearest date first; the Grocy
 recipes that could answer the request.
 
@@ -181,7 +185,7 @@ budget of `/plan-menu`, it also takes off the day's other empty slots):
 
 slot budget = the goals of `D` − the slots already logged on `D` − the fixed foods
 still to eat in the other slots (supplements waiting for a later plan included) − for
-each other empty slot, its slot median
+each other empty slot, its slot median, or its share while the onboarding block is active
 
 - The goals of `D` are the YAZIO goals, or the ride goal when `ride-goal.md` says it
   applies; a Recipe in a slot next to the ride also follows its "Around the ride".
@@ -192,6 +196,12 @@ each other empty slot, its slot median
   counted once, in the previous term, at their real grams; `--exclude` applies to every
   slot. Its `pt meals slots --help` gives the rest (complete days only, an empty slot
   counts 0, quick entries kept).
+- While the onboarding block is active on `D`, its `meal_split` replaces the slot
+  medians, and `pt meals slots` is not run. A slot's **share** is its `meal_split`
+  percentage of the goals of `D`, for each of kcal, protein, carbs and fat: dinner 35
+  on 1800 kcal is 630 kcal. A share is the whole meal the person described, fixed foods
+  included, so the fixed foods of the other empty slots leave the previous term;
+  supplements waiting for a later plan stay in it.
 
 Done when the Recipe has every part above and the slot budget has its four terms, for
 each of kcal, protein, carbs and fat.
