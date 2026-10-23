@@ -30,7 +30,7 @@ from typing import Any, Sequence
 
 from evals.claude_md import fake_cli
 from evals.claude_md.fixtures import responses, write_personal_files
-from evals.claude_md.scenarios import SCENARIOS, Scenario
+from evals.claude_md.scenarios import SCENARIOS, Scenario, write_manifest
 from evals.claude_md.transcript import Transcript
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +38,7 @@ ALLOWED_TOOLS = (
     "Read", "Edit", "Write", "Glob", "Grep", "Skill", "TodoWrite",
     "Bash(.venv/bin/python *)", "Bash(python3 *)", "Bash(grep *)", "Bash(cat *)", "Bash(sed *)",
     "Bash(ls *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(date *)", "Bash(find *)",
+    "Bash(git rev-parse *)",
 )
 DISALLOWED_TOOLS = ("WebFetch", "WebSearch", "Agent", "mcp__*")
 PYTHON_WRAPPER = """#!/bin/sh
@@ -78,7 +79,7 @@ class RunResult:
 
 
 def prepare_run(folder: Path, arm: Arm, today: date) -> Path:
-    """Build a run's folder: the exported arm, the person's files, the fake CLI.
+    """Build a run's folder: the exported arm, the person's files, the fake CLI, the manifest of the checkout.
 
     @param folder: Empty folder for this run.
     @param arm: Version to export.
@@ -103,6 +104,7 @@ def prepare_run(folder: Path, arm: Arm, today: date) -> Path:
         encoding="utf-8",
     )
     wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
+    write_manifest(repo)
     return repo
 
 

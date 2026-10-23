@@ -513,6 +513,8 @@ from the fixture CLI, MCP off and that allow-list, not from the sandbox. Run it 
 `claude` writes under `~/.claude`. Each run costs about $0.35-0.50 (Opus,
 2026-10-17); `--max-budget-usd` caps one run. With 10 runs per arm only large gaps
 (10/10 against 5/10) are a signal. Scenarios and graders: `evals/claude_md/scenarios.py`.
+Before a run, its folder gets a manifest of the checkout (`tools/manifest.json`, a hash per
+file), so a grader can tell that a run changed no file.
 
 ## Worktrees
 

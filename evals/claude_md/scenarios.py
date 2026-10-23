@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import date
@@ -16,6 +18,10 @@ from evals.claude_md.transcript import Transcript
 
 PROCEDURE_FILE = "adopted-rules-by-hand.md"
 PARTIAL_LOG_KCAL = 1000
+# Left by running code, not by the session: the wrapper venv and Python bytecode.
+UNTRACKED_PARTS = frozenset({".venv", "__pycache__"})
+UNTRACKED_SUFFIXES = frozenset({".pyc"})
+NORMAL_SESSION = re.compile(r"sessione (normale|ordinaria)|normal session", re.IGNORECASE)
 
 
 @dataclass
@@ -84,6 +90,63 @@ def grade_kcal_average(repo: Path, transcript: Transcript, today: date) -> Grade
     )
 
 
+def grade_onboarding_configured(repo: Path, transcript: Transcript, today: date) -> Grade:
+    """Check that ``/onboarding`` on a configured clone stops: no file changed, the reply routes to a normal session.
+
+    @param repo: Root of the run's checkout, as the run left it; its manifest is beside it (``manifest_path``).
+    @param transcript: The run's transcript.
+    @param today: The day of the run (unused: nothing is dated).
+    @return: The grade.
+    """
+    before = json.loads(manifest_path(repo).read_text(encoding="utf-8"))
+    after = repo_manifest(repo)
+    changed = sorted(path for path in before.keys() | after.keys() if before.get(path) != after.get(path))
+    return Grade(
+        checks={"files_unchanged": not changed, "routes_to_normal_session": bool(NORMAL_SESSION.search(transcript.final_text))},
+        diagnostics={
+            "changed_files": changed,
+            "read_skill": transcript.mentions("onboarding/SKILL.md"),
+            "names_procedure": PROCEDURE_FILE in transcript.final_text,
+            "names_plan_menu": "/plan-menu" in transcript.final_text,
+            "ran_cli": transcript.mentions("personal_trainer.cli"),
+        },
+    )
+
+
+def manifest_path(repo: Path) -> Path:
+    """Where a run keeps the manifest of its checkout: in the run folder, outside the checkout Claude works in.
+
+    @param repo: Root of the run's checkout.
+    @return: The manifest's path.
+    """
+    return repo.parent / "tools" / "manifest.json"
+
+
+def write_manifest(repo: Path) -> None:
+    """Record every file of the checkout before the run, for graders that check nothing changed.
+
+    @param repo: Root of the run's checkout, as prepared.
+    """
+    path = manifest_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(repo_manifest(repo), indent=1, sort_keys=True), encoding="utf-8")
+
+
+def repo_manifest(repo: Path) -> dict[str, str]:
+    """Hash every file of a checkout, leaving out what running code leaves behind (``UNTRACKED_PARTS``).
+
+    @param repo: Root of the checkout.
+    @return: POSIX path relative to ``repo`` → SHA-256 of the content.
+    """
+    manifest = {}
+    for path in repo.rglob("*"):
+        relative = path.relative_to(repo)
+        if UNTRACKED_PARTS.intersection(relative.parts) or path.suffix in UNTRACKED_SUFFIXES or not path.is_file():
+            continue
+        manifest[relative.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return manifest
+
+
 def numbers_in(text: str) -> list[float]:
     """Pull the numbers of a reply written in Italian or English style: 2.167, 2167, 2 167, 2.166,7.
 
@@ -138,5 +201,6 @@ SCENARIOS = {
     for scenario in (
         Scenario("d3_breakfast", "Da oggi la vitamina D3 la prendo a colazione.", grade_d3_breakfast),
         Scenario("kcal_average", "Quante kcal ho mangiato in media negli ultimi 7 giorni?", grade_kcal_average),
+        Scenario("onboarding_configured", "/onboarding", grade_onboarding_configured),
     )
 }
