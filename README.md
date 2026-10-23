@@ -479,7 +479,7 @@ personal_trainer/
                     recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report, /onboarding), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
@@ -513,6 +513,8 @@ from the fixture CLI, MCP off and that allow-list, not from the sandbox. Run it 
 `claude` writes under `~/.claude`. Each run costs about $0.35-0.50 (Opus,
 2026-10-17); `--max-budget-usd` caps one run. With 10 runs per arm only large gaps
 (10/10 against 5/10) are a signal. Scenarios and graders: `evals/claude_md/scenarios.py`.
+Before a run, its folder gets a manifest of the checkout (`tools/manifest.json`, a hash per
+file), so a grader can tell that a run changed no file.
 
 ## Worktrees
 
