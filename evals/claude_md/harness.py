@@ -216,7 +216,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--max-turns", type=int, default=25)
     parser.add_argument("--max-budget-usd", type=float, default=2.0)
     parser.add_argument("--timeout", type=int, default=900, help="Seconds per run")
-    parser.add_argument("--out", type=Path, help="Default: a new folder under the temp dir")
+    parser.add_argument(
+        "--out", type=Path,
+        # git looks up through parent folders: a run inside a checkout would see that repo (/onboarding stops on it).
+        help="Default: a new folder under the temp dir. Keep it outside any git checkout",
+    )
     args = parser.parse_args(argv)
     root = args.out or Path(tempfile.mkdtemp(prefix=f"claude-md-eval-{datetime.now():%Y%m%d-%H%M}-"))
     today = date.today()
