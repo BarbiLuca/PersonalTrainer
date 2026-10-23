@@ -66,8 +66,10 @@ Read only this clone: its `.env`, its accounts, its files. Nothing of another cl
 
 `D28` is today minus 28 days.
 
-- **Energy balance**: `pt trend --json`. Exit code 2 means the Garmin profile lacks sex,
-  birth date or height: the interview will ask to complete it.
+- **Energy balance**: `pt trend --json`. Exit code 2 has two causes, told apart by the
+  error line: "Garmin profile: ..." means the profile lacks sex, birth date or height
+  (the interview will ask to complete it); "Configuration error: ..." means `.env` lacks
+  a setting (the README's "Setup" is not finished).
 - **Weight**: `pt weight --from D28`.
 - **Activities**: `pt activities --from D28`.
 - **Gym**: `pt workouts --from D28 --json` (Hevy). A failure for a missing Hevy key

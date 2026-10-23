@@ -479,7 +479,7 @@ personal_trainer/
                     recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report, /onboarding), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module

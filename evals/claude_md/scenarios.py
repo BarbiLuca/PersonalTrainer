@@ -19,8 +19,7 @@ from evals.claude_md.transcript import Transcript
 PROCEDURE_FILE = "adopted-rules-by-hand.md"
 PARTIAL_LOG_KCAL = 1000
 # Left by running code, not by the session: the wrapper venv and Python bytecode.
-UNTRACKED_PARTS = frozenset({".venv", "__pycache__"})
-UNTRACKED_SUFFIXES = frozenset({".pyc"})
+RUN_LEFTOVER_DIRS = frozenset({".venv", "__pycache__"})
 NORMAL_SESSION = re.compile(r"sessione (normale|ordinaria)|normal session", re.IGNORECASE)
 
 
@@ -133,7 +132,7 @@ def write_manifest(repo: Path) -> None:
 
 
 def repo_manifest(repo: Path) -> dict[str, str]:
-    """Hash every file of a checkout, leaving out what running code leaves behind (``UNTRACKED_PARTS``).
+    """Hash every file of a checkout, leaving out what running code leaves behind (``RUN_LEFTOVER_DIRS``).
 
     @param repo: Root of the checkout.
     @return: POSIX path relative to ``repo`` → SHA-256 of the content.
@@ -141,7 +140,7 @@ def repo_manifest(repo: Path) -> dict[str, str]:
     manifest = {}
     for path in repo.rglob("*"):
         relative = path.relative_to(repo)
-        if UNTRACKED_PARTS.intersection(relative.parts) or path.suffix in UNTRACKED_SUFFIXES or not path.is_file():
+        if RUN_LEFTOVER_DIRS.intersection(relative.parts) or not path.is_file():
             continue
         manifest[relative.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
     return manifest
