@@ -34,8 +34,14 @@ _Avoid_: Nutritionist analysis (the Nutritionist is the monthly diet review)
 
 **Usual food**:
 A product or YAZIO recipe in the diary of the last 28 days, quick entries and
-supplements left out. The only foods a meal plan may use besides those at home.
+supplements left out. With the declared foods, the only foods a meal plan may use
+besides those at home.
 _Avoid_: habitual food, frequent food
+
+**Declared food**:
+A food named in the `/onboarding` interview, written in the `onboarding` block of
+`plan_inputs.yaml`, that counts as a usual food until the block's `until`.
+_Avoid_: onboarding food, starter food
 
 **Fixed food**:
 A food the person eats in the same meal slot every day (e.g. the evening apple).

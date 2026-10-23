@@ -16,7 +16,8 @@ If `PROFILE.md` is missing, this clone is not set up for anyone yet: ask before 
 advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 - `plan_inputs.yaml`, filled in by hand: weekly training schedule, `diet_rules`,
-  `training_rules`, `supplements`. Its rules override the defaults of this file. Read
+  `training_rules`, `supplements`, and for a person onboarded in the last 28 days the
+  `onboarding` block (`/plan-menu`). Its rules override the defaults of this file. Read
   `diet_rules` and `supplements` before any advice ("Giving diet advice", rule 1), and
   the whole file before building or changing a meal plan or a training plan. Each
   supplement has its daily `dose`, diary `slot` and `months`, so `/plan-menu` writes it
@@ -134,7 +135,8 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il
    piano alimentare per oggi") uses only usual foods (foods and recipes in the YAZIO
-   diary of the last 28 days, quick entries left out: `pt foods usual`) and what the pantry ("Pantry") and
+   diary of the last 28 days, quick entries left out: `pt foods usual`), the declared
+   foods of an active `onboarding` block (`/plan-menu`) and what the pantry ("Pantry") and
    the person say is at home. A **shopping plan** may use any catalogue product; make
    one only when the person says they are going shopping or asks to optimise cost.
    When unsure which, ask "devi andare a fare la spesa?". A `/chef` Recipe is always a

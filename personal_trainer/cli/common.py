@@ -45,7 +45,7 @@ def add_command(
     @param sub: Subparsers of the parent command.
     @param name: Command name.
     @param help_text: One-paragraph description, shown in the parent's list and in the command's help.
-    @param example: Example command line(s), without the leading indent; ``None`` for a command with subcommands.
+    @param example: Example command line(s), without the leading indent; ``None`` for a command that only groups subcommands.
     @return: The command's parser.
     """
     return sub.add_parser(
