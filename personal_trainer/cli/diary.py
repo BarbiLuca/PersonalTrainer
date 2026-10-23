@@ -126,6 +126,11 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
     goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
     goals.set_defaults(handler=remote_errors_to_exit_codes(_handle_goals))
+    # Empty on purpose: 'goals estimate' (LB-108) and 'goals set' (LB-109) register here with their own
+    # handler, so neither has to change the read above, which still runs when no subcommand is given.
+    goals_sub = goals.add_subparsers(
+        dest="goals_command", metavar="<subcommand>", help="Optional. Without one, 'goals' reads the goals of --date."
+    )
 
     log = add_command(
         sub,

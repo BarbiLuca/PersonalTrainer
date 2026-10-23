@@ -8,6 +8,7 @@ from personal_trainer.cli import diary as diary_cli
 from personal_trainer.cli import grocy as grocy_cli
 from personal_trainer.cli import yazio as yazio_cli
 from personal_trainer.yazio.models import DailyGoals
+from tests.test_cli import _subparsers
 
 
 def test_parser_reads_log_command():
@@ -161,6 +162,41 @@ def test_main_routes_goals_to_the_yazio_service(monkeypatch, capsys):
     monkeypatch.setattr(yazio_cli, "_yazio_service", lambda: service)
     assert cli_module.main(["goals", "--date", "2026-10-09"]) == 0
     assert service.days == [date(2026, 10, 9)]
+
+
+
+def test_goals_without_a_subcommand_reads_the_goals_of_today(monkeypatch, capsys):
+    service = FakeGoalsService()
+    monkeypatch.setattr(yazio_cli, "_yazio_service", lambda: service)
+    args = build_parser().parse_args(["goals"])
+    assert args.goals_command is None
+    assert args.handler(args) == 0
+    assert service.days == [date.today()]
+
+
+
+def test_a_goals_subcommand_gets_its_own_handler_and_leaves_the_read_as_it_is():
+    import argparse
+
+    parser = build_parser()
+    goals = dict(_subparsers(parser))["goals"]
+    goals_sub = next(a for a in goals._actions if isinstance(a, argparse._SubParsersAction))
+    read_handler = parser.parse_args(["goals"]).handler
+
+    def probe(args):
+        return 0
+
+    goals_sub.add_parser("probe").set_defaults(handler=probe)
+    args = parser.parse_args(["goals", "probe"])
+    assert (args.goals_command, args.handler) == ("probe", probe)
+    args = parser.parse_args(["goals", "--date", "2026-10-09", "--json"])
+    assert (args.goals_command, args.handler, args.day, args.json) == (None, read_handler, date(2026, 10, 9), True)
+
+
+
+def test_goals_help_still_shows_its_example():
+    goals = dict(_subparsers(build_parser()))["goals"]
+    assert goals.format_help().rstrip().endswith("example:\n  pt goals --date 2026-10-09 --json")
 
 
 
