@@ -65,7 +65,7 @@ Read all of these before going on:
 - The goals of `D`: `pt goals --date D --json`.
 - `personal_chef_resources.md` (the validated recipe sources), when it exists.
 - On a **cardio day** (`.claude/skills/ride-goal.md` defines it): that file, in full,
-  with its inputs. When they give a rate, ask in one message whether the session is
+  with its inputs. When its inputs give a rate, ask in one message whether the session is
   confirmed and its planned km or minutes, unless the person already said.
 
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
@@ -184,7 +184,8 @@ still to eat in the other slots (supplements waiting for a later plan included) 
 each other empty slot, its slot median
 
 - The goals of `D` are the YAZIO goals, or the cardio goal when `ride-goal.md` says it
-  applies; a Recipe in a slot next to the session also follows its "Around the session".
+  applies; then a Recipe in a slot next to the cardio session also follows its "Around
+  the session".
 - The slots already logged leave out the entries step 3 replaces.
 - The **slot medians** are the rows of `pt meals slots --exclude <food_id> ... --json`,
   never computed by hand, with the `food_id` (from `pt foods usual`) of every fixed food

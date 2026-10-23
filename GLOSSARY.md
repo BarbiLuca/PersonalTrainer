@@ -52,14 +52,14 @@ slots` computes it.
 ## Goals
 
 **Cardio day**:
-A day whose `training_schedule` holds a cardio session: a bike ride outdoors, a trainer
+A day whose `training_schedule` holds a cardio session: an outdoor ride, a trainer
 session or a run. Defined in `.claude/skills/ride-goal.md`.
-_Avoid_: ride day, training day (a gym-only day is not one)
+_Avoid_: ride day (the Nutritionist's ride day is a past day with a Garmin ride, a
+different thing), training day (a gym-only day is not one)
 
 **Cardio goal**:
-The kcal and carb goals of a cardio day: the rest-day goals plus a bonus from the
-estimated active kcal of the session, rated on recent Garmin activities of the same
-kind.
+The kcal and carb goals of a cardio day when its session raises them. Computed as
+`.claude/skills/ride-goal.md` says.
 _Avoid_: ride goal
 
 ## Pantry

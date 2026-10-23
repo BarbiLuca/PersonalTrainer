@@ -6,10 +6,12 @@ same numbers for the same day.
 
 ## Terms
 
-- A **cardio session** is a bike ride outdoors, a trainer session (indoor bike, Zwift) or
-  a run. Its **kind** is one of those three.
+- A **cardio session** is an outdoor ride, a trainer session (indoor bike, Zwift) or a
+  run. Its **kind** is one of those three.
 - A **cardio day** is a day whose weekday list in the `training_schedule` of
-  `plan_inputs.yaml` holds a cardio session (e.g. `road_bike`, `run`; `gym` is not one).
+  `plan_inputs.yaml` holds a cardio session. The entry gives the kind: `road_bike` an
+  outdoor ride, `run` a run (`gym` is not a cardio session). An entry whose kind you
+  cannot tell: ask with the session question of the skill that reads this file.
 - The **rest-day goals** are the day's YAZIO goals (`pt goals`).
 - The **cardio goal** applies on a cardio day whose session the person confirms, when
   the goals document has a cardio-day kcal rule and the recent sessions of the same kind
@@ -25,12 +27,11 @@ On a cardio day only:
 - The goals document (named in `PROFILE.md`): its cardio-day kcal rule.
 - The recent sessions: `pt activities --from <today - 27 days> --json`. Keep the
   activities of the same kind as the scheduled session, by `activity_type`: outdoor rides
-  for a ride (e.g. `road_biking`, `cycling`, `gravel_cycling`), trainer sessions for a
-  trainer session (e.g. `indoor_cycling`, `virtual_ride`), runs for a run (e.g.
+  for an outdoor ride (e.g. `road_biking`, `cycling`, `gravel_cycling`), trainer sessions
+  for a trainer session (e.g. `indoor_cycling`, `virtual_ride`), runs for a run (e.g.
   `running`, `treadmill_running`, `trail_running`). Of those, keep the ones that have
-  `active_kcal`, `distance_km` and `duration_min`. Use `active_kcal`, never `total_kcal`
-  (see "Giving diet advice" in `CLAUDE.md`). No such session in 28 days: widen to 90
-  days.
+  `active_kcal` and `duration_min`. Use `active_kcal`, never `total_kcal` (see "Giving
+  diet advice" in `CLAUDE.md`). No such session in 28 days: widen to 90 days.
 - From the person: whether the session is confirmed, its planned km or minutes, and its
   start time when they give one.
 
@@ -39,8 +40,9 @@ On a cardio day only:
 From the sessions kept, two rates from their sums (not the mean of per-session ratios,
 so short sessions weigh less):
 
-- active kcal per km = Σ `active_kcal` / Σ `distance_km`;
-- active kcal per minute = Σ `active_kcal` / Σ `duration_min`.
+- active kcal per km = Σ `active_kcal` / Σ `distance_km`, over the sessions with a
+  `distance_km` above 0 (a trainer session without a speed sensor has none);
+- active kcal per minute = Σ `active_kcal` / Σ `duration_min`, over all of them.
 
 The **typical start time** is the median of their `started_at` times. No session of that
 kind in 90 days (e.g. runs recorded only on a device `pt` does not read): no rate, and
@@ -54,7 +56,7 @@ cardio goal applies:
 
 - **Kcal goal**: the goals document's cardio-day rule, with the session's active kcal
   estimated as planned km × kcal per km, or planned minutes × kcal per minute when the
-  person gave only a time. The **bonus** is what that rule adds to the rest-day kcal
+  person gave only a time or no session kept has a distance. The **bonus** is what that rule adds to the rest-day kcal
   goal.
 - **Macro goals**: the carb goal rises by bonus / 4 g; protein and fat keep the
   rest-day goals. Recovery from endurance work means refilling glycogen; the rest-day
@@ -62,7 +64,8 @@ cardio goal applies:
 
 ## Around the session
 
-The session starts at the typical start time, unless the person gave another. By the
+Only when the cardio goal applies; otherwise the slots follow no session timing. The
+session starts at the typical start time, unless the person gave another. By the
 slot times in `MEAL_TIMES` (`personal_trainer/yazio/service.py`), the last planned slot
 before the start gets carbs and little fat and fibre, which digest slowly. The first
 planned slot after the session gets at least 0.3 g of protein per kg of the person's

@@ -129,8 +129,7 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
    estimated from intake and the one implied by the weight trend. Numbers in a short
    table, with the assumptions `trend` prints under its own.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change
-   in real meals, what to eat around cardio sessions. Cardio days and rest days differ:
-   `.claude/skills/ride-goal.md` gives the cardio-day goals.
+   in real meals, what to eat around cardio sessions. Cardio days and rest days differ.
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il

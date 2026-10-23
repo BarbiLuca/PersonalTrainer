@@ -192,9 +192,9 @@ confirmed session with neither km nor time).
   a search without bounds. A catalogue product that is already a
   usual food or a product takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
-- **Cardio day**: the kcal and macro goals, and the slots around the session, as
-  `.claude/skills/ride-goal.md` says ("Goals", "Around the session"), with the session
-  and start time the person gave in step 3.
+- **Cardio goal** (when it applies): the kcal and macro goals, and the slots around the
+  session, as `.claude/skills/ride-goal.md` says ("Goals", "Around the session"), with
+  the session and start time the person gave in step 3.
 - **Supplements**: every due supplement goes in the plan with its `grams`. Its slot:
   - `breakfast`, `lunch`, `snack` or `dinner`: that slot when the plan fills it;
     otherwise (the slot is defined, or eaten) the first planned slot by `MEAL_TIMES`;
