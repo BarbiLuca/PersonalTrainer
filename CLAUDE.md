@@ -16,7 +16,8 @@ If `PROFILE.md` is missing, this clone is not set up for anyone yet: ask before 
 advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 - `plan_inputs.yaml`, filled in by hand: weekly training schedule, `diet_rules`,
-  `training_rules`, `supplements`. Its rules override the defaults of this file. Read
+  `training_rules`, `supplements`, and for a person onboarded in the last 28 days the
+  `onboarding` block (`/plan-menu`). Its rules override the defaults of this file. Read
   `diet_rules` and `supplements` before any advice ("Giving diet advice", rule 1), and
   the whole file before building or changing a meal plan or a training plan. Each
   supplement has its daily `dose`, diary `slot` and `months`, so `/plan-menu` writes it

@@ -121,7 +121,8 @@ Done when you can state: the remaining budget (goals minus the defined slots, fo
 protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
 at 0 g in Grocy; whether the onboarding block is active on `D` (absent, active, or
 inactive since `until`) and, when active, every declared food with its slot and its
-`yazio_id` or no id, the ones at 0 g in Grocy, and the `meal_split`; every opened package with its `opened_grams` (above 0) and
+`yazio_id` or no id, the ones at 0 g in Grocy, and the `meal_split`; every opened
+package with its `opened_grams` (above 0) and
 `opened_best_before_date`; every product at home, `always_home` or with its
 grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
@@ -166,7 +167,8 @@ confirmed ride with neither km nor time).
 - **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with
   grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3,
   catalogue products when answer 4 is yes, and, while the onboarding block is active,
-  the declared foods (not those at 0 g in Grocy), each in its `slot`. A food's YAZIO id
+  the declared foods (not those at 0 g in Grocy), a pool like the usual foods: each
+  enters only in its `slot`. A food's YAZIO id
   is its `food_id` in the diary, the `yazio_id` of its product, or the `yazio_id` of its
   declared food. A food with an id that is not a usual food
   (e.g. a product at home not eaten in the 28 days, a declared food not logged yet) takes its values from `pt yazio
@@ -215,10 +217,11 @@ confirmed ride with neither km nor time).
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
   While the onboarding block is active, its `meal_split` guides how the remaining budget
-  is divided among the empty slots: each takes its share, rescaled so the empty slots'
-  shares add up to 100 (with breakfast defined, lunch 35, snack 10 and dinner 35 become
-  43.75, 12.5 and 43.75 % of what is left). A guide, not a bound: the day still closes on
-  the goals.
+  is divided among the slots the plan fills: each takes its percentage, rescaled so the
+  percentages of those slots add up to 100 (with breakfast defined, lunch 35, snack 10
+  and dinner 35 become 43.75, 12.5 and 43.75 % of what is left). A slot eaten and not
+  logged yet first takes its percentage of the goals out of the remaining budget, as its
+  estimate. A guide, not a bound: the day still closes on the goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.

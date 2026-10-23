@@ -153,7 +153,7 @@ def test_read_supplement_ids_rejects_a_malformed_file(tmp_path, text, problem):
     assert error.value.problems[0].startswith(problem)
 
 
-def test_read_sections_ignore_an_onboarding_block(tmp_path):
+def test_read_supplement_ids_and_read_pantry_ignore_an_onboarding_block(tmp_path):
     # The onboarding block is read only by /plan-menu and /chef: the code must not trip on it.
     path = write(
         tmp_path,

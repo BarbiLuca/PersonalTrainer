@@ -199,9 +199,9 @@ each other empty slot, its slot median, or its share while the onboarding block 
 - While the onboarding block is active on `D`, its `meal_split` replaces the slot
   medians, and `pt meals slots` is not run. A slot's **share** is its `meal_split`
   percentage of the goals of `D`, for each of kcal, protein, carbs and fat: dinner 35
-  on 1800 kcal is 630 kcal. A share is the whole meal the person described, fixed foods
-  included, so the fixed foods of the other empty slots leave the previous term;
-  supplements waiting for a later plan stay in it.
+  on 1800 kcal is 630 kcal. A share is the whole meal, fixed foods included, so the
+  fixed foods of the other empty slots leave the previous term; supplements waiting for
+  a later plan stay in it, since `meal_split` sizes meals, not doses.
 
 Done when the Recipe has every part above and the slot budget has its four terms, for
 each of kcal, protein, carbs and fat.
