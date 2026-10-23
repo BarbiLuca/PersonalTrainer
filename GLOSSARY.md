@@ -67,3 +67,10 @@ A package of a pantry product that has been opened, recorded in Grocy with `groc
 open`: it keeps its own, earlier use-by date and is eaten before the closed ones. An
 `always_home` product is in Grocy only while a package of it is open.
 _Avoid_: open item, opened perishable
+
+## Clones
+
+**Configured clone**:
+A clone of the repo with `PROFILE.md`, the file that says whom it belongs to. Without
+it, no advice is given, and `/onboarding` may run.
+_Avoid_: set-up clone, clone with a profile
