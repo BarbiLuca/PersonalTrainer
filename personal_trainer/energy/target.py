@@ -81,6 +81,8 @@ def estimate_target(answers: TargetAnswers) -> TargetEstimate:
 
     @param answers: The interview answers.
     @return: The target with the number of each step.
+    @throws MacroConstraintError: If even 20 % fat leaves fewer carbs than the minimum (rule 6).
+    @throws ValueError: If more than one cardio source is set.
     """
     mifflin = mifflin_st_jeor(answers.sex, answers.height_cm, answers.age, answers.weight_kg)
     resting = mifflin * (1 - RESTING_REDUCTION)
@@ -88,7 +90,7 @@ def estimate_target(answers: TargetAnswers) -> TargetEstimate:
     deficit = deficit_kcal(maintenance, answers.sex, answers.goal)
     cardio = cardio_kcal(answers)
     kcal = round(maintenance - deficit + cardio)
-    protein = protein_target(answers.weight_kg, answers.height_cm, answers.goal, answers.weights)
+    protein = protein_target(answers.weight_kg, answers.height_cm, answers.goal, answers.lifts_weights)
     split = split_macros(kcal, protein.grams, answers.weight_kg, answers.cardio_hours, answers.fewer)
     return TargetEstimate(
         mifflin_kcal=round(mifflin),
@@ -159,16 +161,16 @@ def met_cardio_kcal(met: float, weight_kg: float, hours_per_week: float) -> floa
     return (met - 1) * weight_kg * hours_per_week * CARDIO_SHARE / DAYS_PER_WEEK
 
 
-def protein_target(weight_kg: float, height_cm: float, goal: Goal, weights: bool) -> ProteinTarget:
+def protein_target(weight_kg: float, height_cm: float, goal: Goal, lifts_weights: bool) -> ProteinTarget:
     """Rule 5: daily protein by goal and weight training.
 
     @param weight_kg: Body weight.
     @param height_cm: Height.
     @param goal: ``lose`` or ``maintain``.
-    @param weights: True when the person lifts weights.
+    @param lifts_weights: True when the person lifts weights.
     @return: Grams, g per kg and the weight they are counted on (to 0.1 kg).
     """
-    g_per_kg = PROTEIN_G_PER_KG[(weights, goal)]
+    g_per_kg = PROTEIN_G_PER_KG[(lifts_weights, goal)]
     height_m2 = (height_cm / 100) ** 2
     if weight_kg / height_m2 >= OBESE_BMI:
         weight_kg = PROTEIN_BMI * height_m2

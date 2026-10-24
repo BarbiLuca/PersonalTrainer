@@ -1,9 +1,9 @@
 from dataclasses import replace
 
-from personal_trainer.energy.models import TargetAnswers
-from personal_trainer.energy.service import mifflin_st_jeor
 import pytest
 
+from personal_trainer.energy.models import TargetAnswers
+from personal_trainer.energy.service import mifflin_st_jeor
 from personal_trainer.energy.target import (
     MacroConstraintError,
     deficit_kcal,
@@ -16,7 +16,7 @@ from personal_trainer.energy.target import (
 # The calibration case of LB-92: male, 185 cm, 43 years, 89.2 kg (Mifflin-St Jeor 1838),
 # mostly seated (PAL 1.4), losing fat, lifting weights, cardio recorded on Garmin.
 LUCA = TargetAnswers(
-    sex="male", age=43, height_cm=185, weight_kg=89.2, pal=1.4, goal="lose", weights=True,
+    sex="male", age=43, height_cm=185, weight_kg=89.2, pal=1.4, goal="lose", lifts_weights=True,
     cardio_hours=3, cardio_on_garmin=True,
 )
 
@@ -25,7 +25,7 @@ def test_mifflin_st_jeor_takes_age_instead_of_a_birth_date():
     assert mifflin_st_jeor("male", 185, 43, 89.2) == 1838.25
 
 
-def test_estimate_target_of_the_calibration_case():
+def test_estimate_target_gives_1968_kcal_and_161_g_of_protein_in_the_calibration_case():
     target = estimate_target(LUCA)
 
     # LB-92: 1968 kcal on a rest day, 161 g of protein (1.8 g/kg with weights, losing fat).
@@ -55,12 +55,14 @@ def test_the_floor_never_raises_the_target_above_the_maintenance():
     assert deficit_kcal(1104, "female", "lose") == 0
 
 
-def test_no_deficit_to_maintain():
+def test_deficit_is_0_to_maintain():
     assert deficit_kcal(4000, "male", "maintain") == 0
 
 
-def test_protein_by_goal_and_weight_training():
-    grams = lambda weights, goal: protein_target(70, 175, goal, weights).grams  # noqa: E731
+def test_protein_target_goes_from_1_2_to_1_8_g_per_kg_by_goal_and_weight_training():
+    def grams(lifts_weights, goal):
+        return protein_target(70, 175, goal, lifts_weights).grams
+
     assert (grams(False, "lose"), grams(False, "maintain"), grams(True, "maintain"), grams(True, "lose")) == (
         112, 84, 112, 126
     )

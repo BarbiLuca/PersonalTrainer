@@ -63,7 +63,7 @@ class TargetAnswers:
     # Physical activity level without exercise: 1.4, 1.5, 1.6 or 1.7.
     pal: float
     goal: Goal
-    weights: bool
+    lifts_weights: bool
     # Hours of cardio per week, whatever records it.
     cardio_hours: float = 0
     # Cardio recorded on Garmin: nothing is added, the cardio goal of each cardio day covers it.

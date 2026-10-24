@@ -51,17 +51,34 @@ def test_goals_estimate_adds_the_cardio_of_another_device_to_the_day(capsys):
 
 
 def test_goals_estimate_does_not_force_fat_and_exits_with_its_own_code(capsys):
-    # 60 kg, 6 h of cardio a week: 300 g of carbs do not fit in her ~1500 kcal with 20 % fat.
+    # The LB-92 case: 60 kg, 6 h of cardio a week, about 1650 kcal (Mifflin-St Jeor 1345 - 10 %
+    # x PAL 1.6 - 15 % = 1647). 300 g of carbs and 96 g of protein leave fat far under 20 %.
     argv = [
-        "goals", "estimate", "--sex", "female", "--age", "30", "--height", "165", "--weight", "60",
-        "--pal", "1.5", "--goal", "lose", "--cardio-hours", "6", "--cardio-garmin",
+        "goals", "estimate", "--sex", "female", "--age", "25", "--height", "165", "--weight", "60",
+        "--pal", "1.6", "--goal", "lose", "--cardio-hours", "6", "--cardio-garmin",
     ]
 
     assert run(argv) == EXIT_MACRO_CONSTRAINTS
 
     captured = capsys.readouterr()
     assert captured.out == ""
-    assert "at least 300 g of carbs" in captured.err and "smaller deficit" in captured.err
+    assert "1647 kcal with 96 g of protein and at least 300 g of carbs" in captured.err
+    assert "smaller deficit" in captured.err
+
+
+@pytest.mark.parametrize(
+    "person, floor",
+    [
+        # Mifflin-St Jeor 1008 - 10 % x PAL 1.4 = 1270; - 15 % = 1079, under 1200.
+        (["--sex", "female", "--age", "60", "--height", "155", "--weight", "50"], 1200),
+        # Mifflin-St Jeor 1286 - 10 % x PAL 1.4 = 1621; - 15 % = 1378, under 1500.
+        (["--sex", "male", "--age", "70", "--height", "165", "--weight", "60"], 1500),
+    ],
+)
+def test_goals_estimate_stops_the_target_at_the_floor(capsys, person, floor):
+    assert run(["goals", "estimate", *person, "--pal", "1.4", "--goal", "lose", "--json"]) == 0
+
+    assert json.loads(capsys.readouterr().out)["target"]["kcal"] == floor
 
 
 def test_goals_estimate_exit_code_is_none_of_the_shared_ones():
