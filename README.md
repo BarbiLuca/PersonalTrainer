@@ -209,6 +209,11 @@ pt() {
 # supplements of plan_inputs.yaml are left out
 .venv/bin/python -m personal_trainer.cli meals slots [--days 28] [--exclude FOOD_ID ...] [--json]
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# First target of a person without diary history (/onboarding), from the interview answers,
+# with the steps of the calculation; calls no service. Cardio on Garmin gives the rest-day
+# target (a cardio day takes its cardio goal); --device-kcal-per-day and --met add cardio to
+# every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum
+.venv/bin/python -m personal_trainer.cli goals estimate --sex male --age 43 --height 185 --weight 89.2 --pal 1.4 --goal lose [--weights] [--cardio-hours 3 --cardio-garmin|--device-kcal-per-day N|--met M] [--fewer carbs|fat] [--json]
 # Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
 # entries and the supplements of plan_inputs.yaml left out; typical amount, values per
 # 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
@@ -462,7 +467,8 @@ personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
-                    grocy; trend for Garmin and YAZIO together) registers its commands and prints
+                    grocy; trend for Garmin and YAZIO together; goals for `goals estimate`, which
+                    calls no service) registers its commands and prints
                     their output, common.py holds the shared helpers (tables, JSON, date range,
                     exit codes)
   config.py         .env loading and validation
@@ -471,7 +477,8 @@ personal_trainer/
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py); hevy/ also routines.py
                     (safe routine edits) and backups.py (SQLite routine backups)
   energy/           EnergyBalanceService: weekly weight and energy balance from the Garmin and
-                    YAZIO services (`trend`)
+                    YAZIO services (`trend`); target.py: the first target's rules as pure
+                    functions (`goals estimate`)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries

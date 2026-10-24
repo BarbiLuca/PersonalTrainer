@@ -107,6 +107,22 @@ def positive_int(value: str) -> int:
     return number
 
 
+def positive_float(value: str) -> float:
+    """Parse a number above 0; used as an argparse ``type``, so errors exit with code 2.
+
+    @param value: The number as typed.
+    @return: The number.
+    @throws argparse.ArgumentTypeError: Not a number, or 0 or less.
+    """
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a number") from exc
+    if not number > 0:
+        raise argparse.ArgumentTypeError(f"must be above 0, got {value}")
+    return number
+
+
 def resolve_range(start: date | None, end: date | None, today: date) -> tuple[date, date]:
     """Fill in missing bounds: default is the last ``DEFAULT_DAYS`` days up to today.
 
