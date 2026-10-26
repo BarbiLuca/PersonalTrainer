@@ -49,7 +49,7 @@ The strings in backticks are written exactly so, in Italian.
   `/onboarding`; `Prossima revisione: <data>`, written by the first measurement.
 - **Done steps**: one section per step, `## Controllo <data>`, `## Prima misura <data>`,
   `## Revisione <data>`, `## Cambio di obiettivo <data>`. Earlier sections stay as
-  history, the estimate's included.
+  history, the one `/onboarding` wrote with the estimated target included.
 
 A step is **due** when:
 
@@ -96,7 +96,9 @@ answers, the decision.
 
 Read `pt trend --json` (the 4 weeks up to yesterday), `pt goals --json` (the current
 target), and, when the goals document has the cardio-day rule (`ride-goal.md`), `pt
-activities --from <the 1st week's start> --to <yesterday> --json`.
+activities --from <the 1st week's start> --to <yesterday> --json`. Ask the questions of
+the check (fatigue, dizziness, hunger, cycle) when it was not done: its doctor rules
+apply here too.
 
 1. **Four valid weeks**: each of the 4 has 5 `weigh_ins` or more. Otherwise name the
    weeks that fail, move the date ("Moving the date") and stop: nothing else changes.
@@ -110,15 +112,15 @@ activities --from <the 1st week's start> --to <yesterday> --json`.
    section is written as in step 5 with the next review.
 3. **Formula**: gap = planned balance − weight balance; new kcal = current kcal + gap.
    A person losing faster than planned gets more kcal. The gap counts only above 100 kcal
-   either way (a 4-week estimate carries an error of ±215-300 kcal): at 100 or under, the
-   kcal stay.
+   either way (a 4-week weight trend carries an error of ±215-300 kcal a day; Hall & Chow
+   2011, PMID 21562087): at 100 or under, the kcal stay.
 4. **Floor**: never below 1200 kcal for a woman, 1500 for a man (the sex in `PROFILE.md`
    or the Garmin profile). `pt goals estimate --kcal` does not apply it: clamp the kcal
    before calling it.
 5. **Write** `## Prima misura <data>`: the `trend` table, the weight balance and the
    formula with their numbers, the adherence outcome, the decision. The diet table's label
-   becomes `misurato <data>`, with the new numbers when they changed; the estimate's
-   section stays. Add `Prossima revisione: <data + 28>`. Then YAZIO, by "Writing a new
+   becomes `misurato <data>`, with the new numbers when they changed; the section of the
+   estimated target stays. Add `Prossima revisione: <data + 28>`. Then YAZIO, by "Writing a new
    target".
 
 ## Reviews every 28 days

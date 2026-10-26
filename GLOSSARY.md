@@ -72,7 +72,7 @@ _Avoid_: ride goal
 The daily kcal and macro goals in YAZIO computed by `/onboarding` (`pt goals estimate`),
 before the first measurement; its goals document labels it `stima`. "Target" means
 those daily goals in YAZIO, never an outcome goal (a weight, a waist).
-_Avoid_: first target (for the label), estimate (alone)
+_Avoid_: estimate (alone: it is also the output of `pt goals estimate`)
 
 **Measured target**:
 The same daily goals after the first measurement, corrected with the balance implied by

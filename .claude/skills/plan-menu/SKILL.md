@@ -86,9 +86,9 @@ Done when the person has confirmed the day and answered for every past-time empt
 Read all of these before asking anything:
 
 - The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`). When
-  the goals document labels its target `stima` or `misurato <data>`, compare today with
-  its dates: a due step of `.claude/skills/target-check.md` is proposed before step 3,
-  as that file says; a goals document without either label gets no proposal.
+  the goals document labels its target `stima` or `misurato <data>`, the step of
+  `.claude/skills/target-check.md` that is due by its dates ("The goals document") is
+  proposed before step 3; a goals document without either label gets no proposal.
 - `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`, and the
   onboarding block when the file has one. The due supplements come from `supplements`
   and the diary of `D` read in step 1.
