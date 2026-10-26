@@ -194,10 +194,12 @@ first.
    and keeps N on the product for its next package. If the label says nothing, pick a
    cautious standard value and say which. GRAMS leaves out what Grocy will never take off
    the package, whichever diary holds it:
-   - a product that keeps a quantity: the closed grams in Grocy (`grams` −
-     `opened_grams`) minus the grams of the packages still sealed at home. Every clone's
-     sync already took its diary grams off the closed stock (`diary write` syncs today's
-     entries at once, eaten or not), so this read covers every diary;
+   - a product that keeps a quantity: after this clone's sync ("Pantry", rule 1), the
+     closed grams in Grocy (`grams` − `opened_grams`) minus the grams of the packages
+     still sealed at home. The closed grams already miss what every synced diary took
+     off (`diary write` syncs today's entries at once, eaten or not); a diary synced
+     later takes its grams off the opened ones first. A result of 0 or less means Grocy
+     holds too little: count the product first ("Pantry", rule 4);
    - an `always_home` product: the package grams minus what was eaten from it on days
      before the one recorded, in every diary. This person's grams: `pt meals --food
      <yazio_id> --from <first day of the package> --to <day before> --sum`. For a
@@ -218,20 +220,19 @@ first.
 
 ## Pantry
 
-The **pantry** (dispensa) is the household's Grocy instance, one for the whole home and
-shared by the clones of every person with a diary: each clone's `grocy sync` takes its
-own diary off the same stock. In the Grocy rules the **family** is whoever eats from the
-pantry without a YAZIO diary (`PROFILE.md`, Family). The pantry holds one **product** per
-food at home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a
-`description` (rule 6). A product is one of two kinds:
+The **pantry** (dispensa) is the household's Grocy instance, shared by the clones of
+every person with a diary: each clone's `grocy sync` takes its own diary off the same
+stock. In the Grocy rules the **family** is whoever eats from the pantry without a YAZIO
+diary of their own (e.g. a guest). The pantry holds one **product** per food at home,
+with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `description` (rule
+6). A product is one of two kinds:
 
 - `always_home` true ("Sempre in casa" in Grocy): always rebought, or eaten by the
-  family too. It keeps no quantity (`grams` is `null`): a plan counts on it every day.
-  A food the family eats is `always_home` because its package also shrinks with doses
-  no diary holds, so counted grams would drift; a food only people with a diary eat can
-  keep grams. Ask how much is left when a plan needs it and it may be running out.
-  Grocy holds only its open package, from `grocy stock open` until it is finished
-  ("Opened packages").
+  family too, whose doses no diary holds, so counted grams would drift. A food only
+  people with a diary eat can keep grams. It keeps no quantity (`grams` is `null`): a
+  plan counts on it every day. Ask how much is left when a plan needs it and it may be
+  running out. Grocy holds only its open package, from `grocy stock open` until it is
+  finished, and only for a food the family does not eat ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.
@@ -244,9 +245,8 @@ and plans written ahead for later days are left out (README, "Usage").
 
 Every product at home is open to every person's plan: a person who keeps a product for
 themselves has it excluded in the `diet_rules` of the others. A product changes kind
-(`always_home` or grams) only when the people at home decide, e.g. at its next purchase;
-nothing is migrated. Two faults of the shared stock are accepted and corrected with a
-count (rule 4):
+(`always_home` or grams) only when the household decides, e.g. at its next purchase.
+Two faults of the shared stock are accepted and corrected with a count (rule 4):
 
 - **double deduction**: a count records as eaten only the diary entries of the clone
   that counts, so another clone's entries not synced yet come off again at its next
@@ -276,9 +276,10 @@ count (rule 4):
    package grams and, for perishables, the printed date when the diary or YAZIO product
    does not give them.
 4. A count at home ("restano 2 scatolette"), or a food finished or thrown away (0):
-   `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
-   window as already eaten, so when today's diary holds a portion of it not eaten yet (a
-   plan written ahead), pass the counted grams minus that portion. An `always_home`
+   `grocy stock set ID GRAMS`. It takes every entry of that product in this clone's
+   diary of the sync window as already eaten, so pass the counted grams minus the
+   portions of it written ahead and not eaten yet: today's in this diary, and, asked,
+   those another person wrote with `diary write` (its sync already took them off). An `always_home`
    product is counted only while a package of it is open, and only that package.
 5. A product without `yazio_id` (created by the person in Grocy, or by `--ean` for an
    EAN YAZIO lacks) gets it from the diary at the first chance: `grocy product update
