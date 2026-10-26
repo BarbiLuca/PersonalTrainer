@@ -122,7 +122,10 @@ def add_commands(sub: argparse._SubParsersAction, after_write: AfterDiaryWrite) 
     slots.set_defaults(handler=remote_errors_to_exit_codes(_handle_meals_slots))
 
     goals = add_command(
-        sub, "goals", "Daily kcal, protein, carb and fat goals set in the YAZIO app for one day.", "pt goals --date 2026-10-09 --json"
+        sub,
+        "goals",
+        "Daily kcal, protein, carb and fat goals set in the YAZIO app for one day. Subcommands: estimate.",
+        "pt goals --date 2026-10-09 --json",
     )
     goals.add_argument("--date", dest="day", type=date.fromisoformat, help="Day to read the goals of, YYYY-MM-DD. Default: today.")
     goals.add_argument("--json", action="store_true", help="Print a JSON object instead of a table.")
