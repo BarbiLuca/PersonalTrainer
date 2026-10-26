@@ -367,8 +367,8 @@ Ask, in one message, only what applies:
   included), what rules 2 to 4 of "Pantry" in `CLAUDE.md` need and the session did not
   give: the grams (or packages and grams per package) and, for a perishable, the printed
   date, when the diary or the YAZIO product does not give them; for a food Grocy lacks,
-  where it is kept when unsure, and whether it is always rebought or shared with the
-  household (`always_home`).
+  where it is kept when unsure, and whether it is always rebought or eaten by the family
+  too (`always_home`, "Pantry").
 - For each preference you cannot place as stable or momentary (see below): does it hold
   always or only today?
 

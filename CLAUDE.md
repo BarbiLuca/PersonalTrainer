@@ -193,16 +193,21 @@ first.
    records: Grocy sets the use-by to the earlier of the printed date and that day + N,
    and keeps N on the product for its next package. If the label says nothing, pick a
    cautious standard value and say which. GRAMS leaves out what Grocy will never take off
-   the package:
-   - a product that keeps a quantity: the package grams minus the diary grams of it a
-     sync already took off (`diary write` syncs today's entries at once, eaten or not):
-     they came off the closed stock;
+   the package, whichever diary holds it:
+   - a product that keeps a quantity: the closed grams in Grocy (`grams` −
+     `opened_grams`) minus the grams of the packages still sealed at home. Every clone's
+     sync already took its diary grams off the closed stock (`diary write` syncs today's
+     entries at once, eaten or not), so this read covers every diary;
    - an `always_home` product: the package grams minus what was eaten from it on days
-     before the one recorded (`pt meals --food <yazio_id> --from <first day of the
-     package> --to <day before> --sum`); the sync takes off the entries from that day on.
+     before the one recorded, in every diary. This person's grams: `pt meals --food
+     <yazio_id> --from <first day of the package> --to <day before> --sum`. For a
+     package opened on an earlier day, ask whether another person with a diary ate from
+     it, and for the grams the same command gives in their clone; an unknown answer
+     counts as 0, and a count corrects it later ("Pantry", rule 4). The syncs of every
+     clone take off the entries from the recorded day on.
 
-   A food the household eats from too (e.g. chickpeas the family finishes) stays out of
-   Grocy's opened packages: its grams would drift.
+   A food the family ("Pantry") eats from too (e.g. chickpeas the family finishes) stays
+   out of Grocy's opened packages: its grams would drift.
 3. Before planning any meal, read the pantry after its sync ("Pantry", rule 1): products
    with `opened_grams` above 0 are constraints of the plan, nearest
    `opened_best_before_date` first. When the diary does not settle what is left (food
@@ -213,17 +218,20 @@ first.
 
 ## Pantry
 
-The **pantry** (dispensa) is the person's Grocy instance: one **product** per food at
-home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `description`
-(rule 6). A product is one of two kinds:
+The **pantry** (dispensa) is the household's Grocy instance, one for the whole home and
+shared by the clones of every person with a diary: each clone's `grocy sync` takes its
+own diary off the same stock. In the Grocy rules the **family** is whoever eats from the
+pantry without a YAZIO diary (`PROFILE.md`, Family). The pantry holds one **product** per
+food at home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a
+`description` (rule 6). A product is one of two kinds:
 
-- `always_home` true ("Sempre in casa" in Grocy): always rebought, or shared with the
-  household. It keeps no quantity (`grams` is `null`): a plan counts on it every day.
-  A food the rest of the household eats too (e.g. protein powder shared with a partner)
-  is `always_home`, since its package also shrinks with doses that are not in this
-  person's diary and counted grams would drift. Ask how much is left when a plan needs
-  it and it may be running out. Grocy holds only its open package, from `grocy stock
-  open` until it is finished ("Opened packages").
+- `always_home` true ("Sempre in casa" in Grocy): always rebought, or eaten by the
+  family too. It keeps no quantity (`grams` is `null`): a plan counts on it every day.
+  A food the family eats is `always_home` because its package also shrinks with doses
+  no diary holds, so counted grams would drift; a food only people with a diary eat can
+  keep grams. Ask how much is left when a plan needs it and it may be running out.
+  Grocy holds only its open package, from `grocy stock open` until it is finished
+  ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.
@@ -233,6 +241,20 @@ The **sync window** runs from `GROCY_SYNC_LOOKBACK_DAYS` days ago (default 7) to
 window whose `food_id` is the `yazio_id` of a product not `always_home`, or of an
 `always_home` one with an open package from its `opened_on` day; recipes, quick entries
 and plans written ahead for later days are left out (README, "Usage").
+
+Every product at home is open to every person's plan: a person who keeps a product for
+themselves has it excluded in the `diet_rules` of the others. A product changes kind
+(`always_home` or grams) only when the people at home decide, e.g. at its next purchase;
+nothing is migrated. Two faults of the shared stock are accepted and corrected with a
+count (rule 4):
+
+- **double deduction**: a count records as eaten only the diary entries of the clone
+  that counts, so another clone's entries not synced yet come off again at its next
+  sync. Example: one person logs 100 g of Ricottine Light, another counts the 440 g left
+  at home that evening, the next day the first person's sync takes off the 100 g and
+  Grocy shows 340 g with 440 g at home.
+- **same grams promised twice**: two plans written ahead, in two clones, count on the
+  same grams.
 
 1. Before any advice that uses the pantry, a meal plan included, run `pt grocy sync`,
    then read `pt grocy list --json`: the grams left are Grocy's after that sync. A sync
@@ -244,9 +266,9 @@ and plans written ahead for later days are left out (README, "Usage").
    with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
    at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy
    product add`, with the location where it is kept (names as `grocy list` shows them; ask when
-   unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
-   when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
-   instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
+   unsure), `--always-home` for a food always rebought or eaten by the family too, and
+   its YAZIO product when the diary has it. A food with a barcode (EAN) on its package
+   takes `--ean` instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
    says so and exits with code 2): add the food without `--ean`. Then load its grams as
    in rule 3.
 3. A purchase: `grocy stock add ID GRAMS`, in grams (drained weight for cans, the grams
