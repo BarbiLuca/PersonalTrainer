@@ -1,9 +1,10 @@
 # Profile: <name>
 
 <!--
-Template of PROFILE.md: who this clone belongs to, for the advisor. Copy it to
-PROFILE.md (git-ignored; /onboarding writes it at the end of its interview) and fill in
-every section. CLAUDE.md imports PROFILE.md; where the two disagree, PROFILE.md wins.
+Template of PROFILE.md (git-ignored): who this clone belongs to, for the advisor.
+/onboarding is meant to write it at the end of its interview; for now it runs only its
+checks, so copy this file to PROFILE.md and fill in every section. CLAUDE.md imports
+PROFILE.md; where the two disagree, PROFILE.md wins.
 PROFILE.md holds facts, which change how the data is read. Rules, which change what
 goes into a plan (a food not eaten, a fixed snack, a free meal), go in `diet_rules` of
 plan_inputs.yaml. Short facts, one per line, each with the date it was stated.
@@ -53,6 +54,7 @@ logs started. -->
 
 ## Family
 
-<!-- Who eats with the person and which meals are shared, who eats from the pantry
-without a YAZIO diary of their own, the shop where groceries are bought (the EasyCoop
-catalogue mirrors a warehouse, not that shop). -->
+<!-- The household: who lives and eats with the person, which meals are shared, who has
+a clone and a YAZIO diary of their own. Who eats from the pantry without a diary (the
+family of the pantry rules, GLOSSARY.md). The shop where groceries are bought (the
+EasyCoop catalogue mirrors a warehouse, not that shop). -->

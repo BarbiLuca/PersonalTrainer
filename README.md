@@ -132,9 +132,8 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
-`PROFILE.md` follows the template `PROFILE.example.md`: eight sections (body, devices,
-training, goal, food habits, health, data history, family), each with a comment on what
-it holds. It holds facts, which change how your data is read; rules, which change what
+`PROFILE.md` follows the template `PROFILE.example.md`: eight sections, each with a
+comment on what it holds. It holds facts, which change how your data is read; rules, which change what
 goes into a plan, go in `diet_rules` of `plan_inputs.yaml`. `CLAUDE.md` says that where
 the two disagree, `PROFILE.md` wins, so this is where you correct anything in the shared
 rules that does not fit you.
@@ -142,7 +141,9 @@ rules that does not fit you.
 `/onboarding`, typed in Claude Code, is the way to start: it reads what your accounts
 already hold, interviews you on the rest and writes your personal files, `PROFILE.md`
 last. For now it runs only its checks and reads (phase 0); until the interview is there,
-copy the template to `PROFILE.md` and fill it in.
+copy the template to `PROFILE.md` and fill it in. A `PROFILE.md` makes the clone
+configured, and `/onboarding` stops on a configured clone: do not copy the template if
+you will run the interview.
 
 ## Usage
 
@@ -414,23 +415,23 @@ clone, commit, and `git pull` in the others.
 
 Adding a person:
 
-1. Clone the repo into a folder of its own (e.g. `~/PersonalTrainer-Federica`).
+1. Clone the repo into a folder of its own (e.g. `~/PersonalTrainer-<name>`).
 2. Follow "Setup" there with the person's own Garmin and YAZIO accounts, and the same
    Grocy as the other clones (same `GROCY_URL`).
 3. Start Claude Code in that folder and type `/onboarding`. Run it from the main clone,
-   never from a git worktree: a worktree has no `PROFILE.md` of its own, and the
-   interview would overwrite in YAZIO the goals of the person whose clone it is.
+   never from a git worktree: a worktree shares the personal files of the clone it
+   belongs to, so the interview would write over that person's YAZIO goals.
 
 **Shared Grocy.** The household has one pantry, and every clone's `grocy sync` takes its
-own diary off the same stock. Two faults are accepted: a **double deduction** (a count
-in one clone, then another clone's sync takes off again grams the count had already left
-out) and the **same grams promised twice** (plans written ahead in two clones count on
-the same food). A count at home with `grocy stock set` corrects both. The rules are in
+own diary off the same stock. Two faults are accepted: a **double deduction** (food
+eaten before a count in one clone comes off again at another clone's next sync) and the
+**same grams promised twice** (plans written ahead in two clones count on the same
+food). A count at home with `grocy stock set` corrects both. Rules and an example are in
 `CLAUDE.md`, "Pantry".
 
 **Memories.** Claude Code saves its memories under the folder path of the clone
-(`~/.claude/projects/<path>/memory/`): moving or renaming a clone loses them, and a new
-clone starts without any. Stable preferences (foods not eaten, fixed foods, portions)
+(`~/.claude/projects/<path>/memory/`): a moved or renamed clone no longer sees them,
+and a new clone starts without any. Stable preferences (foods not eaten, fixed foods, portions)
 therefore go in `diet_rules` of `plan_inputs.yaml`, which moves with the clone.
 
 ## Limits
