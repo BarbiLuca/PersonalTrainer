@@ -235,11 +235,31 @@ def test_update_goals_rejects_empty_or_unknown_keys():
 
 class GoalsClient:
     def __init__(self, goals):
-        self.goals, self.days = goals, []
+        self.goals, self.days, self.updates = goals, [], []
 
     def get_goals(self, day):
         self.days.append(day)
         return self.goals
+
+    def update_goals(self, day, goals):
+        self.updates.append((day, goals))
+
+
+def test_set_goals_writes_only_kcal_and_the_three_macros_from_the_day():
+    client = GoalsClient({})
+    YazioService(client).set_goals(DailyGoals(date(2026, 10, 27), kcal=1968, protein_g=161, carb_g=215, fat_g=66))
+    # Exactly these four keys: weight, steps and water stay as they are in the app.
+    assert client.updates == [(
+        date(2026, 10, 27),
+        {"energy.energy": 1968, "nutrient.protein": 161, "nutrient.carb": 215, "nutrient.fat": 66},
+    )]
+
+
+def test_set_goals_rejects_a_goal_without_value_and_writes_nothing():
+    client = GoalsClient({})
+    with pytest.raises(ValueError, match="nutrient.fat"):
+        YazioService(client).set_goals(DailyGoals(date(2026, 10, 27), 1968, 161, 215, None))
+    assert client.updates == []
 
 
 def test_daily_goals_reads_the_day_and_the_four_yazio_keys():

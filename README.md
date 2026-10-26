@@ -214,6 +214,9 @@ pt() {
 # target (a cardio day takes its cardio goal); --device-kcal-per-day and --met add cardio to
 # every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum
 .venv/bin/python -m personal_trainer.cli goals estimate --sex male --age 43 --height 185 --weight 89.2 --pal 1.4 --goal lose [--weights] [--cardio-hours 3 --cardio-garmin|--device-kcal-per-day N|--met M] [--fewer carbs|fat] [--json]
+# Write kcal and macro goals to YAZIO from --date (default today) on; weight, steps and
+# water goals stay as they are. --dry-run prints current and new goals and writes nothing
+.venv/bin/python -m personal_trainer.cli goals set --kcal 1968 --protein 161 --carb 215 --fat 66 [--date 2026-10-27] [--dry-run]
 # Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
 # entries and the supplements of plan_inputs.yaml left out; typical amount, values per
 # 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
@@ -392,8 +395,9 @@ PubMed, not its publication date: back-to-back ranges then neither miss nor repe
 article. The query texts, and how many articles they found per month, are in
 `personal_trainer/pubmed/service.py`; a month gives a few dozen articles.
 
-Some functions have no CLI command and are used by Claude Code from Python: reading and
-changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`).
+Some functions have no CLI command and are used by Claude Code from Python: changing the
+YAZIO weight, steps and water goals (`YazioClient.update_goals`; `goals set` covers kcal
+and macros).
 
 `hevy routine set` exists because `PUT /v1/routines/{id}` replaces the whole routine: a
 payload built by hand that forgets a field (a note, `superset_id`, `rep_range`,
@@ -468,7 +472,7 @@ personal_trainer/
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
                     grocy; trend for Garmin and YAZIO together; goals for `goals estimate`, which
-                    calls no service) registers its commands and prints
+                    calls no service, and `goals set`) registers its commands and prints
                     their output, common.py holds the shared helpers (tables, JSON, date range,
                     exit codes)
   config.py         .env loading and validation

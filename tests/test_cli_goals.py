@@ -1,9 +1,11 @@
 import json
+from datetime import date
 
 import pytest
 
 from personal_trainer.cli import build_parser, main
-from personal_trainer.cli.goals import EXIT_MACRO_CONSTRAINTS, run_goals_estimate
+from personal_trainer.cli.goals import EXIT_MACRO_CONSTRAINTS, run_goals_estimate, run_goals_set
+from personal_trainer.yazio.models import DailyGoals
 
 # The calibration case of LB-92 (Mifflin-St Jeor 1838), cardio recorded on Garmin.
 LUCA = [
@@ -115,3 +117,80 @@ def test_goals_estimate_takes_one_cardio_source():
 def test_goals_estimate_takes_only_the_four_pal_values():
     with pytest.raises(SystemExit):
         build_parser().parse_args([*LUCA[:10], "--pal", "1.45", *LUCA[12:]])
+
+
+class FakeGoalsService:
+    """The YAZIO goals of the app: what ``goals set`` reads and writes."""
+
+    def __init__(self):
+        self.read_days, self.writes = [], []
+
+    def daily_goals(self, day):
+        self.read_days.append(day)
+        return DailyGoals(day, 1900, 170, 166, None)
+
+    def set_goals(self, goals):
+        self.writes.append(goals)
+
+
+SET = ["goals", "set", "--kcal", "1968", "--protein", "161", "--carb", "215", "--fat", "66", "--date", "2026-10-27"]
+
+
+def run_set(argv, service):
+    return run_goals_set(build_parser().parse_args(argv), service)
+
+
+def test_goals_set_dry_run_prints_current_and_new_goals_and_writes_nothing(capsys):
+    service = FakeGoalsService()
+
+    assert run_set([*SET, "--dry-run"], service) == 0
+
+    assert service.writes == []
+    assert service.read_days == [date(2026, 10, 27)]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split() == ["goal", "current", "new"]
+    # A goal not set in the app reads as '-'.
+    assert [line.split() for line in lines[2:6]] == [
+        ["kcal", "1900", "1968"], ["protein_g", "170", "161"], ["carb_g", "166", "215"], ["fat_g", "-", "66"],
+    ]
+    assert "nothing written" in lines[-1] and "2026-10-27" in lines[-1]
+
+
+def test_goals_set_writes_the_four_goals_from_the_day(capsys):
+    service = FakeGoalsService()
+
+    assert run_set(SET, service) == 0
+
+    assert service.writes == [DailyGoals(date(2026, 10, 27), 1968, 161, 215, 66)]
+    assert "Goals set in YAZIO from 2026-10-27 on." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "argv, day",
+    [
+        (SET[:-2], None),
+        (SET, date(2026, 10, 27)),
+        # The date given before the subcommand is not lost to the subcommand's default.
+        (["goals", "--date", "2026-11-02", *SET[1:-2]], date(2026, 11, 2)),
+    ],
+)
+def test_goals_set_takes_the_date_given_and_otherwise_today(argv, day):
+    assert build_parser().parse_args(argv).day == day
+
+
+def test_main_routes_goals_set_to_the_yazio_service(monkeypatch):
+    from personal_trainer.cli import yazio as yazio_cli
+
+    service = FakeGoalsService()
+    monkeypatch.setattr(yazio_cli, "_yazio_service", lambda: service)
+
+    assert main(SET[:-2]) == 0
+
+    assert service.writes == [DailyGoals(date.today(), 1968, 161, 215, 66)]
+
+
+def test_goals_set_rejects_a_goal_not_above_zero():
+    with pytest.raises(SystemExit) as exit_info:
+        build_parser().parse_args([*SET, "--fat", "0"])
+
+    assert exit_info.value.code == 2

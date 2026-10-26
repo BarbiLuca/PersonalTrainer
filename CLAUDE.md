@@ -65,6 +65,9 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `--json`. `goals estimate` computes the first target (kcal and macros, with its steps)
   of a person without diary history from the `/onboarding` answers; it calls no service
   and exits with code 6 when the macros cannot hold together (a smaller deficit is needed).
+  `goals set --kcal N --protein G --carb G --fat G [--date D] [--dry-run]` writes the kcal
+  and macro goals from D (default today) on, weight, steps and water left as they are;
+  `--dry-run` prints current and new and writes nothing: run it first and show the person.
   `meals --food ID|TEXT --meal M` keeps one food or
   slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
   [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
@@ -73,8 +76,8 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `food_id` a plan takes. How to read it: "Giving diet advice", rule 7. With `--json`,
   `entry_id` is the diary entry, `food_id` the product or recipe (`null` for quick
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
-  shown in grams like a product. `YazioClient.get_goals` / `update_goals` read and change
-  the in-app goals (kcal, macros, weight, steps); `YazioClient.get_exercises` reads the
+  shown in grams like a product. The weight, steps and water goals change only with
+  `YazioClient.update_goals`; `YazioClient.get_exercises` reads the
   steps YAZIO receives from the phone. A product or recipe by id (`food_id`, or
   `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
   and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
