@@ -1,12 +1,24 @@
-"""``goals estimate``: the first daily target of a person without diary history, from the interview answers."""
+"""``goals estimate``: the first daily target of a person without diary history, from the interview answers;
+``goals set``: write a target to the YAZIO goals."""
 
 from __future__ import annotations
 
 import argparse
 import sys
 from dataclasses import asdict
+from datetime import date
 
-from personal_trainer.cli.common import UsageError, add_command, dump_json, positive_float, positive_int, render_grid
+from personal_trainer.cli import yazio
+from personal_trainer.cli.common import (
+    UsageError,
+    add_command,
+    cell,
+    dump_json,
+    positive_float,
+    positive_int,
+    remote_errors_to_exit_codes,
+    render_grid,
+)
 from personal_trainer.energy.models import TargetAnswers, TargetEstimate
 from personal_trainer.energy.target import (
     CARDIO_SHARE,
@@ -25,6 +37,7 @@ from personal_trainer.energy.target import (
     MacroConstraintError,
     estimate_target,
 )
+from personal_trainer.yazio.service import YazioService
 
 PAL_VALUES = (1.4, 1.5, 1.6, 1.7)
 # Exit code when rule 6 cannot hold: none of the codes the remote commands share (2-5).
@@ -50,7 +63,7 @@ _DESCRIPTION = (
 
 
 def add_commands(goals_sub: argparse._SubParsersAction) -> None:
-    """Register ``goals estimate``.
+    """Register ``goals estimate`` and ``goals set``.
 
     @param goals_sub: Subparsers of the ``goals`` command.
     """
@@ -113,6 +126,30 @@ def add_commands(goals_sub: argparse._SubParsersAction) -> None:
     cmd.add_argument("--json", action="store_true", help="Print one JSON object: answers, target, steps.")
     cmd.set_defaults(handler=run_goals_estimate)
 
+    goals_set = add_command(
+        goals_sub,
+        "set",
+        "Write the kcal, protein, carb and fat goals to the YAZIO app, from --date on; weight, steps and water "
+        "goals stay as they are. Prints the goals the app has on that day and the new ones. With --dry-run it "
+        "prints them and writes nothing.",
+        "pt goals set --kcal 1968 --protein 161 --carb 215 --fat 66 --dry-run",
+    )
+    goals_set.add_argument("--kcal", type=positive_int, required=True, help="Daily energy goal in kcal. Required.")
+    goals_set.add_argument("--protein", type=positive_int, required=True, help="Daily protein goal in grams. Required.")
+    goals_set.add_argument("--carb", type=positive_int, required=True, help="Daily carbohydrate goal in grams. Required.")
+    goals_set.add_argument("--fat", type=positive_int, required=True, help="Daily fat goal in grams. Required.")
+    # SUPPRESS: without --date here the parent's value stays, so 'goals --date D set' writes from D too
+    # instead of falling back to today.
+    goals_set.add_argument(
+        "--date",
+        dest="day",
+        type=date.fromisoformat,
+        default=argparse.SUPPRESS,
+        help="First day the new goals apply to, YYYY-MM-DD. Default: today.",
+    )
+    goals_set.add_argument("--dry-run", action="store_true", help="Print the current and new goals; write nothing.")
+    goals_set.set_defaults(handler=remote_errors_to_exit_codes(_handle_goals_set))
+
 
 def run_goals_estimate(args: argparse.Namespace) -> int:
     """Handle ``goals estimate``: print the target as a one-row table followed by its steps, or as JSON.
@@ -152,6 +189,30 @@ def run_goals_estimate(args: argparse.Namespace) -> int:
         print(render_grid(["kcal", "protein_g", "carb_g", "fat_g"], [[str(target.kcal), str(target.protein_g), str(target.carb_g), str(target.fat_g)]]))
         print()
         print("\n".join(f"- {step}" for step in steps))
+    return 0
+
+
+def _handle_goals_set(args: argparse.Namespace) -> int:
+    return run_goals_set(args, yazio._yazio_service())
+
+
+def run_goals_set(args: argparse.Namespace, service: YazioService) -> int:
+    """Handle ``goals set``: print the current and new goals of the day, then write the new ones unless ``--dry-run``.
+
+    @param args: Parsed ``goals set`` arguments.
+    @param service: YAZIO service with a logged-in client.
+    @return: Exit code 0.
+    @throws YazioError: Reading or writing the goals failed; ``main`` maps it to exit code 3 or 5.
+    """
+    day = args.day or date.today()
+    current = service.daily_goals(day)
+    new = {"kcal": args.kcal, "protein_g": args.protein, "carb_g": args.carb, "fat_g": args.fat}
+    print(render_grid(["goal", "current", "new"], [[name, cell(getattr(current, name)), str(value)] for name, value in new.items()]))
+    if args.dry_run:
+        print(f"Dry run: nothing written. Without --dry-run these goals apply from {day} on.")
+        return 0
+    service.set_goals(day, args.kcal, args.protein, args.carb, args.fat)
+    print(f"Goals set in YAZIO from {day} on.")
     return 0
 
 

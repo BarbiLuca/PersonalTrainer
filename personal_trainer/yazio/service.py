@@ -101,6 +101,21 @@ class YazioService:
         """
         return DailyGoals.from_api(day, self._client.get_goals(day))
 
+    def set_goals(self, day: date, kcal: int, protein_g: int, carb_g: int, fat_g: int) -> None:
+        """Change the kcal and macro goals in the app from one day on; weight, steps and water stay as they are.
+
+        @param day: First day the new goals apply to.
+        @param kcal: Daily energy goal.
+        @param protein_g: Daily protein goal in grams.
+        @param carb_g: Daily carbohydrate goal in grams.
+        @param fat_g: Daily fat goal in grams.
+        @throws YazioAuthError: If the client is not logged in.
+        @throws YazioError: The write failed.
+        """
+        self._client.update_goals(
+            day, {"energy.energy": kcal, "nutrient.protein": protein_g, "nutrient.carb": carb_g, "nutrient.fat": fat_g}
+        )
+
     def search_products(
         self, query: str, settings: YazioSearchSettings, with_eans: bool = False
     ) -> list[ProductCandidate]:
