@@ -85,7 +85,10 @@ Done when the person has confirmed the day and answered for every past-time empt
 
 Read all of these before asking anything:
 
-- The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
+- The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`). When
+  the goals document labels its target `stima` or `misurato <data>`, the step of
+  `.claude/skills/target-check.md` that is due by its dates ("The goals document") is
+  proposed before step 3; a goals document without either label gets no proposal.
 - `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`, and the
   onboarding block when the file has one. The due supplements come from `supplements`
   and the diary of `D` read in step 1.
@@ -117,7 +120,8 @@ needs no values here: it goes in `PLAN.json`, and the dry run of step 4 counts i
 YAZIO. Without a `yazio_id` or without `grams`, its values are unknown: step 4 counts it as 0 kcal and says so,
 with no label question (a dose weighs a few grams), and step 6 reads the real totals.
 
-Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
+Done when you can state: the due step of `target-check.md`, or none (no label, or no
+date passed); the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
 at 0 g in Grocy; whether the onboarding block is active on `D` (absent, active, or
 inactive since `until`) and, when active, every declared food with its slot and its

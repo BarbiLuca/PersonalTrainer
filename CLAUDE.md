@@ -127,7 +127,9 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
 1. Before answering, run `trend`, pull the last 14 days of `activities`, and read
    `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
    respects them, a quick question as much as a meal plan. Advice written without
-   fresh data is a guess: say so if the fetch fails.
+   fresh data is a guess: say so if the fetch fails. When the goals document labels
+   its target `stima` or `misurato <data>`, propose first the step that is due
+   (`.claude/skills/target-check.md`, "The goals document").
 2. Reason on 7-day averages, the weeks of `trend`. Daily weigh-ins swing about 1 kg
    with water; a single day proves nothing.
 3. Show the energy math of `trend`, never redone by hand: resting energy

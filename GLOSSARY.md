@@ -68,6 +68,18 @@ The kcal and carb goals of a cardio day when its session raises them. Computed a
 `.claude/skills/ride-goal.md` says.
 _Avoid_: ride goal
 
+**Estimated target**:
+The daily kcal and macro goals in YAZIO computed by `/onboarding` (`pt goals estimate`),
+before the first measurement; its goals document labels it `stima`. "Target" means
+those daily goals in YAZIO, never an outcome goal (a weight, a waist).
+_Avoid_: estimate (alone: it is also the output of `pt goals estimate`)
+
+**Measured target**:
+The same daily goals after the first measurement, corrected with the balance implied by
+the weight trend (`.claude/skills/target-check.md`); its goals document labels it
+`misurato <data>`. "Target" means the daily goals in YAZIO, never an outcome goal.
+_Avoid_: real target, true maintenance
+
 ## Pantry
 
 **Pantry**:

@@ -66,6 +66,9 @@ read no source. Reply that the clone is already set up, and where each thing
   "Nutritionist": an ordinary edit).
 - **A rule with a rule reference** such as `(P3, report 2026-10-12)`: in a normal
   session too, which follows `.claude/skills/adopt-report/adopted-rules-by-hand.md`.
+- **The target, its first measurement, the reviews, a goal change**: in a normal session
+  too, which follows `.claude/skills/target-check.md` and proposes each step when its
+  date comes.
 - **New foods**: `/plan-menu`, step 3 (new foods at home and purchases).
 
 A configured clone is corrected with normal edits like these: the interview runs only
