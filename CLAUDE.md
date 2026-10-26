@@ -264,7 +264,8 @@ Two faults of the shared stock are accepted and corrected with a count (rule 4):
    line with missing grams means Grocy held less than the diary: ask the person to count
    that food. When the sync fails, say the grams may be stale. Products with a real
    `best_before_date` are constraints of the plan, nearest date first. `/nutritionist`
-   reads the list without a sync: it writes nothing.
+   reads the list without a sync: it writes nothing. So does `/onboarding` until its
+   phase 10, the first sync of a new clone.
 2. A food the person names at home that Grocy lacks becomes a product. First look it up
    with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
    at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy

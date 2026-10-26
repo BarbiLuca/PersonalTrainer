@@ -10,7 +10,8 @@ same numbers for the same day.
   run. Its **kind** is one of those three.
 - A **cardio day** is a day whose weekday list in the `training_schedule` of
   `plan_inputs.yaml` holds a cardio session. The entry gives the kind: `road_bike` an
-  outdoor ride, `run` a run (`gym` is not a cardio session). An entry whose kind you
+  outdoor ride, `indoor_bike` a trainer session, `run` a run (`gym` is not a cardio
+  session). An entry whose kind you
   cannot tell: ask with the session question of the skill that reads this file.
 - The **rest-day goals** are the day's YAZIO goals (`pt goals`).
 - The **cardio goal** applies on a cardio day whose session the person confirms, when

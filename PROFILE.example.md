@@ -2,8 +2,8 @@
 
 <!--
 Template of PROFILE.md (git-ignored): who this clone belongs to, for the advisor.
-/onboarding is meant to write it at the end of its interview; for now it runs only its
-checks, so copy this file to PROFILE.md and fill in every section. CLAUDE.md imports
+/onboarding writes it at the end of its interview, as its last write; by hand, copy this
+file to PROFILE.md and fill in every section. CLAUDE.md imports
 PROFILE.md; where the two disagree, PROFILE.md wins.
 PROFILE.md holds facts, which change how the data is read. Rules, which change what
 goes into a plan (a food not eaten, a fixed snack, a free meal), go in `diet_rules` of
