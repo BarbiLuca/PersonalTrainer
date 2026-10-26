@@ -161,9 +161,10 @@ Then the body data the target needs, each read before it is asked:
 
 - **Garmin profile incomplete** (`trend` exit 2, "Garmin profile: ..."): ask the person
   to complete it now in Garmin Connect (sex, birth date, height), then run `pt trend
-  --json` again. When they cannot now, ask the missing datum, use it for the target, and
-  add "completare il profilo Garmin" to the to-do list: `pt trend` needs it for the first
-  measurement.
+  --json` again. When they cannot now, ask sex, birth date and height (on exit 2 `trend`
+  prints none of them, and its error line does not always say which is missing), use them
+  for the target, and add "completare il profilo Garmin" to the to-do list: `pt trend`
+  needs it for the first measurement.
 - **No weigh-in in the 28 days**: ask the current weight, and explain the daily weigh-in
   the first measurement needs, every morning on waking, before eating: as a user of the
   household's Garmin scale, or entered by hand in the Garmin Connect app. A weigh-in
@@ -309,8 +310,8 @@ Run `pt goals estimate --json` with the phase 2 answers:
 
 | Option | From |
 |---|---|
-| `--sex`, `--height` | the Garmin profile (`profile` of `pt trend --json`), or the datum asked in phase 2 |
-| `--age` | `age` of `pt trend --json`, or the years from the birth date asked, by a command |
+| `--sex`, `--height` | the Garmin profile (`profile` of `pt trend --json`); `trend` still exits 2: the answers of phase 2 |
+| `--age` | `age` of `pt trend --json`; `trend` still exits 2: the years from the birth date asked, by a command |
 | `--weight` | the mean of the weigh-ins of the last 7 days (`pt weight --from <O − 7>`, mean by a command); none: the latest of the 28 days; none at all: the weight asked in phase 2 |
 | `--pal` | the activity outside sport |
 | `--goal` | `lose` or `maintain`; `maintain` in pregnancy or breastfeeding (phase 3) |
