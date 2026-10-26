@@ -126,30 +126,23 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 |---|---|
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
-| `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
+| `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md`. Template in `PROFILE.example.md` |
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements, the `onboarding` block of a new person's first 28 days (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
-`PROFILE.md` has no template. `CLAUDE.md` says that where the two disagree, `PROFILE.md`
-wins, so this is where you correct anything in the shared rules that does not fit you.
-Short facts, one per line, each with the date you stated it, work best. Useful sections:
+`PROFILE.md` follows the template `PROFILE.example.md`: eight sections (body, devices,
+training, goal, food habits, health, data history, family), each with a comment on what
+it holds. It holds facts, which change how your data is read; rules, which change what
+goes into a plan, go in `diet_rules` of `plan_inputs.yaml`. `CLAUDE.md` says that where
+the two disagree, `PROFILE.md` wins, so this is where you correct anything in the shared
+rules that does not fit you.
 
-- **Body**: sex, birth date, height, resting heart rate. `trend` reads sex, birth date
-  and height from your Garmin profile for the resting-energy formula, and weight and
-  body fat from the scale: keep the Garmin profile current.
-- **Devices**: which watch, scale and bike computer you use, and which data is therefore
-  missing (e.g. no Garmin watch means no Garmin sleep or steps).
-- **Training**: sports, how often, typical duration and kcal of a session.
-- **Goal**: what you want (lose fat, gain muscle, an event), with or without a deadline.
-- **Food habits**: intolerances, excluded foods, whether you weigh food raw or cooked,
-  how you log your own recipes in YAZIO (see "Limits", `meals`), planned free meals.
-- **Health**: injuries or conditions the plans must respect.
-- **Data history**: from which date your YAZIO diary and other logs are reliable, so
-  older junk data is ignored.
-
-The first time, you can ask Claude Code to interview you and write `PROFILE.md` for you.
+`/onboarding`, typed in Claude Code, is the way to start: it reads what your accounts
+already hold, interviews you on the rest and writes your personal files, `PROFILE.md`
+last. For now it runs only its checks and reads (phase 0); until the interview is there,
+copy the template to `PROFILE.md` and fill it in.
 
 ## Usage
 
@@ -418,6 +411,27 @@ clone. The CLI reads `.env` and the
 database from the folder of the code it runs, so run it from the person's own clone (with
 a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
 clone, commit, and `git pull` in the others.
+
+Adding a person:
+
+1. Clone the repo into a folder of its own (e.g. `~/PersonalTrainer-Federica`).
+2. Follow "Setup" there with the person's own Garmin and YAZIO accounts, and the same
+   Grocy as the other clones (same `GROCY_URL`).
+3. Start Claude Code in that folder and type `/onboarding`. Run it from the main clone,
+   never from a git worktree: a worktree has no `PROFILE.md` of its own, and the
+   interview would overwrite in YAZIO the goals of the person whose clone it is.
+
+**Shared Grocy.** The household has one pantry, and every clone's `grocy sync` takes its
+own diary off the same stock. Two faults are accepted: a **double deduction** (a count
+in one clone, then another clone's sync takes off again grams the count had already left
+out) and the **same grams promised twice** (plans written ahead in two clones count on
+the same food). A count at home with `grocy stock set` corrects both. The rules are in
+`CLAUDE.md`, "Pantry".
+
+**Memories.** Claude Code saves its memories under the folder path of the clone
+(`~/.claude/projects/<path>/memory/`): moving or renaming a clone loses them, and a new
+clone starts without any. Stable preferences (foods not eaten, fixed foods, portions)
+therefore go in `diet_rules` of `plan_inputs.yaml`, which moves with the clone.
 
 ## Limits
 
