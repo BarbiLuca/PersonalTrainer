@@ -14,7 +14,9 @@ writes the dates and labels of "The goals document".
 - `O` is the onboarding day, the date in the goals document's name.
 - The **planned balance** is the deficit the target was built with, as a balance in kcal
   per day (below 0 is a deficit, as in `pt trend`): minus the deficit that `pt goals
-  estimate` printed in its step 3, 0 for `maintain`. It changes only with a goal change.
+  estimate` printed in its step 3, 0 for `maintain`; for a target `/onboarding` took from
+  a smaller deficit (`--kcal`), the target minus the maintenance. It changes only with a
+  goal change.
 - The **weight balance** of a measurement or review is the mean `trend_balance_kcal` of
   the 2nd, 3rd and 4th week of `pt trend --json` (the weight change from the 1st week's
   mean to the 4th's, × 7700 / 21). The 1st week's own `trend_balance_kcal` is left out: it

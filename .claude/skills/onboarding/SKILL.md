@@ -81,7 +81,8 @@ stopped on a failed write in phase 10. Read `plan_inputs.yaml` (its `onboarding`
 included) and every file of `docs/goals/`, when they exist. Their values are the starting
 answers of the interview: the phase that asks each one proposes it for confirmation ("ho
 letto che il lunedì corri: confermi?") instead of asking it. The final write merges into
-these files and never overwrites or deletes what they hold.
+`plan_inputs.yaml` and never overwrites or deletes what it holds; a goals document follows
+"A failed write" of phase 10.
 
 ### 4. Reads
 
@@ -160,9 +161,10 @@ Then the body data the target needs, each read before it is asked:
 
 - **Garmin profile incomplete** (`trend` exit 2, "Garmin profile: ..."): ask the person
   to complete it now in Garmin Connect (sex, birth date, height), then run `pt trend
-  --json` again. When they cannot now, ask the missing datum, use it for the target, and
-  add "completare il profilo Garmin" to the to-do list: `pt trend` needs it for the first
-  measurement.
+  --json` again. When they cannot now, ask sex, birth date and height (on exit 2 `trend`
+  prints none of them, and its error line does not always say which is missing), use them
+  for the target, and add "completare il profilo Garmin" to the to-do list: `pt trend`
+  needs it for the first measurement.
 - **No weigh-in in the 28 days**: ask the current weight, and explain the daily weigh-in
   the first measurement needs, every morning on waking, before eating: as a user of the
   household's Garmin scale, or entered by hand in the Garmin Connect app. A weigh-in
@@ -173,7 +175,8 @@ Then the body data the target needs, each read before it is asked:
   eating, with the weigh-in, as "Tape measure" in `CLAUDE.md` says. A reading the person has now is recorded in phase 10 with its day; either way, the
   summary lists the waist as an optional to-do.
 
-These answers wait for phase 8 and go to `PROFILE.md` (Body, Devices, Training, Goal).
+These answers wait for phase 8 and go to `PROFILE.md` (Body, Devices, Training, Goal) and
+to the goals document.
 
 Done when goal, PAL, weights, preference, and each cardio kind with hours and device
 (with its daily mean or activity) are answered, and sex, age, height and weight each
@@ -298,9 +301,79 @@ months.
 
 ## Phase 8. First target
 
-Not written yet: LB-114 inserts it here, with its write in phase 10. It takes the phase 2
-answers, with the goal phase 3 may have changed. Until then, go on to phase 9: the YAZIO
-goals stay as they are, and the summary says the first target comes later.
+The target comes after the foods, so the person answered them before seeing a number.
+Every number of this phase comes from `pt goals estimate`, every date from a command.
+
+### 1. The estimate
+
+Run `pt goals estimate --json` with the phase 2 answers:
+
+| Option | From |
+|---|---|
+| `--sex`, `--height` | the Garmin profile (`profile` of `pt trend --json`); `trend` still exits 2: the answers of phase 2 |
+| `--age` | `age` of `pt trend --json`; `trend` still exits 2: the years from the birth date asked, by a command |
+| `--weight` | the mean of the weigh-ins of the last 7 days (`pt weight --from <O − 7>`, mean by a command); none: the latest of the 28 days; none at all: the weight asked in phase 2 |
+| `--pal` | the activity outside sport |
+| `--goal` | `lose` or `maintain`; `maintain` in pregnancy or breastfeeding (phase 3) |
+| `--weights` | when the person lifts weights |
+| `--cardio-hours` and the cardio option | below |
+| `--fewer` | `carbs` or `fat`, left out for none |
+
+**Cardio.** A cardio kind recorded on Garmin adds nothing to the command's number: on its
+days the goals document's cardio-day rule applies (`.claude/skills/ride-goal.md`). The
+command takes one cardio option:
+
+- every cardio kind on Garmin: `--cardio-garmin`, `--cardio-hours` the week's total;
+- a kind on another device: `--device-kcal-per-day` with its daily mean, `--cardio-hours`
+  the week's total; one device recording two kinds gives one daily mean;
+- a kind with no device: `--met` with the MET of the Compendium of Physical Activities
+  (Ainsworth 2011) for the activity and pace the person named, `--cardio-hours` the hours
+  of that kind only (the command multiplies them by the MET). With a kind on Garmin too,
+  the carb minimum of more than 5 hours a week then sees only those hours: when the
+  week's total is over 5 and that kind's hours are not, the goals document says so;
+- a kind on another device and a kind with no device: `--device-kcal-per-day` for the
+  device, `--cardio-hours` the week's total; the kind with no device stays out of the
+  number, and the goals document says so;
+- no cardio: no cardio option, no `--cardio-hours`.
+
+The goals document records what was passed for each kind.
+
+### 2. Showing it
+
+In Italian: kcal, protein, carbs and fat; the command's `steps`, one line each; the label
+**stima**; the expected error, about ±240 kcal a day; the date of the check (`O` + 21) and
+of the first measurement (`O` + 35, the first week left out plus 28 days of daily
+weigh-ins), both computed with a command. When a cardio kind is on Garmin, say that its
+days get more kcal (half the session's active kcal) and more carbs.
+
+### 3. Exit code 6
+
+The macros do not fit together at those kcal (e.g. a woman of 60 kg, 165 cm, 30 years,
+PAL 1.4, 6 hours of cardio a week on Garmin: the carb minimum leaves too little fat).
+Never force them. The command's line names the least kcal where the macros fit ("they fit
+from 1980 kcal") and the maintenance, with the cardio kcal the target adds ("maintenance
+1664 kcal"). Say in Italian what it printed, then:
+
+- **Goal `lose`, least kcal at or under the maintenance**: a smaller deficit fits. Run
+  `pt goals estimate --kcal <least kcal>` with `--height`, `--weight`, `--goal`, and
+  `--weights`, `--cardio-hours`, `--fewer` as in step 1, and `--json`; it exits 0. Propose
+  it as the target, with its deficit, maintenance − least kcal, computed with a command.
+  The person accepts it or declines it. The goals document records both runs.
+- **Least kcal above the maintenance, or goal `maintain`**: no deficit makes them fit.
+
+No fitting target, or the person declines it: there is no first target. Say why; the YAZIO
+goals stay as they are, no goals document is written, and the summary says so. The rest of
+the interview goes on.
+
+### 4. Dry run
+
+`pt goals set --kcal <kcal> --protein <protein_g> --carb <carb_g> --fat <fat_g>
+--dry-run`, outside the sandbox, with the four numbers of the target as the command
+printed them: it shows the goals YAZIO has today and the new ones, and writes nothing.
+Show both. The person confirms; the write waits for phase 10.
+
+Done when the person confirmed the target and its dry run, or there is no first target
+and the person heard why.
 
 ## Phase 9. Pantry, the first sync
 
@@ -346,11 +419,15 @@ One message in Italian, then one question: "Va bene? Scrivo solo dopo il tuo ok.
 - **Pasti**: the `meal_split`; the declared foods per slot, the ones without an id named.
 - **Integratori**: name, dose, slot, months.
 - **Dispensa**: the Grocy commands of phase 9, in plain words.
-- **Primo target**: "arriva in una versione successiva di `/onboarding`; gli obiettivi
-  YAZIO restano quelli di adesso" (until LB-114).
+- **Primo target**: kcal, protein, carbs and fat with the label "stima" and ±240 kcal;
+  the YAZIO goals of today and the new ones, from the dry run; the dates of the check and
+  of the first measurement. No first target (phase 8, step 3): why, and that the YAZIO
+  goals stay as they are.
 - **Cose da fare**: completing the Garmin profile, the daily weigh-in, the weekly waist
   (optional), logging the first dose of each supplement as a product, adding in the app
-  the foods without an id at the first `/plan-menu`. Only the ones that apply.
+  the foods without an id at the first `/plan-menu`. Only the ones that apply. The
+  profile and the weigh-ins are due before the check (`O` + 21): the first measurement
+  reads them.
 
 A correction updates the summary and asks again. Write only after the "ok".
 
@@ -370,6 +447,8 @@ which change what goes into a plan.
 | Devices, what records each sport, the daily mean of active kcal of another device | `PROFILE.md`, Devices |
 | Sports, hours, how hard a cardio no device records, weights, activity outside sport | `PROFILE.md`, Training |
 | Goal (`maintain` for pregnancy or breastfeeding), carbs or fat preference | `PROFILE.md`, Goal |
+| The answers phase 8 passed to `pt goals estimate`, the estimate, its dates | the goals document `docs/goals/<O>.md` ([goals-document.md](goals-document.md)) |
+| The confirmed target | YAZIO goals (`pt goals set`) |
 | Logging method, kitchen | `PROFILE.md`, Food habits |
 | Health answers, "preferisco non dirlo" included | `PROFILE.md`, Health |
 | `O`, start of the reliable diary; weigh-ins and tape since when | `PROFILE.md`, Data history |
@@ -394,17 +473,23 @@ In this order; each write starts only when the one before succeeded.
    Then check, without writing: `.venv/bin/python -c "import yaml;
    yaml.safe_load(open('plan_inputs.yaml'))"` parses, and `meal_split` adds up to 100.
 
-   *LB-114 inserts here the goals document, `docs/goals/<O>.md`.*
-2. **Grocy**, with the host of `GROCY_URL` allowed: `pt grocy product add` for each new
+2. **The goals document**, when phase 8 gave a first target: `docs/goals/<O>.md` in the
+   form of [goals-document.md](goals-document.md), creating `docs/goals/` when it is
+   missing. One left by an earlier run: "A failed write" below.
+3. **Grocy**, with the host of `GROCY_URL` allowed: `pt grocy product add` for each new
    food (with `--ean` it calls YAZIO: outside the sandbox), and `pt grocy stock add` for
    its grams unless it is `always_home`; then `pt grocy stock set` for the products of
    phase 9 that take one; then `pt grocy sync`, the first real sync.
-3. **Waist**, when phase 2 got a reading: `pt measure add waist=<cm> --date <day>`.
-
-   *LB-114 inserts here the YAZIO goals, `pt goals set`.*
-4. **`PROFILE.md`, last.** Copy `PROFILE.example.md`: the title with the person's name,
+4. **Waist**, when phase 2 got a reading: `pt measure add waist=<cm> --date <day>`.
+5. **YAZIO goals**, when phase 8 gave a first target: `pt goals set --kcal … --protein …
+   --carb … --fat …` outside the sandbox, the four numbers of the confirmed dry run. Then
+   read `pt goals --json`: its kcal, protein, carbs and fat must equal the target. A
+   difference is a failed write.
+6. **`PROFILE.md`, last.** Copy `PROFILE.example.md`: the title with the person's name,
    each section's comment replaced by its facts, each fact with the date `O`. A section
-   with no answer says so ("nessuna risposta").
+   with no answer says so ("nessuna risposta"). Goal names the goals document written in
+   step 2, or the one kept from an earlier run ("A failed write"), or says there is no
+   first target yet and why.
 
 **A failed write** stops the sequence: say which writes are done and which is not, and
 `PROFILE.md` stays unwritten. The clone stays not configured, so the next `/onboarding`
@@ -412,6 +497,20 @@ runs again and reads the files already written as its starting answers (phase 0,
 3). Grocy and the tape measurements hold no starting answers: before writing them again,
 that run reads what the failed run left (`pt grocy list --search NAME`, `pt measure
 list`) and writes only what is missing, so no grams or reading count twice.
+
+A goals document labelled `stima` that the failed run left gives its answers as starting
+answers, and phase 8 runs the estimate again. In phase 10:
+
+- the YAZIO goals of phase 0 (`pt goals --json`) and the new target both equal its diet
+  table: the target reached YAZIO on its day. Keep the document, its name and its dates;
+  skip the YAZIO write.
+- otherwise the target never reached YAZIO, or changed: write `docs/goals/<O>.md` with
+  this run's numbers and dates, and delete the old file when its name differs. Its dates
+  would count from a day YAZIO did not hold the target.
+- no first target this time (phase 8, step 3): delete the old file; when YAZIO holds its
+  target, say so: the YAZIO goals stay as they are.
+
+A goals document without the label, written by hand, stays as it is.
 
 Nothing goes to Claude Code memories: a stable preference is a `diet_rules` line, a fact
 a `PROFILE.md` line.
