@@ -30,8 +30,8 @@ end. It takes about 25 minutes, in one session.
 - **Choices, not open questions.** Ask in Italian, a few numbered questions per turn,
   with lists to pick from. "Non so" is always an answer; every health question also
   takes "preferisco non dirlo", recorded as such, never pressed.
-- **No hand math.** Kcal and macros come from `pt goals estimate` (phase 8), a plan's
-  totals from `diary write --dry-run`.
+- **No hand math.** Kcal and macros come from `pt goals estimate` (phase 8); dates and
+  sums from a command.
 - **One session, writes at the end.** Phases 1-9 change nothing: no file, no Grocy
   stock, no diary entry, no YAZIO goal, no tape measurement, no Claude Code memory.
   Every write waits for the "ok" of phase 10. A session cut short leaves the clone as it
@@ -85,9 +85,6 @@ these files and never overwrites or deletes what they hold.
 Garmin, Hevy and YAZIO calls fail inside the sandbox (TLS proxy): run them with the
 sandbox disabled. `pt grocy` works inside it once the host of `GROCY_URL` is allowed.
 
-Read only this clone: its `.env`, its accounts, its files. Nothing of another clone
-(another folder's diary, files or Claude Code memories), even on the same machine.
-
 `D28` is today minus 28 days.
 
 - **Energy balance**: `pt trend --json`. Exit code 2 has two causes, told apart by the
@@ -130,8 +127,8 @@ Open in one message:
 The week comes from the activities and the gym sessions of the 28 days: a weekday holds
 a kind of session when sessions of that kind fall on it in at least 2 of the 4 weeks.
 Write each kind with the tokens of `.claude/skills/ride-goal.md`, so a cardio day gets its
-cardio goal: `road_bike` (outdoor ride), `run`, `gym`; another sport as one lowercase
-word (e.g. `swim`, `yoga`). A `training_schedule` already in `plan_inputs.yaml` is the
+cardio goal: `road_bike` (outdoor ride), `indoor_bike` (trainer session), `run`, `gym`;
+another sport as one lowercase word (e.g. `swim`, `yoga`). A `training_schedule` already in `plan_inputs.yaml` is the
 starting answer: show where Garmin disagrees with it. Ask the whole week only when Garmin
 and Hevy have no session in the 28 days and there is no `training_schedule`.
 
@@ -170,8 +167,7 @@ Then the body data the target needs, each read before it is asked:
   fat, so `trend` will show no fat or lean mass. Add "pesarsi ogni mattina su Garmin" to
   the to-do list.
 - **Waist**, optional: propose measuring it once a week, same day, on waking, before
-  eating, with the weigh-in, at the navel, relaxed, at the end of a normal exhale. A
-  reading the person has now is recorded in phase 10 with its day; either way, the
+  eating, with the weigh-in, as "Tape measure" in `CLAUDE.md` says. A reading the person has now is recorded in phase 10 with its day; either way, the
   summary lists the waist as an optional to-do.
 
 These answers wait for phase 8 and go to `PROFILE.md` (Body, Devices, Training, Goal).
@@ -220,10 +216,10 @@ the four adding up to 100, 0 for a slot they skip (e.g. 20 / 30 / 10 / 40). Neve
 kcal: the target comes in phase 8. Propose the rules the answers imply (a meal never
 skipped, a minimum portion, a meal eaten at work).
 
-Then propose how to log in YAZIO, Luca's method, which the commands read well: meat,
-fish, pasta and rice weighed raw; a home-made dish as an own YAZIO recipe, weighed
-cooked, with the portion count set to the cooked grams (README, "Limits"). An own recipe
-is explained the first time a plan has one. The answer decides the YAZIO products of
+Then propose how to log in YAZIO, the method the commands are built around (README,
+"Limits"): meat, fish, pasta and rice weighed raw; a home-made dish as an own YAZIO
+recipe, weighed cooked, with the portion count set to the cooked grams. An own YAZIO
+recipe is explained the first time a plan has one. The answer decides the YAZIO products of
 phase 5: raw ones for food weighed raw.
 
 Done when the person confirms a `meal_split` of four slots adding up to 100, and the
@@ -272,7 +268,7 @@ Ask, then propose the rules each answer implies:
    estimate.
 3. **Shared meals and shop**: which meals are shared with the household, same dish or
    not, who cooks, and where the groceries are bought.
-4. **Family dishes** (e.g. Friday pizza): weighed ingredient by ingredient → its
+4. **Household dishes** (e.g. Friday pizza): weighed ingredient by ingredient → its
    ingredients join the slot's foods with a YAZIO table as in phase 5, plus a rule
    naming the dish; not weighed → a free meal logged as an estimate, as a rule.
 5. **Other people's products**: pantry products that belong to someone else and must
@@ -312,13 +308,21 @@ take the same grams off twice ("Pantry", "double deduction", in `CLAUDE.md`).
 1. Run `pt grocy sync --dry-run`. No line: say so and go to step 2.
 2. For each line (day, product, grams, grams left), ask whether those grams are already
    off the count, that is whether someone counted that product at home after that day.
-   Record the decision for phase 10:
-   - **already counted** → `pt grocy stock set ID <grams Grocy holds now>`: the grams
-     stay, the entry counts as eaten;
-   - **not counted** → nothing: the first real sync takes them off;
-   - **"non lo so"**, or a line with missing grams → a count at home now, then `pt grocy
-     stock set ID <counted grams>` ("Pantry", rule 4: grams written ahead by another
-     person's plan, asked, come off the count).
+   `grocy stock set` records every entry of its product in the sync window as counted,
+   so the decision is per product, from the answers of its lines. Record it for phase
+   10:
+   - **every line counted** → `pt grocy stock set ID <grams Grocy holds then>`: the
+     grams stay, the entries count as eaten;
+   - **no line counted** → nothing: the first real sync takes them off;
+   - **some lines counted** → `pt grocy stock set ID <grams Grocy holds then − grams of
+     the lines not counted>`;
+   - **"non lo so"** on a line, or a line with missing grams → a count of the product at
+     home now, then `pt grocy stock set ID <counted grams>`, less the portions rule 4 of
+     "Pantry" takes off.
+
+   "Then" is the moment of the write: phase 10 reads the grams again (`pt grocy list --id
+   ID --json`), since another clone may sync in between. Its arithmetic is done with a
+   command, not by hand.
 3. For each food at home that the pantry lacks (phases 5 and 6), what rules 2 and 3 of
    "Pantry" need: first `pt grocy list --search NAME` (a product already there takes only
    its grams); otherwise where it is kept, `always_home` or grams, its EAN or YAZIO
@@ -355,14 +359,14 @@ which change what goes into a plan.
 | Answer | Where |
 |---|---|
 | Training week | `training_schedule` |
-| Foods eaten per slot, drinks and condiments, ingredients of weighed family dishes | `onboarding.declared_foods` |
+| Foods eaten per slot, drinks and condiments, ingredients of weighed household dishes | `onboarding.declared_foods` |
 | Size of each meal | `onboarding.meal_split` |
-| Foods and pairings excluded (taste, allergy), other people's products, fixed foods, variety, meals eaten, minimum portions, meals out, free meals, family dishes | `diet_rules` |
+| Foods and pairings excluded (taste, allergy), other people's products, fixed foods, variety, meals eaten, minimum portions, meals out, free meals, household dishes | `diet_rules` |
 | Supplements | `supplements` |
 | Sex, birth date, height, weight asked in place of Garmin | `PROFILE.md`, Body |
-| Devices, what records each sport | `PROFILE.md`, Devices |
-| Sports, hours, weights, activity outside sport | `PROFILE.md`, Training |
-| Goal (`maintain` for pregnancy or breastfeeding) | `PROFILE.md`, Goal |
+| Devices, what records each sport, the daily mean of active kcal of another device | `PROFILE.md`, Devices |
+| Sports, hours, how hard a cardio no device records, weights, activity outside sport | `PROFILE.md`, Training |
+| Goal (`maintain` for pregnancy or breastfeeding), carbs or fat preference | `PROFILE.md`, Goal |
 | Logging method, kitchen | `PROFILE.md`, Food habits |
 | Health answers, "preferisco non dirlo" included | `PROFILE.md`, Health |
 | `O`, start of the reliable diary; weigh-ins and tape since when | `PROFILE.md`, Data history |
@@ -373,24 +377,25 @@ which change what goes into a plan.
 In this order; each write starts only when the one before succeeded.
 
 1. **`plan_inputs.yaml`**. Without it, copy `plan_inputs.example.yaml` first. Edit as
-   step 7 of `/plan-menu` says: lines in place, never a YAML load and dump. Keep every
-   entry already there, the starting answers of phase 0 step 3 included, and add the
-   new ones:
+   step 7 of `/plan-menu` says (lines in place). Keep every entry already there, the
+   starting answers of phase 0 step 3 included, and add the new ones:
    - `training_schedule`: the confirmed week;
-   - `diet_rules`: the confirmed rules, one line each;
+   - `diet_rules`: the confirmed rules, one entry each, in Italian, ending with
+     `(deciso <O>)` as step 7 of `/plan-menu` writes them;
    - `supplements`: `name`, `dose`, `slot`, `months` for each;
-   - `onboarding`: `until` = `O` + 28 days, computed with a command; `declared_foods`,
-     one entry per food and slot with `name`, `yazio_id` (empty when phase 5 found
-     none) and `slot`; `meal_split` with the four slots. An `onboarding` block already
+   - `onboarding`, in the form of `plan_inputs.example.yaml`: `until` = `O` + 28 days,
+     computed with a command; one `declared_foods` entry per food and slot, `yazio_id`
+     empty when phase 5 found none; `meal_split` with the four slots. A block already
      there (an earlier run) is updated in place, its foods kept.
 
-   Then check, without writing: `.venv/bin/python -c "import yaml, sys;
+   Then check, without writing: `.venv/bin/python -c "import yaml;
    yaml.safe_load(open('plan_inputs.yaml'))"` parses, and `meal_split` adds up to 100.
 
    *LB-114 inserts here the goals document, `docs/goals/<O>.md`.*
-2. **Grocy**, with the host of `GROCY_URL` allowed: `pt grocy product add` (and `pt
-   grocy stock add` for its grams) for each new food, then `pt grocy stock set` for the
-   lines of phase 9 that take one, then `pt grocy sync`, the first real sync.
+2. **Grocy**, with the host of `GROCY_URL` allowed: `pt grocy product add` for each new
+   food (with `--ean` it calls YAZIO: outside the sandbox), and `pt grocy stock add` for
+   its grams unless it is `always_home`; then `pt grocy stock set` for the products of
+   phase 9 that take one; then `pt grocy sync`, the first real sync.
 3. **Waist**, when phase 2 got a reading: `pt measure add waist=<cm> --date <day>`.
 
    *LB-114 inserts here the YAZIO goals, `pt goals set`.*
@@ -400,8 +405,10 @@ In this order; each write starts only when the one before succeeded.
 
 **A failed write** stops the sequence: say which writes are done and which is not, and
 `PROFILE.md` stays unwritten. The clone stays not configured, so the next `/onboarding`
-runs again, reads the files already written as its starting answers (phase 0, step 3)
-and finds the Grocy products already there (phase 9, step 3).
+runs again and reads the files already written as its starting answers (phase 0, step
+3). Grocy and the tape measurements hold no starting answers: before writing them again,
+that run reads what the failed run left (`pt grocy list --search NAME`, `pt measure
+list`) and writes only what is missing, so no grams or reading count twice.
 
 Nothing goes to Claude Code memories: a stable preference is a `diet_rules` line, a fact
 a `PROFILE.md` line.
