@@ -140,10 +140,9 @@ rules that does not fit you.
 
 `/onboarding`, typed in Claude Code, is the way to start: it reads what your accounts
 already hold, interviews you on the rest and writes your personal files, `PROFILE.md`
-last. For now it runs only its checks and reads (phase 0); until the interview is there,
-copy the template to `PROFILE.md` and fill it in. A `PROFILE.md` makes the clone
-configured, and `/onboarding` stops on a configured clone: do not copy the template if
-you will run the interview.
+last. It does not compute the first target yet: the YAZIO goals stay as they are until
+that phase is added. A `PROFILE.md` makes the clone configured, and `/onboarding` stops
+on a configured clone: copy the template by hand only if you will not run the interview.
 
 ## Usage
 

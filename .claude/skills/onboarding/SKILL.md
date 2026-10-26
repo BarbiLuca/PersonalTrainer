@@ -1,18 +1,41 @@
 ---
 name: onboarding
-description: "Interview a new person in a clone not set up yet, so the advisor can plan their meals from the first day. For now only phase 0: the checks and the reads."
+description: "Interview a new person in a clone not set up yet and write their files, so the advisor can plan their meals from the first day."
 disable-model-invocation: true
 ---
 
-You set up this clone for the person it belongs to. The interview will read everything a
-command can read, ask only what no command shows, and write the person's files at the
-end. For now only **phase 0** exists: checks and reads, with no question and no write.
-The interview itself (phases 1-10) comes later.
+You set up this clone for the person it belongs to. The interview reads everything a
+command can read, asks only what no command shows, and writes the person's files at the
+end. It takes about 25 minutes, in one session.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
 - A **configured clone** is a clone with `PROFILE.md` (`GLOSSARY.md`).
-- Phase 0 writes nothing: no file, no diary entry, no Grocy stock, no YAZIO goal, no
-  Claude Code memory. Every command below is a read.
+- `O` is the onboarding day, today. Resolve it, and every date derived from it, with a
+  command (`date`, or Python's `datetime`); mental date arithmetic gets dates wrong.
+- The **answers** are what the person says, kept in the conversation until phase 10.
+
+## Rules of the interview
+
+- **Read, don't ask.** What a command shows (Garmin profile, weigh-ins, activities, gym
+  sessions, pantry, diary) is read and proposed for confirmation. A question goes only to
+  what no command shows. Read nothing of another clone: another folder's diary, files or
+  Claude Code memories stay theirs.
+- **Every question has a consumer**: a field of `plan_inputs.yaml`, a section of
+  `PROFILE.md`, a step of `/plan-menu` or `/chef`, the first target. Meal times and the
+  food budget have none: leave them out.
+- **Rules come from the answers.** At the end of each area, phrase in Italian the rule
+  an answer implies and propose it ("pranzi al lavoro: aggiungo 'Pranzo del martedì al
+  lavoro: trasportabile'?"); the person confirms or corrects it. The summary shows the
+  confirmed rules as short labels.
+- **Choices, not open questions.** Ask in Italian, a few numbered questions per turn,
+  with lists to pick from. "Non so" is always an answer; every health question also
+  takes "preferisco non dirlo", recorded as such, never pressed.
+- **No hand math.** Kcal and macros come from `pt goals estimate` (phase 8), a plan's
+  totals from `diary write --dry-run`.
+- **One session, writes at the end.** Phases 1-9 change nothing: no file, no Grocy
+  stock, no diary entry, no YAZIO goal, no tape measurement, no Claude Code memory.
+  Every write waits for the "ok" of phase 10. A session cut short leaves the clone as it
+  was, and the next `/onboarding` starts over from phase 0.
 
 ## Phase 0. Checks and reads
 
@@ -50,11 +73,12 @@ on a clone without `PROFILE.md`.
 
 ### 3. Files already there
 
-Without `PROFILE.md`, the person may have started by hand. Read `plan_inputs.yaml` and
-every file of `docs/goals/`, when they exist. Their values are the starting answers of
-the interview: a later phase proposes each one for confirmation ("ho letto che il lunedì
-corri: confermi?") instead of asking it. The final write merges into these files and
-never overwrites or deletes what they hold.
+Without `PROFILE.md`, the person may have started by hand, or an earlier `/onboarding`
+stopped on a failed write in phase 10. Read `plan_inputs.yaml` (its `onboarding` block
+included) and every file of `docs/goals/`, when they exist. Their values are the starting
+answers of the interview: the phase that asks each one proposes it for confirmation ("ho
+letto che il lunedì corri: confermi?") instead of asking it. The final write merges into
+these files and never overwrites or deletes what they hold.
 
 ### 4. Reads
 
@@ -68,28 +92,320 @@ Read only this clone: its `.env`, its accounts, its files. Nothing of another cl
 
 - **Energy balance**: `pt trend --json`. Exit code 2 has two causes, told apart by the
   error line: "Garmin profile: ..." means the profile lacks sex, birth date or height
-  (the interview will ask to complete it); "Configuration error: ..." means `.env` lacks
-  a setting (the README's "Setup" is not finished).
+  (phase 2 asks to complete it); "Configuration error: ..." means `.env` lacks a setting
+  (the README's "Setup" is not finished).
 - **Weight**: `pt weight --from D28`.
 - **Activities**: `pt activities --from D28`.
 - **Gym**: `pt workouts --from D28 --json` (Hevy). A failure for a missing Hevy key
   means the person has no Hevy account.
 - **Pantry**: `pt grocy list --json`, with no `grocy sync`: the sync takes grams off the
-  stock, and the first one is a dry run of a later phase.
+  stock, and the first one is a dry run in phase 9.
 - **YAZIO diary**: `pt intake --from D28 --json`, `pt foods usual --json`, `pt goals
   --json`.
 
-A read that fails gives its reason; go on with the others. Done when every read above
-has its result or its error in hand, and `trend` its exit code.
+A read that fails gives its reason; go on with the others. Then:
 
-### 5. End
+- A "Configuration error" of a Garmin, YAZIO or Grocy read (every read but the gym one,
+  where `HEVY_API_KEY` missing means no Hevy account), or a Grocy read that still fails
+  with its host allowed: stop here and say which setting or service to fix (README,
+  "Setup"). The interview needs Garmin for the weight, YAZIO for the product ids and
+  Grocy for the pantry, and nothing has been written.
+- Otherwise go on to phase 1.
 
-Reply in Italian, in two parts:
+Done when every read above has its result or its error in hand, and `trend` its exit
+code.
 
-1. One line per read of step 4: what it found (e.g. "12 pesate dal 2026-09-26", "diario
-   vuoto", "profilo Garmin senza altezza"), or the error. One more line for the files of
-   step 3, when there were any.
-2. "L'intervista (fasi 1-10) non è ancora disponibile: per ora `/onboarding` fa solo i
-   controlli e le letture, e non ha scritto niente."
+## Phase 1. Opening and training week
 
-Then stop.
+Open in one message:
+
+1. "Ci vogliono circa 25 minuti; scrivo tutto solo alla fine." Every question takes
+   "non so".
+2. What phase 0 read, one line per source (e.g. "Garmin: profilo completo, 14 pesate
+   nell'ultimo mese"; "YAZIO: due giorni registrati, troppo pochi per dirmi cosa mangi";
+   "Hevy: nessuna seduta"), and the files of phase 0 step 3, when there were any.
+3. The proposed training week, as a table of the seven days, and "Fai altro sport che
+   Garmin non registra?".
+
+The week comes from the activities and the gym sessions of the 28 days: a weekday holds
+a kind of session when sessions of that kind fall on it in at least 2 of the 4 weeks.
+Write each kind with the tokens of `.claude/skills/ride-goal.md`, so a cardio day gets its
+cardio goal: `road_bike` (outdoor ride), `run`, `gym`; another sport as one lowercase
+word (e.g. `swim`, `yoga`). A `training_schedule` already in `plan_inputs.yaml` is the
+starting answer: show where Garmin disagrees with it. Ask the whole week only when Garmin
+and Hevy have no session in the 28 days and there is no `training_schedule`.
+
+An occasional activity ("il sabato a volte una camminata lunga") stays out of the week,
+which lists what is done every week; it counts in the activity question of phase 2.
+
+Done when the person confirms a list for each of the seven days.
+
+## Phase 2. The four answers of the first target
+
+Ask the four together:
+
+1. **Goal**: lose some fat, or keep the weight → `lose` or `maintain`.
+2. **Activity outside sport**, the typical day: a) mostly seated → PAL 1.4; b) seated
+   but walks a lot, over ~8000 steps → 1.5; c) standing much of the day → 1.6; d)
+   standing with physical work → 1.7.
+3. **Cardio and weights**: for each cardio kind of the week, the hours a week and what
+   records it. Three cases: Garmin (read by `pt`); another device `pt` cannot read (e.g.
+   Apple Watch) → the daily mean of active kcal over the last 4 weeks, read in that
+   device's app; no device → the activity and how hard (e.g. "corsa a 9 km/h"), for its
+   MET in phase 8. Weights yes or no: Hevy sessions answer it; ask only without them.
+4. **Carbs or fat**: whether they would rather eat less of one ("meno pane e pasta",
+   "non rinuncio all'olio") → `carbs`, `fat`, or none.
+
+Then the body data the target needs, each read before it is asked:
+
+- **Garmin profile incomplete** (`trend` exit 2, "Garmin profile: ..."): ask the person
+  to complete it now in Garmin Connect (sex, birth date, height), then run `pt trend
+  --json` again. When they cannot now, ask the missing datum, use it for the target, and
+  add "completare il profilo Garmin" to the to-do list: `pt trend` needs it for the first
+  measurement.
+- **No weigh-in in the 28 days**: ask the current weight, and explain the daily weigh-in
+  the first measurement needs, every morning on waking, before eating: as a user of the
+  household's Garmin scale, or entered by hand in the Garmin Connect app. A weigh-in
+  entered by hand reaches `pt weight` and `pt trend` with the weight only, without body
+  fat, so `trend` will show no fat or lean mass. Add "pesarsi ogni mattina su Garmin" to
+  the to-do list.
+- **Waist**, optional: propose measuring it once a week, same day, on waking, before
+  eating, with the weigh-in, at the navel, relaxed, at the end of a normal exhale. A
+  reading the person has now is recorded in phase 10 with its day; either way, the
+  summary lists the waist as an optional to-do.
+
+These answers wait for phase 8 and go to `PROFILE.md` (Body, Devices, Training, Goal).
+
+Done when goal, PAL, weights, preference, and each cardio kind with hours and device
+(with its daily mean or activity) are answered, and sex, age, height and weight each
+come from Garmin or from the person.
+
+## Phase 3. Health
+
+Health comes before foods: an allergy changes the lists of phase 5. Say why the questions
+are asked (avoid foods that harm, and know when to send to a doctor instead of changing
+the menu), and that each takes "preferisco non dirlo":
+
+1. Intolerances or food allergies?
+2. Conditions or medicines that touch eating (thyroid, blood sugar, blood pressure)?
+3. Pregnant or breastfeeding?
+4. Problems with food in the past (very strict diets, binges)?
+5. Injuries or pains that limit sport?
+6. Is the menstrual cycle regular? (Only to read the weigh-ins: the days before it the
+   weight can rise 1-2 kg of water.)
+
+What each answer does, besides going to `PROFILE.md`, Health:
+
+- **An intolerance or allergy** leaves its foods out of the lists of phase 5, and gives a
+  rule that keeps them out of every plan ("Niente latticini con lattosio: intolleranza").
+- **Pregnancy or breastfeeding** makes the goal `maintain` whatever phase 2 said: say so.
+- **Reported fatigue or an irregular cycle**, and a pain that grows or lasts: say it is
+  for a doctor, not something to fix with the menu (`CLAUDE.md`, "Giving diet advice",
+  rule 5).
+- **A past eating disorder**: record it; say that a weight-loss plan is best agreed with
+  their doctor, and go on.
+- **The cycle**, regular or not, is a note for reading the weight.
+
+Done when each of the six has an answer.
+
+## Phase 4. Meals and logging method
+
+1. Which meals they eat. The diary has four slots: `breakfast`, `lunch`, `snack`,
+   `dinner`; several snacks share `snack`.
+2. The biggest meal and the smallest.
+3. A meal where a small portion leaves them hungry ("a cena mi serve un piatto pieno").
+
+From the answers, propose `meal_split`: each slot's share of the day's goals, in percent,
+the four adding up to 100, 0 for a slot they skip (e.g. 20 / 30 / 10 / 40). Never in
+kcal: the target comes in phase 8. Propose the rules the answers imply (a meal never
+skipped, a minimum portion, a meal eaten at work).
+
+Then propose how to log in YAZIO, Luca's method, which the commands read well: meat,
+fish, pasta and rice weighed raw; a home-made dish as an own YAZIO recipe, weighed
+cooked, with the portion count set to the cooked grams (README, "Limits"). An own recipe
+is explained the first time a plan has one. The answer decides the YAZIO products of
+phase 5: raw ones for food weighed raw.
+
+Done when the person confirms a `meal_split` of four slots adding up to 100, and the
+logging method.
+
+## Phase 5. Foods, meal by meal
+
+For each slot the person eats, in diary order, one round of four steps:
+
+1. **Two lists.** "In dispensa adesso": the pantry products at home (`always_home`, or
+   grams above 0) that fit the meal. "Altri cibi comuni": the slot's list of
+   [common-foods.md](common-foods.md). Both leave out the foods phase 3 ruled out. Ask
+   the drinks and condiments of the meal every time (coffee with sugar, wine, oil): their
+   kcal are rarely said unasked.
+2. **Near foods.** For the foods picked, 2-3 similar ones and one that improves the meal
+   ("yogurt greco → skyr, kefir?"; "ricotta sotto la marmellata?" for satiety).
+3. **Rules.** Propose the rules the answers imply: a food or a pairing never eaten, a
+   meal always sweet, leftovers ("avanzi della cena": a habit, not a food, so a rule).
+4. **YAZIO table.** One row per food: food, YAZIO product, id. The person corrects only
+   the wrong rows. Pick each product in this order:
+   1. a pantry product: its `yazio_id`;
+   2. the brand the person names;
+   3. `pt yazio search "<words>"` in Italian: an Italian product, in grams (ml for a
+      drink), verified first, raw when the person weighs that food raw (not "Merluzzo
+      cotto" for raw cod);
+   4. no fit: search once more with other words (real case: "kefir" returns only German
+      products, "kefir bianco" finds Milk's); still nothing: the id stays empty, and the
+      person adds the food in the app at the first `/plan-menu`.
+
+A dish is declared as its ingredients, each with its own row. A food named twice in two
+slots is one row per slot. A food the person has at home and the pantry lacks is noted
+for phase 9.
+
+Done for a slot when every food picked has its row with an id or an empty id, and the
+drinks and condiments were asked; done for the phase when every slot eaten is done.
+
+## Phase 6. Habits around the foods
+
+Ask, then propose the rules each answer implies:
+
+1. **Fixed foods and variety**: something eaten every day (a fruit, the morning coffee),
+   and how much repetition they bear ("a cena mai la stessa proteina due giorni di
+   fila").
+2. **Meals out and free meals**: recurring meals away from home (lunch at work, with or
+   without a microwave) and meals not weighed (a Saturday aperitivo), to be logged as an
+   estimate.
+3. **Shared meals and shop**: which meals are shared with the household, same dish or
+   not, who cooks, and where the groceries are bought.
+4. **Family dishes** (e.g. Friday pizza): weighed ingredient by ingredient → its
+   ingredients join the slot's foods with a YAZIO table as in phase 5, plus a rule
+   naming the dish; not weighed → a free meal logged as an estimate, as a rule.
+5. **Other people's products**: pantry products that belong to someone else and must
+   stay out of their plans (every product at home is open to every person's plan unless
+   a rule excludes it, `CLAUDE.md`, "Pantry").
+
+Done when each of the five has an answer and its rules are confirmed.
+
+## Phase 7. Kitchen and supplements
+
+1. **Kitchen**, one short question: how well they cook, the equipment (oven, air fryer,
+   microwave only), whether workday meals must be quick.
+2. **Supplements**: for each, what it is, the dose, the meal it is taken with (`slot`:
+   `breakfast`, `lunch`, `snack`, `dinner`, `any`, or `most_fat` for one taken with the
+   fattiest meal) and the months (none: all year; turn "inverno" into months by asking).
+   No YAZIO search: say to log the first dose in the app as a product, never as a quick
+   entry; the first `/plan-menu` fills `yazio`, `yazio_id` and `grams` from the diary.
+
+A supplement tied to a blood test (e.g. vitamin D, iron, B12): name the test that tells
+whether it is needed and at what dose; the person decides, the dose stays as they said.
+
+Done when the kitchen question is answered and each supplement has name, dose, slot and
+months.
+
+## Phase 8. First target
+
+Not written yet: LB-114 inserts it here, with its write in phase 10. It takes the phase 2
+answers, with the goal phase 3 may have changed. Until then, go on to phase 9: the YAZIO
+goals stay as they are, and the summary says the first target comes later.
+
+## Phase 9. Pantry, the first sync
+
+`grocy sync` takes off the pantry the diary entries of the last days. Another clone may
+have counted some of those foods at home since, so the first sync of this clone could
+take the same grams off twice ("Pantry", "double deduction", in `CLAUDE.md`).
+
+1. Run `pt grocy sync --dry-run`. No line: say so and go to step 2.
+2. For each line (day, product, grams, grams left), ask whether those grams are already
+   off the count, that is whether someone counted that product at home after that day.
+   Record the decision for phase 10:
+   - **already counted** → `pt grocy stock set ID <grams Grocy holds now>`: the grams
+     stay, the entry counts as eaten;
+   - **not counted** → nothing: the first real sync takes them off;
+   - **"non lo so"**, or a line with missing grams → a count at home now, then `pt grocy
+     stock set ID <counted grams>` ("Pantry", rule 4: grams written ahead by another
+     person's plan, asked, come off the count).
+3. For each food at home that the pantry lacks (phases 5 and 6), what rules 2 and 3 of
+   "Pantry" need: first `pt grocy list --search NAME` (a product already there takes only
+   its grams); otherwise where it is kept, `always_home` or grams, its EAN or YAZIO
+   product, the grams at home and, for a perishable, the printed date.
+
+Done when every line has its decision and every new food has what rules 2 and 3 need.
+
+## Phase 10. Summary and write
+
+### Summary
+
+One message in Italian, then one question: "Va bene? Scrivo solo dopo il tuo ok."
+
+- **Fatti** (`PROFILE.md`), by section.
+- **Settimana** (`training_schedule`).
+- **Regole**: every confirmed rule as a short label ("niente uova intere", "merenda
+  sempre").
+- **Pasti**: the `meal_split`; the declared foods per slot, the ones without an id named.
+- **Integratori**: name, dose, slot, months.
+- **Dispensa**: the Grocy commands of phase 9, in plain words.
+- **Primo target**: "arriva in una versione successiva di `/onboarding`; gli obiettivi
+  YAZIO restano quelli di adesso" (until LB-114).
+- **Cose da fare**: completing the Garmin profile, the daily weigh-in, the weekly waist
+  (optional), logging the first dose of each supplement as a product, adding in the app
+  the foods without an id at the first `/plan-menu`. Only the ones that apply.
+
+A correction updates the summary and asks again. Write only after the "ok".
+
+### Where each answer goes
+
+`PROFILE.md` holds facts, which change how the data is read; `diet_rules` holds rules,
+which change what goes into a plan.
+
+| Answer | Where |
+|---|---|
+| Training week | `training_schedule` |
+| Foods eaten per slot, drinks and condiments, ingredients of weighed family dishes | `onboarding.declared_foods` |
+| Size of each meal | `onboarding.meal_split` |
+| Foods and pairings excluded (taste, allergy), other people's products, fixed foods, variety, meals eaten, minimum portions, meals out, free meals, family dishes | `diet_rules` |
+| Supplements | `supplements` |
+| Sex, birth date, height, weight asked in place of Garmin | `PROFILE.md`, Body |
+| Devices, what records each sport | `PROFILE.md`, Devices |
+| Sports, hours, weights, activity outside sport | `PROFILE.md`, Training |
+| Goal (`maintain` for pregnancy or breastfeeding) | `PROFILE.md`, Goal |
+| Logging method, kitchen | `PROFILE.md`, Food habits |
+| Health answers, "preferisco non dirlo" included | `PROFILE.md`, Health |
+| `O`, start of the reliable diary; weigh-ins and tape since when | `PROFILE.md`, Data history |
+| Shared meals, who eats from the pantry without a diary, shop | `PROFILE.md`, Family |
+
+### Write
+
+In this order; each write starts only when the one before succeeded.
+
+1. **`plan_inputs.yaml`**. Without it, copy `plan_inputs.example.yaml` first. Edit as
+   step 7 of `/plan-menu` says: lines in place, never a YAML load and dump. Keep every
+   entry already there, the starting answers of phase 0 step 3 included, and add the
+   new ones:
+   - `training_schedule`: the confirmed week;
+   - `diet_rules`: the confirmed rules, one line each;
+   - `supplements`: `name`, `dose`, `slot`, `months` for each;
+   - `onboarding`: `until` = `O` + 28 days, computed with a command; `declared_foods`,
+     one entry per food and slot with `name`, `yazio_id` (empty when phase 5 found
+     none) and `slot`; `meal_split` with the four slots. An `onboarding` block already
+     there (an earlier run) is updated in place, its foods kept.
+
+   Then check, without writing: `.venv/bin/python -c "import yaml, sys;
+   yaml.safe_load(open('plan_inputs.yaml'))"` parses, and `meal_split` adds up to 100.
+
+   *LB-114 inserts here the goals document, `docs/goals/<O>.md`.*
+2. **Grocy**, with the host of `GROCY_URL` allowed: `pt grocy product add` (and `pt
+   grocy stock add` for its grams) for each new food, then `pt grocy stock set` for the
+   lines of phase 9 that take one, then `pt grocy sync`, the first real sync.
+3. **Waist**, when phase 2 got a reading: `pt measure add waist=<cm> --date <day>`.
+
+   *LB-114 inserts here the YAZIO goals, `pt goals set`.*
+4. **`PROFILE.md`, last.** Copy `PROFILE.example.md`: the title with the person's name,
+   each section's comment replaced by its facts, each fact with the date `O`. A section
+   with no answer says so ("nessuna risposta").
+
+**A failed write** stops the sequence: say which writes are done and which is not, and
+`PROFILE.md` stays unwritten. The clone stays not configured, so the next `/onboarding`
+runs again, reads the files already written as its starting answers (phase 0, step 3)
+and finds the Grocy products already there (phase 9, step 3).
+
+Nothing goes to Claude Code memories: a stable preference is a `diet_rules` line, a fact
+a `PROFILE.md` line.
+
+Done when `PROFILE.md` is written after every other write succeeded. Then reply, in
+Italian: what was written; that from tomorrow `/plan-menu` builds the menus from their
+foods; the to-do list.

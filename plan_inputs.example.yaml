@@ -54,8 +54,9 @@ training_rules: []
 #     note: "25(OH)D a metà gennaio 2027 (P4, report 2026-10-12)"
 supplements: []
 
-# Onboarding: written by /onboarding (LB-112) or by hand for a person whose diary is
-# still empty, so that /plan-menu and /chef have foods and meal sizes from the first day.
+# Onboarding: written by /onboarding at the end of its interview, or by hand, for a
+# person whose diary is still empty, so that /plan-menu and /chef have foods and meal
+# sizes from the first day.
 # It holds while the planned day is not after `until`; after that it is ignored, and
 # nobody deletes it.
 # until: the onboarding day + 28 days (the window of the usual foods).
