@@ -77,14 +77,17 @@ class TargetAnswers:
 
 @dataclass(frozen=True)
 class TargetEstimate:
-    """A first daily target and the numbers of each step; energies in kcal per day."""
+    """A daily target and the numbers of each step; energies in kcal per day. A step is
+    ``None`` in the modes that skip it: from a given maintenance (steps 1, 2 and 4) or from
+    given kcal (steps 1 to 4)."""
 
-    mifflin_kcal: int
-    resting_kcal: int
-    maintenance_kcal: int
-    deficit_kcal: int
+    mifflin_kcal: int | None
+    resting_kcal: int | None
+    # Computed in steps 1-2, or the maintenance given.
+    maintenance_kcal: int | None
+    deficit_kcal: int | None
     # Added to every day: 0 with cardio on Garmin or no cardio.
-    cardio_kcal: int
+    cardio_kcal: int | None
     kcal: int
     protein_g: int
     protein_g_per_kg: float

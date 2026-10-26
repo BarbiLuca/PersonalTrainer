@@ -208,6 +208,12 @@ pt() {
 # target (a cardio day takes its cardio goal); --device-kcal-per-day and --met add cardio to
 # every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum
 .venv/bin/python -m personal_trainer.cli goals estimate --sex male --age 43 --height 185 --weight 89.2 --pal 1.4 --goal lose [--weights] [--cardio-hours 3 --cardio-garmin|--device-kcal-per-day N|--met M] [--fewer carbs|fat] [--json]
+# The same rules from a given number (target-check.md): --maintenance N, a goal change,
+# takes the deficit off N and computes protein and macros; --kcal N, the measurement and
+# the reviews, keeps N and computes only protein and macros, on the mean weight of the
+# last week. Neither takes --age, --pal or a cardio source; --kcal takes no --sex either
+.venv/bin/python -m personal_trainer.cli goals estimate --maintenance 1750 --sex female --height 165 --weight 63.5 --goal lose [--weights] [--cardio-hours 2] [--fewer carbs|fat] [--json]
+.venv/bin/python -m personal_trainer.cli goals estimate --kcal 1900 --height 185 --weight 88.4 --goal lose [--weights] [--cardio-hours 3] [--fewer carbs|fat] [--json]
 # Write kcal and macro goals to YAZIO from --date (default today) on; weight, steps and
 # water goals stay as they are. --dry-run prints current and new goals and writes nothing
 .venv/bin/python -m personal_trainer.cli goals set --kcal 1968 --protein 161 --carb 215 --fat 66 [--date 2026-10-27] [--dry-run]

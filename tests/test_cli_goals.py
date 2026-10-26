@@ -194,3 +194,138 @@ def test_goals_set_rejects_a_goal_not_above_zero():
         build_parser().parse_args([*SET, "--fat", "0"])
 
     assert exit_info.value.code == 2
+
+
+# The goal change of target-check.md: a maintenance given, rules 3, 5 and 6 only. Federica's
+# numbers (LB-94, LB-96): the female floor of 1200 kcal leaves the 15 % deficit whole.
+FEDERICA = ["--sex", "female", "--height", "165", "--weight", "65"]
+
+
+@pytest.mark.parametrize(
+    "maintenance, goal, kcal",
+    [
+        # 1664 - 15 % = 1414.4 (LB-94, planned balance -250).
+        ("1664", "lose", 1414),
+        # 1750 - 15 % = 1487.5; back to maintaining, no deficit (LB-96).
+        ("1750", "lose", 1488),
+        ("1750", "maintain", 1750),
+    ],
+)
+def test_goals_estimate_from_a_maintenance_takes_the_deficit_off_it(capsys, maintenance, goal, kcal):
+    assert run(["goals", "estimate", "--maintenance", maintenance, *FEDERICA, "--goal", goal, "--json"]) == 0
+
+    target = json.loads(capsys.readouterr().out)["target"]
+    assert target["kcal"] == kcal
+    assert abs(4 * target["protein_g"] + 9 * target["fat_g"] + 4 * target["carb_g"] - kcal) <= 2
+
+
+@pytest.mark.parametrize(
+    "maintenance, sex, kcal",
+    [
+        # 1350 - 15 % = 1147.5, under the female floor: 1200.
+        ("1350", "female", 1200),
+        # 1700 - 15 % = 1445, under the male floor: 1500.
+        ("1700", "male", 1500),
+        # 15 % of 4000 is 600: the deficit stops at 500.
+        ("4000", "male", 3500),
+    ],
+)
+def test_goals_estimate_from_a_maintenance_keeps_the_floor_and_the_largest_deficit(capsys, maintenance, sex, kcal):
+    argv = ["goals", "estimate", "--maintenance", maintenance, "--sex", sex, "--height", "160", "--weight", "50", "--goal", "lose", "--json"]
+
+    assert run(argv) == 0
+
+    assert json.loads(capsys.readouterr().out)["target"]["kcal"] == kcal
+
+
+def test_goals_estimate_from_a_maintenance_prints_the_given_number_and_skips_the_estimate_steps(capsys):
+    assert run(["goals", "estimate", "--maintenance", "1750", *FEDERICA, "--goal", "lose", "--cardio-hours", "2", "--json"]) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    assert data["answers"]["maintenance_kcal"] == 1750 and data["answers"]["cardio_hours"] == 2
+    assert data["target"]["maintenance_kcal"] == 1750 and data["target"]["deficit_kcal"] == 262
+    assert data["target"]["mifflin_kcal"] is None and data["target"]["cardio_kcal"] is None
+    assert data["steps"][0] == "Maintenance given: 1750 kcal."
+    assert not any("Mifflin" in step or "Estimate" in step for step in data["steps"])
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        # Rule 3 needs the sex for its floor.
+        (["--maintenance", "1750", "--height", "165", "--weight", "65", "--goal", "lose"], "--sex required with --maintenance"),
+        # Options of the skipped steps 1, 2 and 4 are refused, not ignored.
+        (["--maintenance", "1750", *FEDERICA, "--goal", "lose", "--pal", "1.4", "--met", "7"], "--pal, --met not taken with --maintenance"),
+        # The answers still need what steps 1 and 2 take, now that argparse does not require it.
+        (["--sex", "female", "--age", "30", "--height", "165", "--weight", "60", "--goal", "lose"], "--pal required without --maintenance"),
+    ],
+)
+def test_goals_estimate_refuses_options_the_mode_does_not_take(capsys, argv, message):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["goals", "estimate", *argv])
+
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+# The measurement and reviews of target-check.md: kcal given, rules 5 and 6 only.
+def test_goals_estimate_from_kcal_keeps_them_and_computes_only_the_macros(capsys):
+    argv = ["goals", "estimate", "--kcal", "1900", "--height", "185", "--weight", "89.2", "--goal", "lose", "--weights", "--json"]
+
+    assert run(argv) == 0
+
+    data = json.loads(capsys.readouterr().out)
+    target = data["target"]
+    # 1.8 g/kg x 89.2 kg, as in the calibration case of LB-92.
+    assert target["kcal"] == 1900 and target["protein_g"] == 161
+    assert abs(4 * target["protein_g"] + 9 * target["fat_g"] + 4 * target["carb_g"] - 1900) <= 2
+    assert target["maintenance_kcal"] is None and target["deficit_kcal"] is None
+    assert data["answers"]["kcal"] == 1900 and "sex" not in data["answers"]
+    assert data["steps"][0].startswith("kcal given: 1900, unchanged")
+
+
+def test_goals_estimate_from_kcal_counts_protein_on_the_weight_at_bmi_25_from_bmi_30(capsys):
+    # 110 kg at 175 cm is BMI 35.9; BMI 25 is 76.6 kg, x 1.8 = 138 g.
+    argv = ["goals", "estimate", "--kcal", "2000", "--height", "175", "--weight", "110", "--goal", "lose", "--weights", "--json"]
+
+    assert run(argv) == 0
+
+    target = json.loads(capsys.readouterr().out)["target"]
+    assert (target["protein_g"], target["protein_weight_kg"]) == (138, 76.6)
+
+
+def test_goals_estimate_from_kcal_does_not_force_fat_either(capsys):
+    # The LB-92 case again: 60 kg, 6 h of cardio a week, 1650 kcal leave fat under 20 %.
+    argv = ["goals", "estimate", "--kcal", "1650", "--height", "165", "--weight", "60", "--goal", "lose", "--cardio-hours", "6"]
+
+    assert run(argv) == EXIT_MACRO_CONSTRAINTS
+
+    assert "1650 kcal with 96 g of protein and at least 300 g of carbs" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        # No floor with given kcal: the sex would be ignored.
+        (["--kcal", "1900", *FEDERICA, "--goal", "lose"], "--sex not taken with --kcal"),
+        (["--kcal", "1900", "--height", "165", "--weight", "65", "--goal", "lose", "--age", "30"], "--age not taken with --kcal"),
+        (["--kcal", "1900", "--maintenance", "1750", *FEDERICA, "--goal", "lose"], "not allowed with argument"),
+    ],
+)
+def test_goals_estimate_from_kcal_refuses_options_it_does_not_take(capsys, argv, message):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["goals", "estimate", *argv])
+
+    assert exit_info.value.code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_goals_estimate_help_shows_an_example_for_each_mode(capsys):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["goals", "estimate", "--help"])
+
+    epilog = capsys.readouterr().out.split("example:")[1]
+    examples = [line.strip() for line in epilog.splitlines() if line.strip().startswith("pt goals estimate")]
+    assert any("--pal" in line for line in examples)
+    assert any("--maintenance" in line for line in examples)
+    assert any("--kcal" in line for line in examples)
