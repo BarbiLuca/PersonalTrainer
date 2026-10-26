@@ -90,7 +90,10 @@ def estimate_target(answers: TargetAnswers) -> TargetEstimate:
     maintenance = resting * answers.pal
     deficit = deficit_kcal(maintenance, answers.sex, answers.goal)
     cardio = cardio_kcal(answers)
-    target = estimate_macros(round(maintenance - deficit + cardio), answers.macro_answers)
+    try:
+        target = estimate_macros(round(maintenance - deficit + cardio), answers.macro_answers)
+    except MacroConstraintError as error:
+        raise error.with_maintenance(round(maintenance)) from None
     return replace(
         target,
         mifflin_kcal=round(mifflin),
@@ -113,7 +116,10 @@ def estimate_from_maintenance(maintenance_kcal: int, sex: Sex, answers: MacroAns
     @throws MacroConstraintError: If even 20 % fat leaves fewer carbs than the minimum (rule 6).
     """
     deficit = deficit_kcal(maintenance_kcal, sex, answers.goal)
-    target = estimate_macros(round(maintenance_kcal - deficit), answers)
+    try:
+        target = estimate_macros(round(maintenance_kcal - deficit), answers)
+    except MacroConstraintError as error:
+        raise error.with_maintenance(maintenance_kcal) from None
     return replace(target, maintenance_kcal=maintenance_kcal, deficit_kcal=round(deficit))
 
 
@@ -249,20 +255,39 @@ class MacroConstraintError(Exception):
     """Rule 6 cannot hold: the carb minimum leaves fat under 20 % of the kcal. Fat is not
     forced; a smaller deficit (more kcal) is the way out."""
 
-    def __init__(self, kcal: int, protein_g: int, min_carb_g: int, fat_kcal: float) -> None:
+    def __init__(
+        self, kcal: int, protein_g: int, min_carb_g: int, fat_kcal: float, maintenance_kcal: int | None = None
+    ) -> None:
         """
         @param kcal: The day's kcal.
         @param protein_g: The day's protein.
         @param min_carb_g: The carb minimum.
         @param fat_kcal: kcal left for fat once protein and the carb minimum are in.
+        @param maintenance_kcal: The maintenance of the mode that has one, the ceiling of a smaller
+            deficit; ``None`` with given kcal.
         """
+        self.fat_kcal = fat_kcal
+        self.maintenance_kcal = maintenance_kcal
         self.kcal = kcal
         self.protein_g = protein_g
         self.min_carb_g = min_carb_g
         self.fat_g = max(0, round(fat_kcal / KCAL_PER_G_FAT))
         self.fat_pct = max(0, round(fat_kcal * 100 / kcal))
+        # Protein and the carb minimum stay fixed as the kcal rise, so the macros fit once they
+        # are at most (100 - MIN_FAT_PCT) % of the day.
+        fixed_kcal = KCAL_PER_G_PROTEIN * protein_g + KCAL_PER_G_CARB * min_carb_g
+        self.min_kcal = math.ceil(fixed_kcal * 100 / (100 - MIN_FAT_PCT))
         super().__init__(
             f"{kcal} kcal with {protein_g} g of protein and at least {min_carb_g} g of carbs leave "
             f"{self.fat_g} g of fat ({self.fat_pct} % of the kcal), under the {MIN_FAT_PCT} % minimum: "
-            "fat is not forced, more kcal are needed (e.g. a smaller deficit)"
+            f"fat is not forced, more kcal are needed (e.g. a smaller deficit); they fit from {self.min_kcal} kcal"
+            + ("" if maintenance_kcal is None else f", maintenance {maintenance_kcal} kcal")
         )
+
+    def with_maintenance(self, maintenance_kcal: int) -> MacroConstraintError:
+        """The same error, naming the maintenance a smaller deficit cannot go above.
+
+        @param maintenance_kcal: The maintenance of the mode.
+        @return: A new error with the maintenance in its message.
+        """
+        return MacroConstraintError(self.kcal, self.protein_g, self.min_carb_g, self.fat_kcal, maintenance_kcal)

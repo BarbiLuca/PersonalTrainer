@@ -64,7 +64,8 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `intake` and `meals` take `--from D [--to D]`, `goals` takes `--date D`; all take
   `--json`. `goals estimate` computes the first target (kcal and macros, with its steps)
   of a person without diary history from the `/onboarding` answers; it calls no service
-  and exits with code 6 when the macros cannot hold together (a smaller deficit is needed).
+  and exits with code 6 when the macros cannot hold together (a smaller deficit is needed;
+  it prints the least kcal where they fit and the maintenance).
   `goals set --kcal N --protein G --carb G --fat G [--date D] [--dry-run]` writes the kcal
   and macro goals from D (default today) on, weight, steps and water left as they are;
   `--dry-run` prints current and new and writes nothing: run it first and show the person.

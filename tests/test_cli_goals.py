@@ -66,6 +66,10 @@ def test_goals_estimate_does_not_force_fat_and_exits_with_its_own_code(capsys):
     assert captured.out == ""
     assert "1647 kcal with 96 g of protein and at least 300 g of carbs" in captured.err
     assert "smaller deficit" in captured.err
+    # 4 x 96 + 4 x 300 = 1584 kcal at 80 % of the day: 1980. The maintenance is 1937, so no
+    # smaller deficit makes them fit.
+    assert "they fit from 1980 kcal" in captured.err
+    assert "maintenance 1937 kcal" in captured.err
 
 
 @pytest.mark.parametrize(

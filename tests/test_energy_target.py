@@ -128,6 +128,18 @@ def test_constraints_that_cannot_hold_together_are_not_forced():
     assert (error.value.fat_g, error.value.fat_pct) == (7, 4)
 
 
+def test_constraints_that_cannot_hold_name_the_least_kcal_where_they_do():
+    # 96 g of protein and 300 g of carbs are 1584 kcal; fat at 20 % leaves them 80 % of the
+    # day, so the macros fit from 1584 / 0.8 = 1980 kcal.
+    with pytest.raises(MacroConstraintError) as error:
+        split_macros(1650, 96, 60, 6)
+
+    assert error.value.min_kcal == 1980
+    assert split_macros(1980, 96, 60, 6).fat_pct == 20
+    with pytest.raises(MacroConstraintError):
+        split_macros(1979, 96, 60, 6)
+
+
 def test_the_three_modes_give_the_same_day_from_the_same_numbers():
     rest_day = estimate_target(LUCA)
     assert rest_day.maintenance_kcal is not None

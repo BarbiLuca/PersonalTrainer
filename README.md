@@ -205,7 +205,8 @@ pt() {
 # First target of a person without diary history (/onboarding), from the interview answers,
 # with the steps of the calculation; calls no service. Cardio on Garmin gives the rest-day
 # target (a cardio day takes its cardio goal); --device-kcal-per-day and --met add cardio to
-# every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum
+# every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum,
+# naming the least kcal where the macros fit and the maintenance
 .venv/bin/python -m personal_trainer.cli goals estimate --sex male --age 43 --height 185 --weight 89.2 --pal 1.4 --goal lose [--weights] [--cardio-hours 3 --cardio-garmin|--device-kcal-per-day N|--met M] [--fewer carbs|fat] [--json]
 # The same rules from a given number (target-check.md): --maintenance N, a goal change,
 # takes the deficit off N and computes protein and macros; --kcal N, the measurement and
