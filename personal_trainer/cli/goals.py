@@ -110,9 +110,9 @@ def add_commands(goals_sub: argparse._SubParsersAction) -> None:
         "--weights, --cardio-hours and --fewer.",
     )
     cmd.add_argument(
-        "--sex", choices=["male", "female"], help="Sex, for Mifflin-St Jeor and the kcal floor. Required, except with --kcal."
+        "--sex", choices=["male", "female"], help="Sex, for Mifflin-St Jeor and the kcal floor. Required; not taken with --kcal."
     )
-    cmd.add_argument("--age", type=positive_int, help="Age in years. Required from the answers.")
+    cmd.add_argument("--age", type=positive_int, help="Age in years. Required from the answers; not taken with --maintenance or --kcal.")
     cmd.add_argument("--height", dest="height_cm", type=positive_float, required=True, help="Height in cm. Required.")
     cmd.add_argument(
         "--weight", dest="weight_kg", type=positive_float, required=True, help="Body weight in kg, a weekly mean when there is one. Required."
@@ -122,7 +122,8 @@ def add_commands(goals_sub: argparse._SubParsersAction) -> None:
         type=float,
         choices=PAL_VALUES,
         help="Activity outside sport: 1.4 mostly seated, 1.5 seated but walks a lot (over ~8000 steps), "
-        "1.6 standing much of the day, 1.7 standing with physical work. Required from the answers.",
+        "1.6 standing much of the day, 1.7 standing with physical work. Required from the answers; not taken "
+        "with --maintenance or --kcal.",
     )
     cmd.add_argument("--goal", choices=["lose", "maintain"], required=True, help="Lose fat or keep the weight. Required.")
     cmd.add_argument("--weights", dest="lifts_weights", action="store_true", help="The person lifts weights (raises protein).")
