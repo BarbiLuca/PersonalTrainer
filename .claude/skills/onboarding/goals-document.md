@@ -14,7 +14,7 @@ Every value comes from the run: the numbers from `pt goals estimate` and `pt goa
 ````markdown
 # Goals, <O>
 
-Written by `/onboarding` on <O>. The target is an estimate until the first measurement;
+Written by `/onboarding` on <O>. The target is an estimated target until the first measurement;
 the steps that measure and review it are in `.claude/skills/target-check.md`.
 
 ## Diet
@@ -62,7 +62,8 @@ Prima misura: <O + 35>
 
 - **Planned balance**: minus the `deficit_kcal` of the estimate, e.g. `Bilancio
   pianificato: -257 kcal/giorno`; `0` for `maintain`. When the target came from the smaller
-  deficit of phase 8 step 3, minus (maintenance − least kcal), computed with a command.
+  deficit of phase 8 step 3, least kcal − maintenance (the one exit 6 printed), computed
+  with a command.
 - **The cardio-day row** only when a cardio kind is recorded on Garmin; `<kinds>` are its
   tokens of `training_schedule` (e.g. `indoor_bike, run`). Without one, leave the row out
   and write under the table: "No cardio-day rule: <the cardio is in every day's target, or

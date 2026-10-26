@@ -93,7 +93,9 @@ def estimate_target(answers: TargetAnswers) -> TargetEstimate:
     try:
         target = estimate_macros(round(maintenance - deficit + cardio), answers.macro_answers)
     except MacroConstraintError as error:
-        raise error.with_maintenance(round(maintenance)) from None
+        # The cardio kcal are part of the target, so a smaller deficit can rise up to the
+        # maintenance with them: the maintenance target-check.md gets back from a target.
+        raise error.with_maintenance(round(maintenance + cardio)) from None
     return replace(
         target,
         mifflin_kcal=round(mifflin),

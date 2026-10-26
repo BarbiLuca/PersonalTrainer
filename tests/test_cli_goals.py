@@ -73,6 +73,29 @@ def test_goals_estimate_does_not_force_fat_and_exits_with_its_own_code(capsys):
 
 
 @pytest.mark.parametrize(
+    "mode, maintenance",
+    [
+        # The case above with 400 active kcal a day on another device: half of them, 200, is in
+        # the target, so a deficit can shrink up to 1937 + 200 = 2137 kcal.
+        (["--age", "25", "--pal", "1.6", "--device-kcal-per-day", "400"], 2137),
+        # A goal change: the given maintenance is the ceiling.
+        (["--maintenance", "2100"], 2100),
+    ],
+)
+def test_goals_estimate_exit_6_names_the_maintenance_a_smaller_deficit_can_reach(capsys, mode, maintenance):
+    argv = [
+        "goals", "estimate", "--sex", "female", "--height", "165", "--weight", "60", "--goal", "lose",
+        "--cardio-hours", "6", *mode,
+    ]
+
+    assert run(argv) == EXIT_MACRO_CONSTRAINTS
+
+    err = capsys.readouterr().err
+    assert "they fit from 1980 kcal" in err
+    assert f"maintenance {maintenance} kcal" in err
+
+
+@pytest.mark.parametrize(
     "person, floor",
     [
         # Mifflin-St Jeor 1008 - 10 % x PAL 1.4 = 1270; - 15 % = 1079, under 1200.

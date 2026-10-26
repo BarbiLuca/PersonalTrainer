@@ -327,9 +327,12 @@ command takes one cardio option:
   the week's total; one device recording two kinds gives one daily mean;
 - a kind with no device: `--met` with the MET of the Compendium of Physical Activities
   (Ainsworth 2011) for the activity and pace the person named, `--cardio-hours` the hours
-  of that kind only (the command multiplies them by the MET);
+  of that kind only (the command multiplies them by the MET). With a kind on Garmin too,
+  the carb minimum of more than 5 hours a week then sees only those hours: when the
+  week's total is over 5 and that kind's hours are not, the goals document says so;
 - a kind on another device and a kind with no device: `--device-kcal-per-day` for the
-  device; the kind with no device stays out of the number, and the goals document says so;
+  device, `--cardio-hours` the week's total; the kind with no device stays out of the
+  number, and the goals document says so;
 - no cardio: no cardio option, no `--cardio-hours`.
 
 The goals document records what was passed for each kind.
@@ -344,10 +347,11 @@ days get more kcal (half the session's active kcal) and more carbs.
 
 ### 3. Exit code 6
 
-The macros do not fit together at those kcal (e.g. 60 kg and 6 hours of cardio a week:
-the carb minimum leaves too little fat). Never force them. The command's line names the
-least kcal where the macros fit ("they fit from 1980 kcal") and the maintenance
-("maintenance 1664 kcal"). Say in Italian what it printed, then:
+The macros do not fit together at those kcal (e.g. a woman of 60 kg, 165 cm, 30 years,
+PAL 1.4, 6 hours of cardio a week on Garmin: the carb minimum leaves too little fat).
+Never force them. The command's line names the least kcal where the macros fit ("they fit
+from 1980 kcal") and the maintenance, with the cardio kcal the target adds ("maintenance
+1664 kcal"). Say in Italian what it printed, then:
 
 - **Goal `lose`, least kcal at or under the maintenance**: a smaller deficit fits. Run
   `pt goals estimate --kcal <least kcal>` with `--height`, `--weight`, `--goal`, and
@@ -482,8 +486,9 @@ In this order; each write starts only when the one before succeeded.
    difference is a failed write.
 6. **`PROFILE.md`, last.** Copy `PROFILE.example.md`: the title with the person's name,
    each section's comment replaced by its facts, each fact with the date `O`. A section
-   with no answer says so ("nessuna risposta"). Goal names the goals document,
-   `docs/goals/<O>.md`, or says there is no first target yet and why.
+   with no answer says so ("nessuna risposta"). Goal names the goals document written in
+   step 2, or the one kept from an earlier run ("A failed write"), or says there is no
+   first target yet and why.
 
 **A failed write** stops the sequence: say which writes are done and which is not, and
 `PROFILE.md` stays unwritten. The clone stays not configured, so the next `/onboarding`
@@ -496,11 +501,13 @@ A goals document labelled `stima` that the failed run left gives its answers as 
 answers, and phase 8 runs the estimate again. In phase 10:
 
 - the YAZIO goals of phase 0 (`pt goals --json`) and the new target both equal its diet
-  table: the target reached YAZIO on its day. Keep the document and its dates; skip the
-  YAZIO write.
+  table: the target reached YAZIO on its day. Keep the document, its name and its dates;
+  skip the YAZIO write.
 - otherwise the target never reached YAZIO, or changed: write `docs/goals/<O>.md` with
   this run's numbers and dates, and delete the old file when its name differs. Its dates
   would count from a day YAZIO did not hold the target.
+- no first target this time (phase 8, step 3): delete the old file; when YAZIO holds its
+  target, say so: the YAZIO goals stay as they are.
 
 A goals document without the label, written by hand, stays as it is.
 

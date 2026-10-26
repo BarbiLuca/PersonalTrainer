@@ -73,7 +73,7 @@ _DESCRIPTION = (
     f"to keep {MIN_CARB_G} g of carbs ({ENDURANCE_CARB_G_PER_KG} g/kg with more than {ENDURANCE_HOURS_PER_WEEK} "
     f"hours of cardio a week); when even {MIN_FAT_PCT} percent does not leave them, exits with code "
     f"{EXIT_MACRO_CONSTRAINTS} and says why, with the least kcal where they fit and, when the mode has one, the "
-    "maintenance. With --maintenance N (a goal change) only the deficit, protein "
+    "maintenance (with the cardio kcal the target adds). With --maintenance N (a goal change) only the deficit, protein "
     "and macros are computed from N; with --kcal N (the measurement and the reviews) only protein and macros, "
     "the kcal unchanged. Calls no service."
 )
