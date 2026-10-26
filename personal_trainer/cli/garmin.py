@@ -20,7 +20,7 @@ from personal_trainer.garmin.service import GarminService
 
 GARMIN_COMMANDS = {
     "summary": "Daily steps, calories, resting HR, stress, body battery (Garmin).",
-    "weight": "Weigh-ins (Garmin scale).",
+    "weight": "Weigh-ins on Garmin: from the scale and entered by hand in Garmin Connect (weight only, no body fat).",
     "sleep": "Sleep duration, stages and score per night (Garmin).",
     "activities": "Recorded rides and other Garmin activities.",
 }
