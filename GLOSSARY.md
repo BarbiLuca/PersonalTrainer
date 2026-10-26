@@ -71,9 +71,14 @@ _Avoid_: ride goal
 ## Pantry
 
 **Pantry**:
-The household's Grocy instance: one for the whole family, shared by every person's
+The household's Grocy instance: one for the whole household, shared by every person's
 clone.
 _Avoid_: the person's pantry, dispensa della persona
+
+**Family**:
+In the pantry rules, whoever eats from the pantry without a YAZIO diary of their own
+(e.g. a guest). A food the family eats too is `always_home`.
+_Avoid_: household (a wider term: everyone at home, with a diary or not)
 
 **Opened package**:
 A package of a pantry product that has been opened, recorded in Grocy with `grocy stock
