@@ -96,9 +96,9 @@ answers, the decision.
 
 Read `pt trend --json` (the 4 weeks up to yesterday), `pt goals --json` (the current
 target), and, when the goals document has the cardio-day rule (`ride-goal.md`), `pt
-activities --from <the 1st week's start> --to <yesterday> --json`. Ask the questions of
-the check (fatigue, dizziness, hunger, cycle) when it was not done: its doctor rules
-apply here too.
+activities --from <the 1st week's start> --to <yesterday> --json`. When the check at
++21 days was not done, ask its questions (fatigue, dizziness, hunger, cycle): its doctor
+rules apply here too.
 
 1. **Four valid weeks**: each of the 4 has 5 `weigh_ins` or more. Otherwise name the
    weeks that fail, move the date ("Moving the date") and stop: nothing else changes.
