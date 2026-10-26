@@ -19,7 +19,7 @@ from personal_trainer.cli.common import (
     remote_errors_to_exit_codes,
     render_grid,
 )
-from personal_trainer.energy.models import FewerMacro, Goal, TargetAnswers, TargetEstimate
+from personal_trainer.energy.models import FewerMacro, Goal, MacroAnswers, TargetAnswers, TargetEstimate
 from personal_trainer.energy.target import (
     CARDIO_SHARE,
     DEFICIT_SHARE,
@@ -44,6 +44,16 @@ from personal_trainer.yazio.models import DailyGoals
 from personal_trainer.yazio.service import YazioService
 
 PAL_VALUES = (1.4, 1.5, 1.6, 1.7)
+AnswersJson = dict[str, object]
+# Options of the steps the given-number modes skip, by argparse dest: given with such a mode
+# they would be ignored without a word, so they are refused.
+_ANSWERS_ONLY_OPTIONS = {
+    "age": "--age",
+    "pal": "--pal",
+    "cardio_on_garmin": "--cardio-garmin",
+    "device_kcal_per_day": "--device-kcal-per-day",
+    "met": "--met",
+}
 # Exit code when rule 6 cannot hold: none of the codes the remote commands share (2-5).
 EXIT_MACRO_CONSTRAINTS = 6
 # Built from the rule constants so the help follows them. No percent sign: argparse
@@ -231,18 +241,6 @@ def run_goals_set(args: argparse.Namespace, service: YazioService) -> int:
     return 0
 
 
-AnswersJson = dict[str, object]
-# Options of the steps the given-number modes skip, by argparse dest: given with such a mode
-# they would be ignored without a word, so they are refused.
-_ANSWERS_ONLY_OPTIONS = {
-    "age": "--age",
-    "pal": "--pal",
-    "cardio_on_garmin": "--cardio-garmin",
-    "device_kcal_per_day": "--device-kcal-per-day",
-    "met": "--met",
-}
-
-
 def _from_answers(args: argparse.Namespace) -> tuple[AnswersJson, TargetEstimate, list[str]]:
     _require(args, "without --maintenance or --kcal", {"sex": "--sex", "age": "--age", "pal": "--pal"})
     has_source = args.cardio_on_garmin or args.device_kcal_per_day is not None or args.met is not None
@@ -271,32 +269,30 @@ def _from_answers(args: argparse.Namespace) -> tuple[AnswersJson, TargetEstimate
 def _from_maintenance(args: argparse.Namespace) -> tuple[AnswersJson, TargetEstimate, list[str]]:
     _require(args, "with --maintenance", {"sex": "--sex"})
     _refuse(args, "--maintenance", _ANSWERS_ONLY_OPTIONS)
-    target = estimate_from_maintenance(
-        args.maintenance, args.sex, args.weight_kg, args.height_cm, args.goal, args.lifts_weights, args.cardio_hours, args.fewer
-    )
+    answers = _macro_answers(args)
+    target = estimate_from_maintenance(args.maintenance, args.sex, answers)
     steps = [
         f"Maintenance given: {args.maintenance} kcal.",
         f"3. Deficit: {_deficit_rule(args.goal, args.sex, target)}",
         f"Target: {args.maintenance} - {target.deficit_kcal} = {target.kcal} kcal (from the unrounded deficit).",
-        *_macro_steps(args.weight_kg, args.goal, args.lifts_weights, args.fewer, target),
+        *_macro_steps(answers, target),
     ]
-    return {"maintenance_kcal": args.maintenance, "sex": args.sex, **_macro_answers(args)}, target, steps
+    return {"maintenance_kcal": args.maintenance, "sex": args.sex, **asdict(answers)}, target, steps
 
 
 def _from_kcal(args: argparse.Namespace) -> tuple[AnswersJson, TargetEstimate, list[str]]:
     _refuse(args, "--kcal", {"sex": "--sex", **_ANSWERS_ONLY_OPTIONS})
-    target = estimate_macros(args.kcal, args.weight_kg, args.height_cm, args.goal, args.lifts_weights, args.cardio_hours, args.fewer)
+    answers = _macro_answers(args)
+    target = estimate_macros(args.kcal, answers)
     steps = [
         f"kcal given: {args.kcal}, unchanged: only protein and macros are computed.",
-        *_macro_steps(args.weight_kg, args.goal, args.lifts_weights, args.fewer, target),
+        *_macro_steps(answers, target),
     ]
-    return {"kcal": args.kcal, **_macro_answers(args)}, target, steps
+    return {"kcal": args.kcal, **asdict(answers)}, target, steps
 
 
-def _macro_answers(args: argparse.Namespace) -> AnswersJson:
-    """The answers rules 5 and 6 take, as the given-number modes print them."""
-    names = ("height_cm", "weight_kg", "goal", "lifts_weights", "cardio_hours", "fewer")
-    return {name: getattr(args, name) for name in names}
+def _macro_answers(args: argparse.Namespace) -> MacroAnswers:
+    return MacroAnswers(args.height_cm, args.weight_kg, args.goal, args.lifts_weights, args.cardio_hours, args.fewer)
 
 
 def _require(args: argparse.Namespace, context: str, options: dict[str, str]) -> None:
@@ -327,17 +323,17 @@ def estimate_steps(answers: TargetAnswers, target: TargetEstimate) -> list[str]:
         f"3. Deficit: {_deficit_rule(answers.goal, answers.sex, target)}",
         f"4. Cardio: {_cardio_rule(answers, target)}",
         f"Target: {target.maintenance_kcal} - {target.deficit_kcal} + {target.cardio_kcal} = {target.kcal} kcal (from the unrounded steps).",
-        *_macro_steps(answers.weight_kg, answers.goal, answers.lifts_weights, answers.fewer, target),
+        *_macro_steps(answers.macro_answers, target),
     ]
 
 
-def _macro_steps(weight_kg: float, goal: Goal, lifts_weights: bool, fewer: FewerMacro | None, target: TargetEstimate) -> list[str]:
+def _macro_steps(answers: MacroAnswers, target: TargetEstimate) -> list[str]:
     """Steps 5 and 6, the same in every mode."""
     return [
-        f"5. Protein: {target.protein_g_per_kg:g} g/kg ({'weights' if lifts_weights else 'no weights'}, "
-        f"{'losing fat' if goal == 'lose' else 'maintaining'}) x {target.protein_weight_kg:g} kg = {target.protein_g} g"
-        + (" (weight at BMI 25: BMI 30 or more)." if target.protein_weight_kg != round(weight_kg, 1) else "."),
-        f"6. Fat {target.fat_g} g ({target.fat_pct} % of the kcal; {_fat_start(fewer)}), carbs the rest: {target.carb_g} g "
+        f"5. Protein: {target.protein_g_per_kg:g} g/kg ({'weights' if answers.lifts_weights else 'no weights'}, "
+        f"{'losing fat' if answers.goal == 'lose' else 'maintaining'}) x {target.protein_weight_kg:g} kg = {target.protein_g} g"
+        + (" (weight at BMI 25: BMI 30 or more)." if target.protein_weight_kg != round(answers.weight_kg, 1) else "."),
+        f"6. Fat {target.fat_g} g ({target.fat_pct} % of the kcal; {_fat_start(answers.fewer)}), carbs the rest: {target.carb_g} g "
         f"(at least {target.min_carb_g} g{_endurance_note(target)}).",
     ]
 

@@ -130,10 +130,10 @@ def test_constraints_that_cannot_hold_together_are_not_forced():
 
 def test_the_three_modes_give_the_same_day_from_the_same_numbers():
     rest_day = estimate_target(LUCA)
-    body = dict(weight_kg=LUCA.weight_kg, height_cm=LUCA.height_cm, goal=LUCA.goal, lifts_weights=True, cardio_hours=3)
+    assert rest_day.maintenance_kcal is not None
 
-    from_maintenance = estimate_from_maintenance(rest_day.maintenance_kcal, "male", **body)
-    from_kcal = estimate_macros(rest_day.kcal, **body)
+    from_maintenance = estimate_from_maintenance(rest_day.maintenance_kcal, "male", LUCA.macro_answers)
+    from_kcal = estimate_macros(rest_day.kcal, LUCA.macro_answers)
 
     # The answers mode rounds the target from the unrounded maintenance: within 1 kcal.
     assert abs(from_maintenance.kcal - rest_day.kcal) <= 1

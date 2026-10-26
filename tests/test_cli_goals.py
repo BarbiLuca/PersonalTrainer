@@ -294,7 +294,7 @@ def test_goals_estimate_from_kcal_counts_protein_on_the_weight_at_bmi_25_from_bm
     assert (target["protein_g"], target["protein_weight_kg"]) == (138, 76.6)
 
 
-def test_goals_estimate_from_kcal_does_not_force_fat_either(capsys):
+def test_goals_estimate_from_kcal_does_not_force_fat_and_exits_with_its_own_code(capsys):
     # The LB-92 case again: 60 kg, 6 h of cardio a week, 1650 kcal leave fat under 20 %.
     argv = ["goals", "estimate", "--kcal", "1650", "--height", "165", "--weight", "60", "--goal", "lose", "--cardio-hours", "6"]
 

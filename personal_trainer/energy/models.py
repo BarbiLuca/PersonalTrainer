@@ -53,6 +53,20 @@ FewerMacro = Literal["carbs", "fat"]
 
 
 @dataclass(frozen=True)
+class MacroAnswers:
+    """The answers rules 3, 5 and 6 take: what ``pt goals estimate --kcal`` and ``--maintenance`` need
+    besides the given number (and the sex, for the floor of ``--maintenance``)."""
+
+    height_cm: float
+    weight_kg: float
+    goal: Goal
+    lifts_weights: bool
+    # Hours of cardio per week: only the carb minimum of rule 6 reads them here.
+    cardio_hours: float = 0
+    fewer: FewerMacro | None = None
+
+
+@dataclass(frozen=True)
 class TargetAnswers:
     """The interview answers a first target is estimated from (``pt goals estimate``)."""
 
@@ -73,6 +87,11 @@ class TargetAnswers:
     # MET of the cardio (Compendium of Physical Activities), for cardio no device records.
     met: float | None = None
     fewer: FewerMacro | None = None
+
+    @property
+    def macro_answers(self) -> MacroAnswers:
+        """The part of the answers rules 3, 5 and 6 take."""
+        return MacroAnswers(self.height_cm, self.weight_kg, self.goal, self.lifts_weights, self.cardio_hours, self.fewer)
 
 
 @dataclass(frozen=True)
