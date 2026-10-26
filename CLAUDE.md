@@ -62,7 +62,10 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
   food, per-meal totals, ids on each line), `goals` (kcal and macro goals of a day);
   `intake` and `meals` take `--from D [--to D]`, `goals` takes `--date D`; all take
-  `--json`. `meals --food ID|TEXT --meal M` keeps one food or
+  `--json`. `goals estimate` computes the first target (kcal and macros, with its steps)
+  of a person without diary history from the `/onboarding` answers; it calls no service
+  and exits with code 6 when the macros cannot hold together (a smaller deficit is needed).
+  `meals --food ID|TEXT --meal M` keeps one food or
   slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
   [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
   the supplements left out. `foods usual` lists the usual foods (rule 6): one row per

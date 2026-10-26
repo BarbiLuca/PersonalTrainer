@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from typing import Sequence
 
 from personal_trainer.energy.models import EnergyTrend, WeekTrend
-from personal_trainer.garmin.models import Activity, UserProfile, WeighIn
+from personal_trainer.garmin.models import Activity, Sex, UserProfile, WeighIn
 from personal_trainer.garmin.service import GarminService
 from personal_trainer.yazio.models import DailyIntake
 from personal_trainer.yazio.service import YazioService
@@ -98,7 +98,19 @@ def resting_kcal(profile: UserProfile, age: int, weight_kg: float) -> float:
     @param weight_kg: Body weight.
     @return: kcal per day, unrounded.
     """
-    return 10 * weight_kg + 6.25 * profile.height_cm - 5 * age + MIFFLIN_ST_JEOR_SEX_CONSTANT[profile.sex]
+    return mifflin_st_jeor(profile.sex, profile.height_cm, age, weight_kg)
+
+
+def mifflin_st_jeor(sex: Sex, height_cm: float, age: int, weight_kg: float) -> float:
+    """Resting energy by Mifflin-St Jeor, from plain values for callers without a Garmin profile.
+
+    @param sex: ``male`` or ``female``.
+    @param height_cm: Height.
+    @param age: Age in years.
+    @param weight_kg: Body weight.
+    @return: kcal per day, unrounded.
+    """
+    return 10 * weight_kg + 6.25 * height_cm - 5 * age + MIFFLIN_ST_JEOR_SEX_CONSTANT[sex]
 
 
 def energy_trend(
