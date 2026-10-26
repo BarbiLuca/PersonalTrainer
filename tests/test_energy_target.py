@@ -7,6 +7,8 @@ from personal_trainer.energy.service import mifflin_st_jeor
 from personal_trainer.energy.target import (
     MacroConstraintError,
     deficit_kcal,
+    estimate_from_maintenance,
+    estimate_macros,
     estimate_target,
     met_cardio_kcal,
     protein_target,
@@ -124,3 +126,18 @@ def test_constraints_that_cannot_hold_together_are_not_forced():
         split_macros(1650, 96, 60, 6)
 
     assert (error.value.fat_g, error.value.fat_pct) == (7, 4)
+
+
+def test_the_three_modes_give_the_same_day_from_the_same_numbers():
+    rest_day = estimate_target(LUCA)
+    assert rest_day.maintenance_kcal is not None
+
+    from_maintenance = estimate_from_maintenance(rest_day.maintenance_kcal, "male", LUCA.macro_answers)
+    from_kcal = estimate_macros(rest_day.kcal, LUCA.macro_answers)
+
+    # The answers mode rounds the target from the unrounded maintenance: within 1 kcal.
+    assert abs(from_maintenance.kcal - rest_day.kcal) <= 1
+    assert from_maintenance.deficit_kcal == rest_day.deficit_kcal
+    macros = ("protein_g", "fat_g", "carb_g", "min_carb_g")
+    assert [getattr(from_kcal, name) for name in macros] == [getattr(rest_day, name) for name in macros]
+    assert from_kcal.kcal == rest_day.kcal and from_kcal.maintenance_kcal is None

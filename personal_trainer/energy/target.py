@@ -1,4 +1,5 @@
-"""First daily target of a person without diary history (``pt goals estimate``, rules of LB-92).
+"""Daily targets of ``pt goals estimate`` (rules of LB-92): the first one of a person without
+diary history, from the interview answers, or one from a given maintenance or kcal.
 
 One pure function per rule, so the modes that start from a given maintenance or kcal reuse
 the deficit (rule 3), protein (rule 5) and macro split (rule 6) without rewriting them.
@@ -7,9 +8,9 @@ the deficit (rule 3), protein (rule 5) and macro split (rule 6) without rewritin
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from personal_trainer.energy.models import FewerMacro, Goal, TargetAnswers, TargetEstimate
+from personal_trainer.energy.models import FewerMacro, Goal, MacroAnswers, TargetAnswers, TargetEstimate
 from personal_trainer.energy.service import DAYS_PER_WEEK, mifflin_st_jeor
 from personal_trainer.garmin.models import Sex
 
@@ -89,15 +90,50 @@ def estimate_target(answers: TargetAnswers) -> TargetEstimate:
     maintenance = resting * answers.pal
     deficit = deficit_kcal(maintenance, answers.sex, answers.goal)
     cardio = cardio_kcal(answers)
-    kcal = round(maintenance - deficit + cardio)
-    protein = protein_target(answers.weight_kg, answers.height_cm, answers.goal, answers.lifts_weights)
-    split = split_macros(kcal, protein.grams, answers.weight_kg, answers.cardio_hours, answers.fewer)
-    return TargetEstimate(
+    target = estimate_macros(round(maintenance - deficit + cardio), answers.macro_answers)
+    return replace(
+        target,
         mifflin_kcal=round(mifflin),
         resting_kcal=round(resting),
         maintenance_kcal=round(maintenance),
         deficit_kcal=round(deficit),
         cardio_kcal=round(cardio),
+    )
+
+
+def estimate_from_maintenance(maintenance_kcal: int, sex: Sex, answers: MacroAnswers) -> TargetEstimate:
+    """Apply rules 3, 5 and 6 to a given maintenance (the goal change of ``target-check.md``).
+
+    Steps 1-2 and 4 are skipped: the maintenance already holds them.
+
+    @param maintenance_kcal: The maintenance, e.g. the current target minus the planned balance.
+    @param sex: Picks the floor of rule 3.
+    @param answers: The answers rules 3, 5 and 6 take.
+    @return: The target; the steps of rules 1, 2 and 4 are ``None``.
+    @throws MacroConstraintError: If even 20 % fat leaves fewer carbs than the minimum (rule 6).
+    """
+    deficit = deficit_kcal(maintenance_kcal, sex, answers.goal)
+    target = estimate_macros(round(maintenance_kcal - deficit), answers)
+    return replace(target, maintenance_kcal=maintenance_kcal, deficit_kcal=round(deficit))
+
+
+def estimate_macros(kcal: int, answers: MacroAnswers) -> TargetEstimate:
+    """Apply rules 5 and 6 to given kcal: the last part of every mode, and on its own the
+    measurement and reviews of ``target-check.md``.
+
+    @param kcal: The day's kcal; they come out unchanged.
+    @param answers: The answers rules 5 and 6 take; the weight is the mean of the last week.
+    @return: The target; the steps of rules 1 to 4 are ``None``.
+    @throws MacroConstraintError: If even 20 % fat leaves fewer carbs than the minimum (rule 6).
+    """
+    protein = protein_target(answers.weight_kg, answers.height_cm, answers.goal, answers.lifts_weights)
+    split = split_macros(kcal, protein.grams, answers.weight_kg, answers.cardio_hours, answers.fewer)
+    return TargetEstimate(
+        mifflin_kcal=None,
+        resting_kcal=None,
+        maintenance_kcal=None,
+        deficit_kcal=None,
+        cardio_kcal=None,
         kcal=kcal,
         protein_g=protein.grams,
         protein_g_per_kg=protein.g_per_kg,
@@ -228,5 +264,5 @@ class MacroConstraintError(Exception):
         super().__init__(
             f"{kcal} kcal with {protein_g} g of protein and at least {min_carb_g} g of carbs leave "
             f"{self.fat_g} g of fat ({self.fat_pct} % of the kcal), under the {MIN_FAT_PCT} % minimum: "
-            "fat is not forced, a smaller deficit is needed"
+            "fat is not forced, more kcal are needed (e.g. a smaller deficit)"
         )

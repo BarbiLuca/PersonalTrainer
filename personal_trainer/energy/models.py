@@ -53,6 +53,20 @@ FewerMacro = Literal["carbs", "fat"]
 
 
 @dataclass(frozen=True)
+class MacroAnswers:
+    """The answers rules 3, 5 and 6 take: what ``pt goals estimate --kcal`` and ``--maintenance`` need
+    besides the given number (and the sex, for the floor of ``--maintenance``)."""
+
+    height_cm: float
+    weight_kg: float
+    goal: Goal
+    lifts_weights: bool
+    # Hours of cardio per week: only the carb minimum of rule 6 reads them here.
+    cardio_hours: float = 0
+    fewer: FewerMacro | None = None
+
+
+@dataclass(frozen=True)
 class TargetAnswers:
     """The interview answers a first target is estimated from (``pt goals estimate``)."""
 
@@ -74,17 +88,25 @@ class TargetAnswers:
     met: float | None = None
     fewer: FewerMacro | None = None
 
+    @property
+    def macro_answers(self) -> MacroAnswers:
+        """The part of the answers rules 3, 5 and 6 take."""
+        return MacroAnswers(self.height_cm, self.weight_kg, self.goal, self.lifts_weights, self.cardio_hours, self.fewer)
+
 
 @dataclass(frozen=True)
 class TargetEstimate:
-    """A first daily target and the numbers of each step; energies in kcal per day."""
+    """A daily target and the numbers of each step; energies in kcal per day. A step is
+    ``None`` in the modes that skip it: from a given maintenance (steps 1, 2 and 4) or from
+    given kcal (steps 1 to 4)."""
 
-    mifflin_kcal: int
-    resting_kcal: int
-    maintenance_kcal: int
-    deficit_kcal: int
+    mifflin_kcal: int | None
+    resting_kcal: int | None
+    # Computed in steps 1-2, or the maintenance given.
+    maintenance_kcal: int | None
+    deficit_kcal: int | None
     # Added to every day: 0 with cardio on Garmin or no cardio.
-    cardio_kcal: int
+    cardio_kcal: int | None
     kcal: int
     protein_g: int
     protein_g_per_kg: float
