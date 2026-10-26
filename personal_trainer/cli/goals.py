@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import date
 
 from personal_trainer.cli import yazio
@@ -37,6 +37,7 @@ from personal_trainer.energy.target import (
     MacroConstraintError,
     estimate_target,
 )
+from personal_trainer.yazio.models import DailyGoals
 from personal_trainer.yazio.service import YazioService
 
 PAL_VALUES = (1.4, 1.5, 1.6, 1.7)
@@ -206,12 +207,13 @@ def run_goals_set(args: argparse.Namespace, service: YazioService) -> int:
     """
     day = args.day or date.today()
     current = service.daily_goals(day)
-    new = {"kcal": args.kcal, "protein_g": args.protein, "carb_g": args.carb, "fat_g": args.fat}
-    print(render_grid(["goal", "current", "new"], [[name, cell(getattr(current, name)), str(value)] for name, value in new.items()]))
+    new = DailyGoals(day, args.kcal, args.protein, args.carb, args.fat)
+    names = [f.name for f in fields(DailyGoals) if f.name != "day"]
+    print(render_grid(["goal", "current", "new"], [[name, cell(getattr(current, name)), cell(getattr(new, name))] for name in names]))
     if args.dry_run:
         print(f"Dry run: nothing written. Without --dry-run these goals apply from {day} on.")
         return 0
-    service.set_goals(day, args.kcal, args.protein, args.carb, args.fat)
+    service.set_goals(new)
     print(f"Goals set in YAZIO from {day} on.")
     return 0
 

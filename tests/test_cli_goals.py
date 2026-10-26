@@ -129,8 +129,8 @@ class FakeGoalsService:
         self.read_days.append(day)
         return DailyGoals(day, 1900, 170, 166, None)
 
-    def set_goals(self, day, kcal, protein_g, carb_g, fat_g):
-        self.writes.append((day, kcal, protein_g, carb_g, fat_g))
+    def set_goals(self, goals):
+        self.writes.append(goals)
 
 
 SET = ["goals", "set", "--kcal", "1968", "--protein", "161", "--carb", "215", "--fat", "66", "--date", "2026-10-27"]
@@ -161,7 +161,7 @@ def test_goals_set_writes_the_four_goals_from_the_day(capsys):
 
     assert run_set(SET, service) == 0
 
-    assert service.writes == [(date(2026, 10, 27), 1968, 161, 215, 66)]
+    assert service.writes == [DailyGoals(date(2026, 10, 27), 1968, 161, 215, 66)]
     assert "Goals set in YAZIO from 2026-10-27 on." in capsys.readouterr().out
 
 
@@ -178,7 +178,7 @@ def test_goals_set_takes_the_date_given_and_otherwise_today(argv, day):
     assert build_parser().parse_args(argv).day == day
 
 
-def test_main_routes_goals_set_to_the_yazio_service(monkeypatch, capsys):
+def test_main_routes_goals_set_to_the_yazio_service(monkeypatch):
     from personal_trainer.cli import yazio as yazio_cli
 
     service = FakeGoalsService()
@@ -186,10 +186,10 @@ def test_main_routes_goals_set_to_the_yazio_service(monkeypatch, capsys):
 
     assert main(SET[:-2]) == 0
 
-    assert service.writes == [(date.today(), 1968, 161, 215, 66)]
+    assert service.writes == [DailyGoals(date.today(), 1968, 161, 215, 66)]
 
 
-def test_goals_set_rejects_a_goal_not_above_zero(capsys):
+def test_goals_set_rejects_a_goal_not_above_zero():
     with pytest.raises(SystemExit) as exit_info:
         build_parser().parse_args([*SET, "--fat", "0"])
 
