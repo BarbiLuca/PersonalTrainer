@@ -45,7 +45,7 @@ def add_command(
     @param sub: Subparsers of the parent command.
     @param name: Command name.
     @param help_text: One-paragraph description, shown in the parent's list and in the command's help.
-    @param example: Example command line(s), without the leading indent; ``None`` for a command with subcommands.
+    @param example: Example command line(s), without the leading indent; ``None`` for a command that only groups subcommands.
     @return: The command's parser.
     """
     return sub.add_parser(
@@ -104,6 +104,22 @@ def positive_int(value: str) -> int:
         raise argparse.ArgumentTypeError(f"{value!r} is not a whole number") from exc
     if number < 1:
         raise argparse.ArgumentTypeError(f"must be 1 or more, got {number}")
+    return number
+
+
+def positive_float(value: str) -> float:
+    """Parse a number above 0; used as an argparse ``type``, so errors exit with code 2.
+
+    @param value: The number as typed.
+    @return: The number.
+    @throws argparse.ArgumentTypeError: Not a number, or 0 or less.
+    """
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a number") from exc
+    if not number > 0:
+        raise argparse.ArgumentTypeError(f"must be above 0, got {value}")
     return number
 
 

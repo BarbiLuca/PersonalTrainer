@@ -86,6 +86,18 @@ class DailyGoals:
             fat_g=_round_or_none(goals.get("nutrient.fat")),
         )
 
+    def to_api(self) -> dict[str, float]:
+        """The ``/user/goals`` keys of the four goals, the reverse of ``from_api``; weight, steps and water are left out.
+
+        @return: Map with ``energy.energy`` and the three ``nutrient.*`` keys.
+        @throws ValueError: A goal is ``None``: there is nothing to write for it.
+        """
+        values = {"energy.energy": self.kcal, "nutrient.protein": self.protein_g, "nutrient.carb": self.carb_g, "nutrient.fat": self.fat_g}
+        missing = sorted(key for key, value in values.items() if value is None)
+        if missing:
+            raise ValueError(f"No value for the goals {missing}")
+        return {key: value for key, value in values.items() if value is not None}
+
 
 @dataclass(frozen=True)
 class MealEntry:

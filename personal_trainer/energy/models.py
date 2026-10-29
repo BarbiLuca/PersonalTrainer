@@ -1,11 +1,12 @@
-"""Results of ``EnergyBalanceService``: one row per week, plus the inputs a reader must see."""
+"""Results of ``EnergyBalanceService`` (one row per week, plus the inputs a reader must see) and of the first-target estimate."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
-from personal_trainer.garmin.models import UserProfile
+from personal_trainer.garmin.models import Sex, UserProfile
 
 
 @dataclass(frozen=True)
@@ -44,3 +45,74 @@ class EnergyTrend:
     incomplete_days: list[date]
     # Days of activities Garmin gives no resting share for: their energy is left out.
     activities_without_active_kcal: list[date]
+
+
+Goal = Literal["lose", "maintain"]
+# What the person would rather eat less of; it moves the fat share inside its band.
+FewerMacro = Literal["carbs", "fat"]
+
+
+@dataclass(frozen=True)
+class MacroAnswers:
+    """The answers rules 3, 5 and 6 take: what ``pt goals estimate --kcal`` and ``--maintenance`` need
+    besides the given number (and the sex, for the floor of ``--maintenance``)."""
+
+    height_cm: float
+    weight_kg: float
+    goal: Goal
+    lifts_weights: bool
+    # Hours of cardio per week: only the carb minimum of rule 6 reads them here.
+    cardio_hours: float = 0
+    fewer: FewerMacro | None = None
+
+
+@dataclass(frozen=True)
+class TargetAnswers:
+    """The interview answers a first target is estimated from (``pt goals estimate``)."""
+
+    sex: Sex
+    age: int
+    height_cm: float
+    weight_kg: float
+    # Physical activity level without exercise: 1.4, 1.5, 1.6 or 1.7.
+    pal: float
+    goal: Goal
+    lifts_weights: bool
+    # Hours of cardio per week, whatever records it.
+    cardio_hours: float = 0
+    # Cardio recorded on Garmin: nothing is added, the cardio goal of each cardio day covers it.
+    cardio_on_garmin: bool = False
+    # Daily mean of the active kcal of the last 4 weeks, read in the app of a device pt cannot read.
+    device_kcal_per_day: float | None = None
+    # MET of the cardio (Compendium of Physical Activities), for cardio no device records.
+    met: float | None = None
+    fewer: FewerMacro | None = None
+
+    @property
+    def macro_answers(self) -> MacroAnswers:
+        """The part of the answers rules 3, 5 and 6 take."""
+        return MacroAnswers(self.height_cm, self.weight_kg, self.goal, self.lifts_weights, self.cardio_hours, self.fewer)
+
+
+@dataclass(frozen=True)
+class TargetEstimate:
+    """A daily target and the numbers of each step; energies in kcal per day. A step is
+    ``None`` in the modes that skip it: from a given maintenance (steps 1, 2 and 4) or from
+    given kcal (steps 1 to 4)."""
+
+    mifflin_kcal: int | None
+    resting_kcal: int | None
+    # Computed in steps 1-2, or the maintenance given.
+    maintenance_kcal: int | None
+    deficit_kcal: int | None
+    # Added to every day: 0 with cardio on Garmin or no cardio.
+    cardio_kcal: int | None
+    kcal: int
+    protein_g: int
+    protein_g_per_kg: float
+    # Body weight, or the weight at BMI 25 from BMI 30 up.
+    protein_weight_kg: float
+    fat_g: int
+    fat_pct: int
+    carb_g: int
+    min_carb_g: int

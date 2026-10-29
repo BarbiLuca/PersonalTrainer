@@ -101,6 +101,16 @@ class YazioService:
         """
         return DailyGoals.from_api(day, self._client.get_goals(day))
 
+    def set_goals(self, goals: DailyGoals) -> None:
+        """Change the kcal and macro goals in the app from ``goals.day`` on; weight, steps and water stay as they are.
+
+        @param goals: The new goals and the first day they apply to.
+        @throws ValueError: A goal is ``None``.
+        @throws YazioAuthError: If the client is not logged in.
+        @throws YazioError: The write failed.
+        """
+        self._client.update_goals(goals.day, goals.to_api())
+
     def search_products(
         self, query: str, settings: YazioSearchSettings, with_eans: bool = False
     ) -> list[ProductCandidate]:

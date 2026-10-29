@@ -26,10 +26,10 @@ clone's own files and the Grocy pantry up to date (step 7).
   goals.
 - Every food rule (fixed snacks, weekly dinners, minimum portions, whole items) comes from
   the person's memories and `plan_inputs.yaml`, read in step 2. This skill holds none.
-- **Ride day**, **rest-day goals** and **ride goal** are defined in
-  `.claude/skills/ride-goal.md`, read in step 2. The person confirms the ride in step 3,
-  step 2 finds the rate; when the ride goal applies, its kcal and carb goals hold from
-  step 4 to step 6.
+- **Cardio day**, **rest-day goals** and **cardio goal** are defined in
+  `.claude/skills/ride-goal.md`, read in step 2. Step 2 finds the rate, the person
+  confirms the session in step 3; when the cardio goal applies, its kcal and carb goals
+  hold from step 4 to step 6.
 - A **supplement** is an entry of `supplements` in `plan_inputs.yaml` (its fields are
   described in `plan_inputs.example.yaml`). It is **due** on `D` when its `months` hold
   `D`'s month (no `months`: every month) and the diary of `D` does not already hold its
@@ -37,6 +37,11 @@ clone's own files and the Grocy pantry up to date (step 7).
   whose name is that supplement counts the same; when you cannot tell, ask in step 3.
   A due supplement is a food of the plan: it
   is written to the diary with the rest, and its kcal and macros count in every total.
+- The **onboarding block** is the `onboarding` key of `plan_inputs.yaml` (its fields are
+  described in `plan_inputs.example.yaml`), written for a person whose diary is still
+  empty. It is **active** on `D` when `D` is not after its `until`. A **declared food**
+  is an entry of its `declared_foods`. An absent or inactive block plays no part: every
+  step runs on the diary alone. The block stays as written, after `until` too.
 
 ## 1. Pick the day
 
@@ -80,13 +85,17 @@ Done when the person has confirmed the day and answered for every past-time empt
 
 Read all of these before asking anything:
 
-- The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`).
-- `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`. The due
-  supplements come from `supplements` and the diary of `D` read in step 1.
+- The documents `PROFILE.md` says to read first (goals document, `CONTEXT.md`). When
+  the goals document labels its target `stima` or `misurato <data>`, the step of
+  `.claude/skills/target-check.md` that is due by its dates ("The goals document") is
+  proposed before step 3; a goals document without either label gets no proposal.
+- `plan_inputs.yaml`: `diet_rules`, `training_schedule`, `supplements`, and the
+  onboarding block when the file has one. The due supplements come from `supplements`
+  and the diary of `D` read in step 1.
 - The pantry: `pt grocy sync`, then `pt grocy list --json` (every product, those at 0 g
   included), so the grams are those left after the foods logged so far. The products at
   home are the `always_home` ones and those with grams above 0. A product at 0 g is a
-  food not at home now ("Pantry" in `CLAUDE.md`): a usual food whose `food_id` is the
+  food not at home now ("Pantry" in `CLAUDE.md`): a usual or declared food whose id is the
   `yazio_id` of such a product stays out of the plan, unless answer 3 names it at home
   (step 7 loads its grams) or it is bought at Coop (answer 4). A sync line with missing
   grams makes that product **short**: Grocy held less than the diary, so its grams are
@@ -99,9 +108,9 @@ Read all of these before asking anything:
   quick entries and the supplements, which enter the plan only as due supplements.
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
   document gives a different rest-day kcal, say so and ask which one holds: a YAZIO goal
-  already raised for the ride would count the ride twice.
-- `.claude/skills/ride-goal.md`, in full. On a ride day only, its inputs: the goals
-  document's ride-day rule and the recent rides, with its rates.
+  already raised for the session would count the session twice.
+- `.claude/skills/ride-goal.md`, in full. On a cardio day only, its inputs: the goals
+  document's cardio-day rule and the recent sessions of the same kind, with its rates.
 
 A usual food's values are those of `foods usual`: kcal and macros per its `per` (100 g,
 100 ml, or 1 portion for recipes with real portions), with `typical_amount` its usual
@@ -111,16 +120,21 @@ needs no values here: it goes in `PLAN.json`, and the dry run of step 4 counts i
 YAZIO. Without a `yazio_id` or without `grams`, its values are unknown: step 4 counts it as 0 kcal and says so,
 with no label question (a dose weighs a few grams), and step 6 reads the real totals.
 
-Done when you can state: the remaining budget (goals minus the defined slots, for kcal,
+Done when you can state: the due step of `target-check.md`, or none (no label, or no
+date passed); the remaining budget (goals minus the defined slots, for kcal,
 protein, carbs, fat); every usual food with its `food_id`, `per` and values, and the ones
-at 0 g in Grocy; every opened package with its `opened_grams` (above 0) and
+at 0 g in Grocy; whether the onboarding block is active on `D` (absent, active, or
+inactive since `until`) and, when active, every declared food with its slot and its
+`yazio_id` or no id, the ones at 0 g in Grocy, and the `meal_split`; every opened
+package with its `opened_grams` (above 0) and
 `opened_best_before_date`; every product at home, `always_home` or with its
 grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
-its empty slots), and which of those hinge on a fact no file or command shows. On a ride
-day also, per `.claude/skills/ride-goal.md`: the ride-day rule, the number of rides
-kept, the two rates and the typical start time, or why there is no rate.
+its empty slots), and which of those hinge on a fact no file or command shows. On a
+cardio day also, per `.claude/skills/ride-goal.md`: the cardio-day rule, the kind of
+session and the number of sessions kept, the two rates and the typical start time, or
+why there is no rate.
 
 ## 3. Ask, once
 
@@ -138,8 +152,9 @@ One message, numbered, these five items:
 
 Then, numbered on from 6 with no gap, only the conditional items that apply:
 
-- **Ride day**: is the ride confirmed, and how many km or how long is it planned? Name
-  the session as `training_schedule` writes it.
+- **Cardio day** with a rate from step 2: is the session confirmed, and how many km or
+  how long is it planned? Name the session as `training_schedule` writes it. Without a
+  rate there is no item: the rest-day goals hold whatever the answer.
 - **Unreadable fact**: one item per fixed rule from step 2 that applies to `D` and hinges
   on a fact no file or command shows, typically what is at home today, or a rule that
   says to ask (e.g. a rule that adds an ingredient "when there is some": "is there
@@ -151,17 +166,20 @@ Then, numbered on from 6 with no gap, only the conditional items that apply:
 No other items. Meals out are the person's to mention when they happen. After the
 answers, go straight to step 4. Ask a second question only when an answer leaves a real
 doubt that changes the plan (e.g. a named food that matches two diary products, or a
-confirmed ride with neither km nor time).
+confirmed session with neither km nor time).
 
 ## 4. Build and present the plan
 
 - **Foods**: usual foods (not those at 0 g in Grocy, step 2), products at home (one with
-  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3, and
-  catalogue products when answer 4 is yes. A food's YAZIO id is its `food_id` in the
-  diary or the `yazio_id` of its product. A food with an id that is not a usual food
-  (e.g. a product at home not eaten in the 28 days) takes its values from `pt yazio
-  product <id>`, or `pt yazio recipe <id>` for a recipe. A **no-id food** has neither: a named food never logged, or a
-  catalogue product not yet bought. It enters the plan like the others and the person
+  grams at most those grams; a short one at most what the person said is left), the foods the person named in step 3,
+  catalogue products when answer 4 is yes, and, while the onboarding block is active,
+  the declared foods (not those at 0 g in Grocy), a pool like the usual foods: each
+  enters only in its `slot`. A food's YAZIO id
+  is its `food_id` in the diary, the `yazio_id` of its product, or the `yazio_id` of its
+  declared food. A food with an id that is not a usual food
+  (e.g. a product at home not eaten in the 28 days, a declared food not logged yet) takes its values from `pt yazio
+  product <id>`, or `pt yazio recipe <id>` for a recipe. A **no-id food** has neither: a named food never logged, a
+  declared food without `yazio_id`, or a catalogue product not yet bought. It enters the plan like the others and the person
   adds it in the app as a product in step 5, so the diary holds the real food, never a
   quick entry. Its values per 100 g come from its catalogue row, a product `description`, the
   package label, or, for a variable-weight catalogue product only, the CREA tables (see
@@ -190,9 +208,9 @@ confirmed ride with neither km nor time).
   a search without bounds. A catalogue product that is already a
   usual food or a product takes that food's id. Exit code 1 from either command
   (catalogue never synced): say so and plan without the catalogue.
-- **Ride day**: the kcal and macro goals, and the slots around the ride, as
-  `.claude/skills/ride-goal.md` says ("Goals", "Around the ride"), with the ride and
-  start time the person gave in step 3.
+- **Cardio goal** (when it applies): the kcal and macro goals, and the slots around the
+  session, as `.claude/skills/ride-goal.md` says ("Goals", "Around the session"), with
+  the session and start time the person gave in step 3.
 - **Supplements**: every due supplement goes in the plan with its `grams`. Its slot:
   - `breakfast`, `lunch`, `snack` or `dinner`: that slot when the plan fills it;
     otherwise (the slot is defined, or eaten) the first planned slot by `MEAL_TIMES`;
@@ -204,6 +222,12 @@ confirmed ride with neither km nor time).
   logs that dose in the app.
 - **Targets**: close the day on the goals with the remaining budget. Kcal as close to the
   goal as the foods allow, protein at or above the goal, carbs and fat near their goals.
+  While the onboarding block is active, its `meal_split` guides how the remaining budget
+  is divided among the slots the plan fills: each takes its percentage, rescaled so the
+  percentages of those slots add up to 100 (with breakfast defined, lunch 35, snack 10
+  and dinner 35 become 43.75, 12.5 and 43.75 % of what is left). A slot eaten and not
+  logged yet first takes its percentage of the goals out of the remaining budget, as its
+  estimate. A guide, not a bound: the day still closes on the goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
@@ -240,7 +264,7 @@ A supplement's row gives its `dose` next to the grams; when its `slot` names a s
 it sits in another one, the row says why. Under the tables, one line names the
 supplements not due on `D` and why, when there are any.
 
-When the ride goal applies, show the table of "Numbers to show" in
+When the cardio goal applies, show the table of "Numbers to show" in
 `.claude/skills/ride-goal.md` before the totals.
 
 When the plan opens a package, show its absorption check before the totals, one row per
@@ -262,7 +286,7 @@ apply:
 
 - one row per no-id food, with its values from the source above, and the day and left
   rows again with those rows added: no-id foods are not in `PLAN.json`;
-- when the ride goal applies, the goal and left rows again with the kcal and carb goals
+- when the cardio goal applies, the goal and left rows again with the kcal and carb goals
   of step 4 instead of the YAZIO ones.
 
 For each goal the day misses, name it and by how much.
@@ -323,15 +347,18 @@ person says to leave one out; a food left out makes the day incomplete.
 
 Read the day back: `pt intake --from D --to D --json`. Show the real totals against the
 goals in the rows of the step 4 table (day, goals, left; kcal, protein, carbs, fat),
-flagging an incomplete day. When the ride goal applies, the kcal and carb goals are those from step 4, not the
-YAZIO goals `intake` prints. Correcting the plan after the ride with its real active kcal is not part of this
+flagging an incomplete day. When the cardio goal applies, the kcal and carb goals are those from step 4, not the
+YAZIO goals `intake` prints. Correcting the plan after the session with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
 entries (see "Giving diet advice", rule 7, in `CLAUDE.md`).
 
 ## 7. Update the clone's files
 
 These files (git-ignored) and the Grocy pantry belong to the person; the session's answers decide every
-change. Ask, in one message, only what applies:
+change. Edit `plan_inputs.yaml` lines in place, never by loading and dumping it with a
+YAML parser: the file's comments and `>-` blocks stay as they are. In a git worktree it
+is a symlink, which Edit refuses: edit the path `realpath plan_inputs.yaml` prints.
+Ask, in one message, only what applies:
 
 - For each package the written plan opens: what the label says about keeping after
   opening and the printed date, plus the grams in the package when step 4 did not get
@@ -344,8 +371,8 @@ change. Ask, in one message, only what applies:
   included), what rules 2 to 4 of "Pantry" in `CLAUDE.md` need and the session did not
   give: the grams (or packages and grams per package) and, for a perishable, the printed
   date, when the diary or the YAZIO product does not give them; for a food Grocy lacks,
-  where it is kept when unsure, and whether it is always rebought or shared with the
-  household (`always_home`).
+  where it is kept when unsure, and whether it is always rebought or eaten by the family
+  too (`always_home`, "Pantry").
 - For each preference you cannot place as stable or momentary (see below): does it hold
   always or only today?
 
@@ -385,20 +412,31 @@ Then apply the answers:
   `supplements` entry, `yazio` (the name `meals` shows), `yazio_id` (the `food_id` read
   in step 5) and `grams` (the `amount` of that entry), so the next plan writes it with
   `diary write`. Its other fields stay as they are.
-- **Memories**: a **stable preference** stated during the session becomes a memory of the
-  clone: a general rule or a lasting correction (a portion too small, a food they never
-  eat, how they like a dish cooked), the same kind as the food memories read in step 2. A
-  **momentary preference** stays in this session: today's craving, what is at home today,
-  today's time to cook. Save as Claude Code's memory instructions say, updating the memory
-  that already covers it rather than adding a second one.
+- **Diet rules**: a **stable preference** stated during the session becomes an entry of
+  `diet_rules` in `plan_inputs.yaml`: a general rule or a lasting correction (a portion
+  too small, a food they never eat, how they like a dish cooked), the same kind as the
+  food rules read in step 2. A **momentary preference** stays in this session: today's
+  craving, what is at home today, today's time to cook. Write the entry so:
+  - one entry, one idea, free text in Italian, ending with the day it was said, in the
+    form the file already uses: `(deciso 2026-10-22)`;
+  - an entry holding a rule reference (e.g. `(P3, report 2026-10-12)`) is changed or
+    dropped as `.claude/skills/adopt-report/adopted-rules-by-hand.md` says
+    ("Nutritionist" in `CLAUDE.md`);
+  - any other entry that already covers the subject is rewritten, its date replaced
+    with today's, so the subject keeps one entry;
+  - a preference that corrects a rule held in a memory read in step 2 (e.g. a gnocchi
+    portion): the corrected rule becomes the `diet_rules` entry and that memory is
+    deleted, both its file and its line in `MEMORY.md`, so the rule lives in one place.
+    The memory folder is outside the sandbox's writable paths: delete with the sandbox
+    disabled.
 
 Close with what changed: packages opened with `stock open` (grams, use-by) and those to
 open in Grocy on a later `D`; Grocy products created (name, id, location, `always_home`);
 grams loaded with `stock add` and grams recounted with `stock set`, per product; YAZIO
-ids given to products; supplements given their YAZIO product; memories saved or updated;
-or "nothing to update". Done when every package opened today is open in Grocy, every
-later one is in the close message, every thrown-away package is out of Grocy, every food the person
-named at home is a Grocy product with its grams (or `always_home`), every count,
-purchase and finished food of the session is in Grocy, every supplement logged in step 5
-has its `yazio_id` and `grams`, every stable preference is saved, and the person has
-seen that list.
+ids given to products; supplements given their YAZIO product; `diet_rules` entries added
+or rewritten, and the memories they replaced; or "nothing to update". Done when every
+package opened today is open in Grocy, every later one is in the close message, every
+thrown-away package is out of Grocy, every food the person named at home is a Grocy
+product with its grams (or `always_home`), every count, purchase and finished food of the session is in Grocy, every supplement logged in step 5
+has its `yazio_id` and `grams`, every stable preference is a `diet_rules` entry, every
+memory it corrected is deleted, and the person has seen that list.

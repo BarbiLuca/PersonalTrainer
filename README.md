@@ -26,7 +26,8 @@ table, and answers. It can also write a planned day of meals into your YAZIO dia
 `/plan-menu domani` (or `oggi`, a weekday, a date) and Claude Code plans the empty meals
 of that day and writes them after your ok. Afterwards it records in the Grocy pantry the
 packages the plan opens and the foods you say you have at home (new products, purchases
-and recounts, in grams), and the lasting preferences you mention as memories. About once a month, `/nutritionist` (optionally
+and recounts, in grams); the lasting preferences you mention become rules in `diet_rules`
+of `plan_inputs.yaml`. About once a month, `/nutritionist` (optionally
 with a period, `YYYY-MM-DD YYYY-MM-DD`; empty means the 28 days ending yesterday)
 reviews your real diet against sports-nutrition research and writes a report: numbered
 proposals, each with its source and evidence level, in `docs/nutrition/reports/`. From
@@ -125,30 +126,23 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 |---|---|
 | `.env`, `.garmin_tokens/` | Your credentials and Garmin session |
 | `personal_trainer.db` | Tape measurements, the catalogue copy, the Hevy routine backups |
-| `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md` |
-| `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
+| `PROFILE.md` | Who you are, for the advisor (see below); imported by `CLAUDE.md`. Template in `PROFILE.example.md` |
+| `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements, the `onboarding` block of a new person's first 28 days (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
-`PROFILE.md` has no template. `CLAUDE.md` says that where the two disagree, `PROFILE.md`
-wins, so this is where you correct anything in the shared rules that does not fit you.
-Short facts, one per line, each with the date you stated it, work best. Useful sections:
+`PROFILE.md` follows the template `PROFILE.example.md`: eight sections, each with a
+comment on what it holds. It holds facts, which change how your data is read; rules, which change what
+goes into a plan, go in `diet_rules` of `plan_inputs.yaml`. `CLAUDE.md` says that where
+the two disagree, `PROFILE.md` wins, so this is where you correct anything in the shared
+rules that does not fit you.
 
-- **Body**: sex, birth date, height, resting heart rate. `trend` reads sex, birth date
-  and height from your Garmin profile for the resting-energy formula, and weight and
-  body fat from the scale: keep the Garmin profile current.
-- **Devices**: which watch, scale and bike computer you use, and which data is therefore
-  missing (e.g. no Garmin watch means no Garmin sleep or steps).
-- **Training**: sports, how often, typical duration and kcal of a session.
-- **Goal**: what you want (lose fat, gain muscle, an event), with or without a deadline.
-- **Food habits**: intolerances, excluded foods, whether you weigh food raw or cooked,
-  how you log your own recipes in YAZIO (see "Limits", `meals`), planned free meals.
-- **Health**: injuries or conditions the plans must respect.
-- **Data history**: from which date your YAZIO diary and other logs are reliable, so
-  older junk data is ignored.
-
-The first time, you can ask Claude Code to interview you and write `PROFILE.md` for you.
+`/onboarding`, typed in Claude Code, is the way to start: it reads what your accounts
+already hold, interviews you on the rest and writes your personal files, `PROFILE.md`
+last. It does not compute the first target yet: the YAZIO goals stay as they are until
+that phase is added. A `PROFILE.md` makes the clone configured, and `/onboarding` stops
+on a configured clone: copy the template by hand only if you will not run the interview.
 
 ## Usage
 
@@ -208,6 +202,21 @@ pt() {
 # supplements of plan_inputs.yaml are left out
 .venv/bin/python -m personal_trainer.cli meals slots [--days 28] [--exclude FOOD_ID ...] [--json]
 .venv/bin/python -m personal_trainer.cli goals --date 2026-10-09    # kcal, protein, carb, fat goals set in the app
+# First target of a person without diary history (/onboarding), from the interview answers,
+# with the steps of the calculation; calls no service. Cardio on Garmin gives the rest-day
+# target (a cardio day takes its cardio goal); --device-kcal-per-day and --met add cardio to
+# every day. Exits with code 6 when 20 % fat still leaves fewer carbs than the minimum,
+# naming the least kcal where the macros fit and the maintenance
+.venv/bin/python -m personal_trainer.cli goals estimate --sex male --age 43 --height 185 --weight 89.2 --pal 1.4 --goal lose [--weights] [--cardio-hours 3 --cardio-garmin|--device-kcal-per-day N|--met M] [--fewer carbs|fat] [--json]
+# The same rules from a given number (target-check.md): --maintenance N, a goal change,
+# takes the deficit off N and computes protein and macros; --kcal N, the measurement and
+# the reviews, keeps N and computes only protein and macros, on the mean weight of the
+# last week. Neither takes --age, --pal or a cardio source; --kcal takes no --sex either
+.venv/bin/python -m personal_trainer.cli goals estimate --maintenance 1750 --sex female --height 165 --weight 63.5 --goal lose [--weights] [--cardio-hours 2] [--fewer carbs|fat] [--json]
+.venv/bin/python -m personal_trainer.cli goals estimate --kcal 1900 --height 185 --weight 88.4 --goal lose [--weights] [--cardio-hours 3] [--fewer carbs|fat] [--json]
+# Write kcal and macro goals to YAZIO from --date (default today) on; weight, steps and
+# water goals stay as they are. --dry-run prints current and new goals and writes nothing
+.venv/bin/python -m personal_trainer.cli goals set --kcal 1968 --protein 161 --carb 215 --fat 66 [--date 2026-10-27] [--dry-run]
 # Usual foods: every product and recipe of the last 28 days (--days), one row each, quick
 # entries and the supplements of plan_inputs.yaml left out; typical amount, values per
 # 100 g/ml (per portion for recipes with real portions), slots, last day, share of the kcal
@@ -386,8 +395,9 @@ PubMed, not its publication date: back-to-back ranges then neither miss nor repe
 article. The query texts, and how many articles they found per month, are in
 `personal_trainer/pubmed/service.py`; a month gives a few dozen articles.
 
-Some functions have no CLI command and are used by Claude Code from Python: reading and
-changing the YAZIO daily goals (`YazioClient.get_goals`, `update_goals`).
+Some functions have no CLI command and are used by Claude Code from Python: changing the
+YAZIO weight, steps and water goals (`YazioClient.update_goals`; `goals set` covers kcal
+and macros).
 
 `hevy routine set` exists because `PUT /v1/routines/{id}` replaces the whole routine: a
 payload built by hand that forgets a field (a note, `superset_id`, `rep_range`,
@@ -408,6 +418,27 @@ clone. The CLI reads `.env` and the
 database from the folder of the code it runs, so run it from the person's own clone (with
 a `pt` function per person, if you use one). `CLAUDE.md` is shared: change it in one
 clone, commit, and `git pull` in the others.
+
+Adding a person:
+
+1. Clone the repo into a folder of its own (e.g. `~/PersonalTrainer-<name>`).
+2. Follow "Setup" there with the person's own Garmin and YAZIO accounts, and the same
+   Grocy as the other clones (same `GROCY_URL`).
+3. Start Claude Code in that folder and type `/onboarding`. Run it from the main clone,
+   never from a git worktree: a worktree shares the personal files of the clone it
+   belongs to, so the interview would write over that person's YAZIO goals.
+
+**Shared Grocy.** The household has one pantry, and every clone's `grocy sync` takes its
+own diary off the same stock. Two faults are accepted: a **double deduction** (food
+eaten before a count in one clone comes off again at another clone's next sync) and the
+**same grams promised twice** (plans written ahead in two clones count on the same
+food). A count at home with `grocy stock set` corrects both. Rules and an example are in
+`CLAUDE.md`, "Pantry".
+
+**Memories.** Claude Code saves its memories under the folder path of the clone
+(`~/.claude/projects/<path>/memory/`): a moved or renamed clone no longer sees them,
+and a new clone starts without any. Stable preferences (foods not eaten, fixed foods, portions)
+therefore go in `diet_rules` of `plan_inputs.yaml`, which moves with the clone.
 
 ## Limits
 
@@ -461,7 +492,8 @@ personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
-                    grocy; trend for Garmin and YAZIO together) registers its commands and prints
+                    grocy; trend for Garmin and YAZIO together; goals for `goals estimate`, which
+                    calls no service, and `goals set`) registers its commands and prints
                     their output, common.py holds the shared helpers (tables, JSON, date range,
                     exit codes)
   config.py         .env loading and validation
@@ -470,7 +502,8 @@ personal_trainer/
   garmin/  hevy/  technogym/  yazio/   client.py + service.py (+ models.py); hevy/ also routines.py
                     (safe routine edits) and backups.py (SQLite routine backups)
   energy/           EnergyBalanceService: weekly weight and energy balance from the Garmin and
-                    YAZIO services (`trend`)
+                    YAZIO services (`trend`); target.py: the first target's rules as pure
+                    functions (`goals estimate`)
   measurements/     SQLite repository for tape-measure readings
   easycoop/         catalogue client, models, sync service and SQLite repository
   pubmed/           E-utilities client, feed models, service with the six area queries
@@ -478,7 +511,7 @@ personal_trainer/
                     recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report, /onboarding), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
@@ -512,6 +545,8 @@ from the fixture CLI, MCP off and that allow-list, not from the sandbox. Run it 
 `claude` writes under `~/.claude`. Each run costs about $0.35-0.50 (Opus,
 2026-10-17); `--max-budget-usd` caps one run. With 10 runs per arm only large gaps
 (10/10 against 5/10) are a signal. Scenarios and graders: `evals/claude_md/scenarios.py`.
+Before a run, its folder gets a manifest of the checkout (`tools/manifest.json`, a hash per
+file), so a grader can tell that a run changed no file.
 
 ## Worktrees
 

@@ -16,7 +16,8 @@ If `PROFILE.md` is missing, this clone is not set up for anyone yet: ask before 
 advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 
 - `plan_inputs.yaml`, filled in by hand: weekly training schedule, `diet_rules`,
-  `training_rules`, `supplements`. Its rules override the defaults of this file. Read
+  `training_rules`, `supplements`, and for a person onboarded in the last 28 days the
+  `onboarding` block (`/plan-menu`). Its rules override the defaults of this file. Read
   `diet_rules` and `supplements` before any advice ("Giving diet advice", rule 1), and
   the whole file before building or changing a meal plan or a training plan. Each
   supplement has its daily `dose`, diary `slot` and `months`, so `/plan-menu` writes it
@@ -61,7 +62,14 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 - **YAZIO** (food diary): `intake` (kcal and macros per day, kcal goal), `meals` (food by
   food, per-meal totals, ids on each line), `goals` (kcal and macro goals of a day);
   `intake` and `meals` take `--from D [--to D]`, `goals` takes `--date D`; all take
-  `--json`. `meals --food ID|TEXT --meal M` keeps one food or
+  `--json`. `goals estimate` computes the first target (kcal and macros, with its steps)
+  of a person without diary history from the `/onboarding` answers; it calls no service
+  and exits with code 6 when the macros cannot hold together (a smaller deficit is needed;
+  it prints the least kcal where they fit and the maintenance).
+  `goals set --kcal N --protein G --carb G --fat G [--date D] [--dry-run]` writes the kcal
+  and macro goals from D (default today) on, weight, steps and water left as they are;
+  `--dry-run` prints current and new and writes nothing: run it first and show the person.
+  `meals --food ID|TEXT --meal M` keeps one food or
   slot, `--sum` adds them up (e.g. the grams of a food since a day). `meals slots
   [--exclude FOOD_ID ...]` gives the slot medians of the last 28 days up to yesterday,
   the supplements left out. `foods usual` lists the usual foods (rule 6): one row per
@@ -69,8 +77,8 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   `food_id` a plan takes. How to read it: "Giving diet advice", rule 7. With `--json`,
   `entry_id` is the diary entry, `food_id` the product or recipe (`null` for quick
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
-  shown in grams like a product. `YazioClient.get_goals` / `update_goals` read and change
-  the in-app goals (kcal, macros, weight, steps); `YazioClient.get_exercises` reads the
+  shown in grams like a product. The weight, steps and water goals change only with
+  `YazioClient.update_goals`; `YazioClient.get_exercises` reads the
   steps YAZIO receives from the phone. A product or recipe by id (`food_id`, or
   `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
   and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
@@ -120,7 +128,9 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
 1. Before answering, run `trend`, pull the last 14 days of `activities`, and read
    `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
    respects them, a quick question as much as a meal plan. Advice written without
-   fresh data is a guess: say so if the fetch fails.
+   fresh data is a guess: say so if the fetch fails. When the goals document labels
+   its target `stima` or `misurato <data>`, propose first the step that is due
+   (`.claude/skills/target-check.md`, "The goals document").
 2. Reason on 7-day averages, the weeks of `trend`. Daily weigh-ins swing about 1 kg
    with water; a single day proves nothing.
 3. Show the energy math of `trend`, never redone by hand: resting energy
@@ -129,12 +139,13 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
    estimated from intake and the one implied by the weight trend. Numbers in a short
    table, with the assumptions `trend` prints under its own.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change
-   in real meals, what to eat around rides. Ride days and rest days differ.
+   in real meals, what to eat around cardio sessions. Cardio days and rest days differ.
 5. Flag anything that needs a doctor (loss above ~1% body weight per week,
    dizziness, persistent fatigue) rather than adjusting the plan around it.
 6. Pick the foods by the kind of plan. A **meal plan** (the default, e.g. "fammi il
    piano alimentare per oggi") uses only usual foods (foods and recipes in the YAZIO
-   diary of the last 28 days, quick entries left out: `pt foods usual`) and what the pantry ("Pantry") and
+   diary of the last 28 days, quick entries left out: `pt foods usual`), the declared
+   foods of an active `onboarding` block (`/plan-menu`) and what the pantry ("Pantry") and
    the person say is at home. A **shopping plan** may use any catalogue product; make
    one only when the person says they are going shopping or asks to optimise cost.
    When unsure which, ask "devi andare a fare la spesa?". A `/chef` Recipe is always a
@@ -188,16 +199,23 @@ first.
    records: Grocy sets the use-by to the earlier of the printed date and that day + N,
    and keeps N on the product for its next package. If the label says nothing, pick a
    cautious standard value and say which. GRAMS leaves out what Grocy will never take off
-   the package:
-   - a product that keeps a quantity: the package grams minus the diary grams of it a
-     sync already took off (`diary write` syncs today's entries at once, eaten or not):
-     they came off the closed stock;
+   the package, whichever diary holds it:
+   - a product that keeps a quantity: after this clone's sync ("Pantry", rule 1), the
+     closed grams in Grocy (`grams` − `opened_grams`) minus the grams of the packages
+     still sealed at home. The closed grams already miss what every synced diary took
+     off (`diary write` syncs today's entries at once, eaten or not); a diary synced
+     later takes its grams off the opened ones first. A result of 0 or less means Grocy
+     holds too little: count the product first ("Pantry", rule 4);
    - an `always_home` product: the package grams minus what was eaten from it on days
-     before the one recorded (`pt meals --food <yazio_id> --from <first day of the
-     package> --to <day before> --sum`); the sync takes off the entries from that day on.
+     before the one recorded, in every diary. This person's grams: `pt meals --food
+     <yazio_id> --from <first day of the package> --to <day before> --sum`. For a
+     package opened on an earlier day, ask whether another person with a diary ate from
+     it, and for the grams the same command gives in their clone; an unknown answer
+     counts as 0, and a count corrects it later ("Pantry", rule 4). The syncs of every
+     clone take off the entries from the recorded day on.
 
-   A food the household eats from too (e.g. chickpeas the family finishes) stays out of
-   Grocy's opened packages: its grams would drift.
+   A food the family ("Pantry") eats from too (e.g. chickpeas the family finishes) stays
+   out of Grocy's opened packages: its grams would drift.
 3. Before planning any meal, read the pantry after its sync ("Pantry", rule 1): products
    with `opened_grams` above 0 are constraints of the plan, nearest
    `opened_best_before_date` first. When the diary does not settle what is left (food
@@ -208,17 +226,19 @@ first.
 
 ## Pantry
 
-The **pantry** (dispensa) is the person's Grocy instance: one **product** per food at
-home, with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `description`
-(rule 6). A product is one of two kinds:
+The **pantry** (dispensa) is the household's Grocy instance, shared by the clones of
+every person with a diary: each clone's `grocy sync` takes its own diary off the same
+stock. In the Grocy rules the **family** is whoever eats from the pantry without a YAZIO
+diary of their own (e.g. a guest). The pantry holds one **product** per food at home,
+with `yazio` and `yazio_id` (its YAZIO product), a `location` and a `description` (rule
+6). A product is one of two kinds:
 
-- `always_home` true ("Sempre in casa" in Grocy): always rebought, or shared with the
-  household. It keeps no quantity (`grams` is `null`): a plan counts on it every day.
-  A food the rest of the household eats too (e.g. protein powder shared with a partner)
-  is `always_home`, since its package also shrinks with doses that are not in this
-  person's diary and counted grams would drift. Ask how much is left when a plan needs
-  it and it may be running out. Grocy holds only its open package, from `grocy stock
-  open` until it is finished ("Opened packages").
+- `always_home` true ("Sempre in casa" in Grocy): always rebought, or eaten by the
+  family too, whose doses no diary holds, so counted grams would drift. A food only
+  people with a diary eat can keep grams. It keeps no quantity (`grams` is `null`): a
+  plan counts on it every day. Ask how much is left when a plan needs it and it may be
+  running out. Grocy holds only its open package, from `grocy stock open` until it is
+  finished, and only for a food the family does not eat ("Opened packages").
 - `always_home` false: `grams` in stock and the nearest `best_before_date`
   (`2999-12-31` means it never expires). Plan it only while `grams` is above 0. At 0 g
   the product stays in Grocy, as a food not at home now.
@@ -229,19 +249,33 @@ window whose `food_id` is the `yazio_id` of a product not `always_home`, or of a
 `always_home` one with an open package from its `opened_on` day; recipes, quick entries
 and plans written ahead for later days are left out (README, "Usage").
 
+Every product at home is open to every person's plan: a person who keeps a product for
+themselves has it excluded in the `diet_rules` of the others. A product changes kind
+(`always_home` or grams) only when the household decides, e.g. at its next purchase.
+Two faults of the shared stock are accepted and corrected with a count (rule 4):
+
+- **double deduction**: a count records as eaten only the diary entries of the clone
+  that counts, so another clone's entries not synced yet come off again at its next
+  sync. Example: one person logs 100 g of Ricottine Light, another counts the 440 g left
+  at home that evening, the next day the first person's sync takes off the 100 g and
+  Grocy shows 340 g with 440 g at home.
+- **same grams promised twice**: two plans written ahead, in two clones, count on the
+  same grams.
+
 1. Before any advice that uses the pantry, a meal plan included, run `pt grocy sync`,
    then read `pt grocy list --json`: the grams left are Grocy's after that sync. A sync
    line with missing grams means Grocy held less than the diary: ask the person to count
    that food. When the sync fails, say the grams may be stale. Products with a real
    `best_before_date` are constraints of the plan, nearest date first. `/nutritionist`
-   reads the list without a sync: it writes nothing.
+   reads the list without a sync: it writes nothing. So does `/onboarding` until its
+   phase 10, the first sync of a new clone.
 2. A food the person names at home that Grocy lacks becomes a product. First look it up
    with `grocy list --search NAME` (a list read with `--at-home` leaves out the products
    at 0 g): a product already there takes only its grams, as in rule 3. Otherwise `grocy
    product add`, with the location where it is kept (names as `grocy list` shows them; ask when
-   unsure), `--always-home` for a food always rebought or shared, and its YAZIO product
-   when the diary has it. A food with a barcode (EAN) on its package takes `--ean`
-   instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
+   unsure), `--always-home` for a food always rebought or eaten by the family too, and
+   its YAZIO product when the diary has it. A food with a barcode (EAN) on its package
+   takes `--ean` instead of the YAZIO product. An EAN neither YAZIO nor the catalogue has (the command
    says so and exits with code 2): add the food without `--ean`. Then load its grams as
    in rule 3.
 3. A purchase: `grocy stock add ID GRAMS`, in grams (drained weight for cans, the grams
@@ -249,9 +283,10 @@ and plans written ahead for later days are left out (README, "Usage").
    package grams and, for perishables, the printed date when the diary or YAZIO product
    does not give them.
 4. A count at home ("restano 2 scatolette"), or a food finished or thrown away (0):
-   `grocy stock set ID GRAMS`. It takes every diary entry of that product in the sync
-   window as already eaten, so when today's diary holds a portion of it not eaten yet (a
-   plan written ahead), pass the counted grams minus that portion. An `always_home`
+   `grocy stock set ID GRAMS`. It takes every entry of that product in this clone's
+   diary of the sync window as already eaten, so pass the counted grams minus the
+   portions of it written ahead and not eaten yet: today's in this diary, and, asked,
+   those another person wrote with `diary write` (its sync already took them off). An `always_home`
    product is counted only while a package of it is open, and only that package.
 5. A product without `yazio_id` (created by the person in Grocy, or by `--ean` for an
    EAN YAZIO lacks) gets it from the diary at the first chance: `grocy product update

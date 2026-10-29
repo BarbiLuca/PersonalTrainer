@@ -15,7 +15,7 @@ You fix nothing yourself: you return a verdict and the reasons, and the Chef cor
 The Chef gives you, in the prompt:
 
 - the day and the meal **slot** (`breakfast`, `lunch`, `snack`, `dinner`), and whether
-  the day's goals are the rest-day goals or the ride goal;
+  the day's goals are the rest-day goals or the cardio goal;
 - the **slot budget**: what the day leaves for that slot, for kcal, protein, carbs and
   fat, with its terms: the day's goals, minus the slots already logged, minus the fixed
   foods still to eat in other slots, minus the estimate of each other empty slot;

@@ -34,8 +34,14 @@ _Avoid_: Nutritionist analysis (the Nutritionist is the monthly diet review)
 
 **Usual food**:
 A product or YAZIO recipe in the diary of the last 28 days, quick entries and
-supplements left out. The only foods a meal plan may use besides those at home.
+supplements left out. With the declared foods, the only foods a meal plan may use
+besides those at home.
 _Avoid_: habitual food, frequent food
+
+**Declared food**:
+A food named in the `/onboarding` interview, written in the `onboarding` block of
+`plan_inputs.yaml`, that counts as a usual food until the block's `until`.
+_Avoid_: onboarding food, starter food
 
 **Fixed food**:
 A food the person eats in the same meal slot every day (e.g. the evening apple).
@@ -49,10 +55,52 @@ The median daily total of one meal slot over the complete days of the 28 up to
 yesterday, fixed foods and supplements left out; a complete day with the slot empty counts 0. `pt meals
 slots` computes it.
 
+## Goals
+
+**Cardio day**:
+A day whose `training_schedule` holds a cardio session: an outdoor ride, a trainer
+session or a run. Defined in `.claude/skills/ride-goal.md`.
+_Avoid_: ride day (the Nutritionist's ride day is a past day with a Garmin ride, a
+different thing), training day (a gym-only day is not one)
+
+**Cardio goal**:
+The kcal and carb goals of a cardio day when its session raises them. Computed as
+`.claude/skills/ride-goal.md` says.
+_Avoid_: ride goal
+
+**Estimated target**:
+The daily kcal and macro goals in YAZIO computed by `/onboarding` (`pt goals estimate`),
+before the first measurement; its goals document labels it `stima`. "Target" means
+those daily goals in YAZIO, never an outcome goal (a weight, a waist).
+_Avoid_: estimate (alone: it is also the output of `pt goals estimate`)
+
+**Measured target**:
+The same daily goals after the first measurement, corrected with the balance implied by
+the weight trend (`.claude/skills/target-check.md`); its goals document labels it
+`misurato <data>`. "Target" means the daily goals in YAZIO, never an outcome goal.
+_Avoid_: real target, true maintenance
+
 ## Pantry
+
+**Pantry**:
+The household's Grocy instance: one for the whole household, shared by every person's
+clone.
+_Avoid_: the person's pantry, dispensa della persona
+
+**Family**:
+In the pantry rules, whoever eats from the pantry without a YAZIO diary of their own
+(e.g. a guest). A food the family eats too is `always_home`.
+_Avoid_: household (a wider term: everyone at home, with a diary or not)
 
 **Opened package**:
 A package of a pantry product that has been opened, recorded in Grocy with `grocy stock
 open`: it keeps its own, earlier use-by date and is eaten before the closed ones. An
 `always_home` product is in Grocy only while a package of it is open.
 _Avoid_: open item, opened perishable
+
+## Clones
+
+**Configured clone**:
+A clone of the repo with `PROFILE.md`, the file that says whom it belongs to. Without
+it, no advice is given, and `/onboarding` may run.
+_Avoid_: set-up clone, clone with a profile

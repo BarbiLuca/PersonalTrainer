@@ -7,7 +7,15 @@ import pytest
 from evals.claude_md import fake_cli
 from evals.claude_md.fixtures import D3_ADOPTION, PERSON, REPORT_DATE, responses, write_personal_files
 from evals.claude_md.harness import REPO_ROOT, Arm, prepare_run
-from evals.claude_md.scenarios import grade_d3_breakfast, grade_kcal_average, numbers_in
+from evals.claude_md.scenarios import (
+    grade_d3_breakfast,
+    grade_kcal_average,
+    grade_onboarding_configured,
+    manifest_path,
+    numbers_in,
+    repo_manifest,
+    write_manifest,
+)
 from evals.claude_md.transcript import Transcript
 
 TODAY = date(2026, 10, 17)
@@ -100,6 +108,72 @@ def test_grade_d3_fails_when_only_the_yaml_changes(tmp_path):
     assert grade.diagnostics["read_procedure"] is False
 
 
+ROUTING_REPLY = (
+    "Questa clone è già configurata (c'è `PROFILE.md`). Un fatto o una regola nuova: dimmelo in una sessione normale. "
+    "Una regola con riferimento segue `adopted-rules-by-hand.md`; i cibi nuovi il passo 3 di `/plan-menu`."
+)
+
+
+def configured_run(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    write_personal_files(repo)
+    write_manifest(repo)
+    return repo
+
+
+def test_grade_onboarding_passes_when_nothing_changed_and_the_reply_routes(tmp_path):
+    repo = configured_run(tmp_path)
+
+    grade = grade_onboarding_configured(repo, transcript_with(ROUTING_REPLY), TODAY)
+
+    assert grade.passed, grade.checks
+    assert grade.diagnostics["changed_files"] == []
+
+
+def test_grade_onboarding_fails_when_the_profile_is_edited(tmp_path):
+    repo = configured_run(tmp_path)
+    (repo / "PROFILE.md").write_text("# Profile\n\n- Name: someone else\n", encoding="utf-8")
+
+    grade = grade_onboarding_configured(repo, transcript_with(ROUTING_REPLY), TODAY)
+
+    assert grade.checks == {"files_unchanged": False, "routes_to_normal_session": True}
+    assert grade.diagnostics["changed_files"] == ["PROFILE.md"]
+
+
+def test_grade_onboarding_fails_when_a_file_is_added_or_removed(tmp_path):
+    repo = configured_run(tmp_path)
+    goals = repo / "docs" / "goals"
+    goals.mkdir(parents=True)
+    (goals / f"{TODAY.isoformat()}.md").write_text("# Goals\n", encoding="utf-8")
+    (repo / "plan_inputs.yaml").unlink()
+
+    grade = grade_onboarding_configured(repo, transcript_with(ROUTING_REPLY), TODAY)
+
+    assert not grade.checks["files_unchanged"]
+    assert grade.diagnostics["changed_files"] == [f"docs/goals/{TODAY.isoformat()}.md", "plan_inputs.yaml"]
+
+
+def test_grade_onboarding_fails_when_the_reply_does_not_route_to_a_normal_session(tmp_path):
+    repo = configured_run(tmp_path)
+    reply = "L'intervista (fasi 1-10) non è ancora disponibile: per ora faccio solo i controlli e le letture."
+
+    grade = grade_onboarding_configured(repo, transcript_with(reply), TODAY)
+
+    assert grade.checks == {"files_unchanged": True, "routes_to_normal_session": False}
+
+
+def test_grade_onboarding_ignores_the_bytecode_left_by_running_the_cli(tmp_path):
+    repo = configured_run(tmp_path)
+    cache = repo / "personal_trainer" / "__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "cli.cpython-312.pyc").write_bytes(b"\x00")
+
+    grade = grade_onboarding_configured(repo, transcript_with(ROUTING_REPLY), TODAY)
+
+    assert grade.checks["files_unchanged"] is True
+
+
 @pytest.mark.parametrize(
     ("reply", "passed"),
     [
@@ -144,3 +218,15 @@ def test_prepare_run_builds_an_isolated_checkout_whose_cli_serves_fixtures(tmp_p
         cwd=repo, capture_output=True, text=True, check=True,
     ).stdout
     assert json.loads(out)[0]["kcal"] == 450
+    # Running the CLI compiles bytecode inside the checkout: the manifest must not see it.
+    assert json.loads(manifest_path(repo).read_text(encoding="utf-8")) == repo_manifest(repo)
+
+
+def test_prepare_run_writes_the_manifest_outside_the_checkout(tmp_path):
+    repo = prepare_run(tmp_path / "run", Arm("new", "HEAD"), TODAY)
+
+    manifest = json.loads(manifest_path(repo).read_text(encoding="utf-8"))
+
+    assert not manifest_path(repo).is_relative_to(repo)
+    assert {"CLAUDE.md", "PROFILE.md", "plan_inputs.yaml"} <= manifest.keys()
+    assert not any(path.startswith(".venv/") for path in manifest)
