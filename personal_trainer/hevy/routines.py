@@ -28,6 +28,20 @@ EXERCISE_READ_ONLY = frozenset({"index", "title"})
 SET_WRITABLE = ("type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range")
 SET_READ_ONLY = frozenset({"index"})
 
+# The set values each exercise template type takes; "reps" stands for the count and the
+# range. Types left out (floors_duration, steps_duration: they use custom_metric) are refused
+# by --template rather than guessed.
+SET_VALUES_BY_TYPE: dict[str, frozenset[str]] = {
+    "weight_reps": frozenset({"weight_kg", "reps"}),
+    "reps_only": frozenset({"reps"}),
+    "bodyweight_weighted": frozenset({"weight_kg", "reps"}),
+    "bodyweight_assisted": frozenset({"weight_kg", "reps"}),
+    "duration": frozenset({"duration_seconds"}),
+    "distance_duration": frozenset({"distance_meters", "duration_seconds"}),
+    "short_distance_weight": frozenset({"weight_kg", "distance_meters"}),
+}
+_SET_VALUE_FIELDS = ("weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric")
+
 # Sets that --weight and --reps leave alone: a warm-up is lighter than the working sets,
 # and so is a drop set by definition.
 UNTOUCHED_SET_TYPES = frozenset({"warmup", "dropset"})
@@ -49,17 +63,27 @@ class UnknownRoutineFieldError(RoutineEditError):
     """The GET holds a field this module does not know, so the PUT could lose it."""
 
 
+class TemplateNotFoundError(RoutineEditError):
+    """No exercise template of the Hevy catalogue, or more than one, matches the requested name."""
+
+
 @dataclass(frozen=True)
 class ExerciseChange:
     """What to change in one exercise; ``None`` leaves a field as it is.
 
-    Loads and repetitions apply to the working sets only: warm-up and drop sets keep theirs.
+    Loads, repetitions, distance and duration apply to the working sets only: warm-up and drop
+    sets keep theirs. ``template`` (id or title in the Hevy catalogue) replaces the exercise
+    with another one: position, rest, superset and sets stay, the set values the new type does
+    not take are cleared, and so is the old note unless ``notes`` gives a new one.
     """
 
     weight_kg: float | None = None
     reps: int | None = None
     rep_range: tuple[int, int] | None = None
     notes: str | None = None
+    template: str | None = None
+    distance_meters: int | None = None
+    duration_seconds: int | None = None
 
     def __post_init__(self) -> None:
         if self.reps is not None and self.rep_range is not None:
@@ -131,12 +155,19 @@ class RoutineEditor:
         @throws RoutineNotFoundError: If no routine, or more than one, has that title.
         @throws ExerciseNotFoundError: If no exercise, or more than one, matches.
         @throws UnknownRoutineFieldError: If the routine holds a field this module does not know.
+        @throws TemplateNotFoundError: If ``change.template`` matches no template, or more than one.
+        @throws RoutineEditError: If the new template's type is not handled, or cannot hold a value of ``change``.
         @throws HevyError: If a Hevy read or the write fails.
         @throws sqlite3.Error: If the backup cannot be written.
         """
         before = self.routine(title)
         after = copy.deepcopy(before)
-        _apply(_find_exercise(after, exercise), change)
+        target = _find_exercise(after, exercise)
+        if change.template is not None:
+            # Read only when needed: the catalogue is several pages (451 templates on 2026-11-07).
+            templates = HevyService(self._client).all_exercise_templates()
+            _replace(target, find_template(templates, change.template), change)
+        _apply(target, change)
         return self._write(before, after, dry_run)
 
     def restore(self, backup_id: int, dry_run: bool = False) -> RoutineEdit:
@@ -214,6 +245,52 @@ def _find_exercise(routine: dict[str, Any], name: str) -> dict[str, Any]:
     return matches[0]
 
 
+def find_template(templates: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    """The one exercise template a name picks: its id, else its whole title, else part of it.
+
+    @param templates: The Hevy catalogue (``HevyService.all_exercise_templates``).
+    @param name: Template id or title, ignoring case.
+    @return: The template object.
+    @throws TemplateNotFoundError: If no template, or more than one, matches.
+    """
+    wanted = name.strip().casefold()
+    by_id = [t for t in templates if (t.get("id") or "").casefold() == wanted]
+    exact = [t for t in templates if (t.get("title") or "").casefold() == wanted]
+    matches = by_id or exact or [t for t in templates if wanted in (t.get("title") or "").casefold()]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise TemplateNotFoundError(f"no exercise template matches {name!r}: give its title as Hevy shows it, or its id")
+    titles = sorted(str(t.get("title")) for t in matches)
+    shown = "; ".join(titles[:10]) + ("; ..." if len(titles) > 10 else "")
+    raise TemplateNotFoundError(f"more than one exercise template matches {name!r}: {shown}")
+
+
+def _replace(exercise: dict[str, Any], template: dict[str, Any], change: ExerciseChange) -> None:
+    title, kind = template.get("title"), template.get("type")
+    takes = SET_VALUES_BY_TYPE.get(str(kind))
+    if takes is None:
+        raise RoutineEditError(f"type {kind} of {title} is not handled by pt: replace it in the Hevy app")
+    asked = (
+        ("weight_kg", "weight", change.weight_kg),
+        ("reps", "reps", change.reps if change.reps is not None else change.rep_range),
+        ("distance_meters", "distance", change.distance_meters),
+        ("duration_seconds", "duration", change.duration_seconds),
+    )
+    for field, label, value in asked:
+        if value is not None and field not in takes:
+            raise RoutineEditError(f"{title} ({kind}) takes no {label}: nothing written")
+    exercise["exercise_template_id"] = template["id"]
+    exercise["title"] = title  # read-only in the PUT, set for the diff
+    exercise["notes"] = None  # the old note is about the old exercise; _apply sets a new one
+    for s in exercise.get("sets") or []:
+        for field in _SET_VALUE_FIELDS:
+            if field not in takes:
+                s[field] = None
+        if "reps" not in takes:
+            s.pop("rep_range", None)
+
+
 def _apply(exercise: dict[str, Any], change: ExerciseChange) -> None:
     if change.notes is not None:
         exercise["notes"] = change.notes or None
@@ -228,6 +305,10 @@ def _apply(exercise: dict[str, Any], change: ExerciseChange) -> None:
         if change.rep_range is not None:
             s["reps"] = None
             s["rep_range"] = {"start": change.rep_range[0], "end": change.rep_range[1]}
+        if change.distance_meters is not None:
+            s["distance_meters"] = change.distance_meters
+        if change.duration_seconds is not None:
+            s["duration_seconds"] = change.duration_seconds
 
 
 def _answered_routine(answer: Any) -> dict[str, Any] | None:
@@ -258,9 +339,12 @@ def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     for i in range(max(len(old_list), len(new_list))):
         old = old_list[i] if i < len(old_list) else None
         new = new_list[i] if i < len(new_list) else None
-        if old is None or new is None or old.get("exercise_template_id") != new.get("exercise_template_id"):
+        if old is None or new is None:
             lines.append(f"{i + 1}. {_title(old)} → {_title(new)}")
             continue
+        if old.get("exercise_template_id") != new.get("exercise_template_id"):
+            # A replaced exercise: its title line, then how its sets and note read now.
+            lines.append(f"{i + 1}. {_title(old)} → {_title(new)}")
         lines.extend(f"{new.get('title')}: {line}" for line in _exercise_diff(old, new))
     return lines
 
@@ -310,6 +394,8 @@ _SET_VIEWS: tuple[tuple[str, Callable[[dict[str, Any]], str], str], ...] = (
     ("sets", lambda s: str(s.get("type")), ""),
     ("weight", lambda s: _number(s.get("weight_kg")), " kg"),
     ("reps", set_target, ""),
+    ("distance", lambda s: _number(s.get("distance_meters")), " m"),
+    ("duration", lambda s: _number(s.get("duration_seconds")), " s"),
 )
 _EXERCISE_VIEWS: tuple[tuple[str, str, Callable[[Any], str]], ...] = (
     ("rest_seconds", "rest", str),

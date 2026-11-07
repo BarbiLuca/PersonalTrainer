@@ -205,10 +205,12 @@ pt() {
 .venv/bin/python -m personal_trainer.cli workouts --from 2026-09-01 [--source technogym] [--json]
 # Hevy routines: one routine with sets, loads, rep ranges, rest, supersets, notes
 .venv/bin/python -m personal_trainer.cli hevy routine show "Seduta B" [--json]
-# Change one exercise (part of its English title, or its position in `show`): load and reps
-# of the working sets (not warm-up or drop sets), the note. Backs the routine up, writes it whole, prints the diff
-# and the backup id; --dry-run prints the diff and writes nothing
+# Change one exercise (part of its English title, or its position in `show`): load, reps, distance and
+# duration of the working sets (not warm-up or drop sets), the note, or the exercise itself (--template, another
+# exercise of the Hevy catalogue). Backs the routine up, writes it whole, prints the diff and the backup id;
+# --dry-run prints the diff and writes nothing
 .venv/bin/python -m personal_trainer.cli hevy routine set "Seduta B" --exercise "incline bench" --weight 25 [--reps 6-8] [--note TEXT] [--dry-run]
+.venv/bin/python -m personal_trainer.cli hevy routine set "Seduta C - Corpo libero" --exercise "side plank" --template "suitcase carry" [--weight KG] [--distance M] [--duration S] [--dry-run]
 .venv/bin/python -m personal_trainer.cli hevy routine backups ["Seduta B"] [--json]
 # Put a backup back; the routine as it is now is backed up first
 .venv/bin/python -m personal_trainer.cli hevy routine restore ID [--dry-run]
@@ -432,6 +434,14 @@ and refuses to write when Hevy returns a field it does not know, since that fiel
 be lost. `--weight` and `--reps` never touch warm-up or drop sets. Hevy names the exercises of a
 routine in English ("Incline Bench Press (Dumbbell)") and those of a logged workout in the
 app's language, so `--exercise` takes the English name or the position.
+
+`--template` swaps the exercise for another of the Hevy catalogue (its id, its title or part
+of it), keeping position, rest, superset and the sets. Each template has a type that fixes
+which set values it takes (`SET_VALUES_BY_TYPE`): `weight_reps` load and reps, `reps_only`
+reps, `duration` seconds, `short_distance_weight` (a carry) load and metres. The swap clears
+the values the new type does not take and the old note, which is about the old exercise;
+an option the new type cannot hold, or a type pt does not handle (`floors_duration`,
+`steps_duration`), exits with code 2 before any write.
 
 ### Several people
 

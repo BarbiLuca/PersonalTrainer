@@ -89,12 +89,17 @@ def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
         "set",
         "Change one exercise of a routine and leave everything else as it is: read the routine from Hevy, change only "
         "the options given, back the routine up as it was, write the whole routine back (Hevy replaces it all), "
-        "print what changed and the backup id. --weight and --reps apply to the working sets, never to warm-up or drop sets. "
+        "print what changed and the backup id. --weight, --reps, --distance and --duration apply to the working sets, never to "
+        "warm-up or drop sets. --template replaces the exercise with another of the Hevy catalogue: position, rest, superset "
+        "and sets stay, the set values its type does not take are cleared (e.g. reps for a carry, which takes load and "
+        "distance), and so is the old note unless --note gives one; an option its type cannot hold, or a type pt does not "
+        "handle, exits with code 2. "
         "Writes by default; --dry-run prints the same changes and writes nothing. A routine or exercise that does not "
         "match (or matches twice), or a field of the routine pt does not know (it could be lost), exits with code 2 "
         "and writes nothing.",
         'pt hevy routine set "Seduta B" --exercise "incline bench" --weight 25 --dry-run\n'
-        '  pt hevy routine set "Seduta B" --exercise 3 --reps 8-10 --note "Uno scatto a 3x10."',
+        '  pt hevy routine set "Seduta B" --exercise 3 --reps 8-10 --note "Uno scatto a 3x10."\n'
+        '  pt hevy routine set "Seduta C - Corpo libero" --exercise "side plank" --template "suitcase carry" --distance 25 --dry-run',
     )
     change.add_argument("routine", metavar="ROUTINE", help="Routine title, ignoring case.")
     change.add_argument(
@@ -107,7 +112,16 @@ def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
     change.add_argument(
         "--reps", type=reps_target, help="Repetitions of every working set: a range START-END (e.g. 6-8) or a count (e.g. 12)."
     )
+    change.add_argument(
+        "--distance", type=positive_int, help="Distance in metres of every working set, for a carry or a walk, e.g. 25."
+    )
+    change.add_argument("--duration", type=positive_int, help="Duration in seconds of every working set, e.g. 40.")
     change.add_argument("--note", help="New note of the exercise, replacing the old one ('' removes it).")
+    change.add_argument(
+        "--template",
+        help="Replace the exercise with this one of the Hevy catalogue: its id, its title (ignoring case) or part of it, "
+        "e.g. 'Dumbbell Row'. A name that picks no template, or several, exits with code 2 and lists them.",
+    )
     change.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
     change.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_set))
 
@@ -149,6 +163,18 @@ def weight_kg(value: str) -> float:
     if kg < 0:
         raise argparse.ArgumentTypeError(f"{value!r} is below 0 kg")
     return kg
+
+
+def positive_int(value: str) -> int:
+    """Check a ``--distance`` or ``--duration``; used as an argparse ``type``, so a bad one exits with code 2.
+
+    @param value: A whole number as typed.
+    @return: The number.
+    @throws argparse.ArgumentTypeError: Not a whole number above 0.
+    """
+    if not value.strip().isdigit() or int(value) == 0:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number above 0")
+    return int(value)
 
 
 def reps_target(value: str) -> int | tuple[int, int]:
@@ -225,7 +251,8 @@ def run_routine_set(args: argparse.Namespace, editor: RoutineEditor) -> int:
 
     @param args: Parsed CLI arguments for the ``hevy routine set`` command.
     @param editor: Routine editor.
-    @return: Process exit code: 0, or 2 when the routine or exercise does not match or a field is unknown.
+    @return: Process exit code: 0, or 2 when the routine, exercise or template does not match, a field is unknown,
+        or the new template cannot hold a value asked.
     @throws UsageError: No change option given.
     @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
     @throws sqlite3.Error: The backup could not be written.
@@ -248,9 +275,17 @@ def exercise_change(args: argparse.Namespace) -> ExerciseChange:
     """
     reps = args.reps if isinstance(args.reps, int) else None
     rep_range = args.reps if isinstance(args.reps, tuple) else None
-    change = ExerciseChange(weight_kg=args.weight, reps=reps, rep_range=rep_range, notes=args.note)
+    change = ExerciseChange(
+        weight_kg=args.weight,
+        reps=reps,
+        rep_range=rep_range,
+        notes=args.note,
+        template=args.template,
+        distance_meters=args.distance,
+        duration_seconds=args.duration,
+    )
     if change.is_empty:
-        raise UsageError("give at least one of --weight, --reps, --note")
+        raise UsageError("give at least one of --weight, --reps, --distance, --duration, --note, --template")
     return change
 
 

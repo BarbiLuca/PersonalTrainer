@@ -293,3 +293,45 @@ def test_run_routine_set_dry_run_with_no_real_change_says_nothing_to_change(tmp_
     assert hevy_cli.run_routine_set(routine_args("set", "Seduta B", "--exercise", "4", "--weight", "24", "--dry-run"), editor) == 0
 
     assert capsys.readouterr().out.strip() == "Seduta B: nothing to change, nothing written."
+
+
+def test_run_routine_set_template_with_distance_prints_the_new_exercise(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args(
+        "set", "Seduta B", "--exercise", "4", "--template", "suitcase carry", "--distance", "25",
+        "--note", "Busto dritto.", "--dry-run",
+    )
+    assert hevy_cli.run_routine_set(args, editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, dry run (nothing written):",
+        "  4. Romanian Deadlift (Dumbbell) → Suitcase Carry (Dumbbell)",
+        "  Suitcase Carry (Dumbbell): reps 10-12/10-12/10-12 → -/-/-",
+        "  Suitcase Carry (Dumbbell): distance -/-/- → 25/25/25 m",
+        "  Suitcase Carry (Dumbbell): note 'Schiena neutra.' → 'Busto dritto.'",
+    ]
+    assert client.puts == []
+
+
+def test_run_routine_set_template_the_type_cannot_hold_exits_2(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args("set", "Seduta B", "--exercise", "4", "--template", "plank", "--reps", "8-12")
+    assert hevy_cli.run_routine_set(args, editor) == 2
+
+    assert "Plank (duration) takes no reps" in capsys.readouterr().err
+    assert client.puts == []
+
+
+def test_routine_set_maps_template_distance_and_duration_into_the_change():
+    args = routine_args("set", "Seduta B", "--exercise", "4", "--template", "Plank", "--distance", "25", "--duration", "40")
+
+    assert hevy_cli.exercise_change(args) == ExerciseChange(template="Plank", distance_meters=25, duration_seconds=40)
+
+
+@pytest.mark.parametrize("option", ["--distance", "--duration"])
+@pytest.mark.parametrize("value", ["0", "-5", "abc", "2.5"])
+def test_routine_set_rejects_bad_distance_and_duration(option, value):
+    with pytest.raises(SystemExit):
+        routine_args("set", "Seduta B", "--exercise", "4", option, value)

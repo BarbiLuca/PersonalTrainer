@@ -65,8 +65,9 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 - **Hevy** (gym sessions: exercises, sets with type and RPE, reps, loads, notes), the
   default source: `workouts --from D [--json]`. The programme is kept in Hevy as routines:
   `hevy routine show "Seduta B" [--json]` reads one; `hevy routine set "Seduta B" --exercise
-  NAME [--weight KG] [--reps 6-8] [--note TEXT] [--dry-run]` changes one exercise and
-  leaves the rest intact, never a script. `NAME` is part of the routine's English title as
+  NAME [--weight KG] [--reps 6-8] [--distance M] [--duration S] [--note TEXT] [--template
+  NAME] [--dry-run]` changes one exercise, or swaps it for another of the Hevy catalogue
+  (`--template`), and leaves the rest intact, never a script. `NAME` is part of the routine's English title as
   `show` prints it ("incline bench"; the workouts show Italian names) or its position. Run
   `--dry-run` first and show the person the diff. Every write prints the id of the backup
   of the routine as it was: `hevy routine backups [ROUTINE]`, `hevy routine restore ID`.
