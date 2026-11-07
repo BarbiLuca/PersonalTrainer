@@ -325,7 +325,8 @@ def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What differs between two versions of a routine, one line per exercise field.
 
     Exercises are compared by position; set values read set by set, e.g.
-    ``Incline Bench Press (Dumbbell): weight 24/24/22 → 25/25/25 kg``.
+    ``Incline Bench Press (Dumbbell): weight 24/24/22 → 25/25/25 kg``. A replaced exercise
+    (another template) gets a ``3. Old → New`` line, then the lines of its sets and note.
 
     @param before: Routine object before.
     @param after: Routine object after.
