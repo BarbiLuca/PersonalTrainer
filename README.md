@@ -53,6 +53,16 @@ writes it to the YAZIO diary, stores it as a Grocy recipe and creates the new
 ingredients in Grocy from their EAN. A question on technique alone ("a che temperatura
 cuocio il branzino?") gets a direct answer instead.
 
+When you sound discouraged by your results, worn down by the diet, guilty after a lapse
+or ready to quit or to cut harder ("la bilancia non si muove", "non ne posso più"),
+Claude Code loads `/mental-coach` (you can also type it). It screens first for what
+needs a doctor or a helpline, then reads your data, tells you whether the numbers show a
+real slowdown or water masking the loss, works the moment with techniques from
+behaviour-change research (sources and evidence levels in
+`.claude/skills/mental-coach/evidence.md`) and ends on one if-then plan in your words. It
+never changes your kcal: a diet change it finds worth weighing goes on the agenda of the
+monthly review. Each session is logged in `docs/coaching/log.md`.
+
 The repo holds only code and shared instructions. Everything about the person lives in
 git-ignored files that you create (see "Your personal files").
 
@@ -130,6 +140,7 @@ All git-ignored. The CLI works without them; the advisor needs at least `PROFILE
 | `plan_inputs.yaml` | Training week, meal-plan and training rules, supplements, the `onboarding` block of a new person's first 28 days (the foods at home are in Grocy). Rules adopted from a report end with a reference such as `(P3, report 2026-10-12)`. Template and comments in `plan_inputs.example.yaml` |
 | `personal_chef_resources.md` | Recipe sources validated by `/chef`, with what each is good for, and the rejected ones with the reason; kept by Claude, created on the first new source |
 | `docs/`, `CONTEXT.md` | Optional: longer goal documents, gym programme, your own vocabulary. Point to them from `PROFILE.md` |
+| `docs/coaching/log.md` | Written by `/mental-coach`: one entry per session (moment, data verdict, screening, review agenda, the if-then plan and its check date) |
 | `docs/nutrition/` | Written by `/nutritionist`: reports in `reports/`, research notes in `research/`, the source list `sources.md` (starts empty, filled run by run). `/adopt-report` adds to each report proposal its `Adoption` line: adopted, declined or open; the advisor updates its `changes:` when you change an adopted rule by hand |
 
 `PROFILE.md` follows the template `PROFILE.example.md`: eight sections, each with a
@@ -511,7 +522,7 @@ personal_trainer/
                     recipes),
                     stock service (purchase, recount, diary sync), pantry import from plan_inputs.yaml
                     and SQLite repository of the diary entries counted
-.claude/skills/     Claude Code project skills (/plan-menu, /chef, /nutritionist, /adopt-report, /onboarding), shared by every clone
+.claude/skills/     Claude Code project skills (/plan-menu, /chef, /mental-coach, /nutritionist, /adopt-report, /onboarding), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
 tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
