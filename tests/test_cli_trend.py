@@ -89,7 +89,12 @@ def test_run_trend_json_holds_the_weeks_and_the_assumptions(capsys):
     assert any("Mifflin-St Jeor" in note for note in data["notes"])
 
 
-def test_trend_with_from_after_to_is_a_usage_error(capsys):
+def test_trend_with_from_after_to_is_a_usage_error(capsys, monkeypatch):
+    from personal_trainer.cli import trend as trend_cli
+    from personal_trainer.config import YazioCardioSettings
+
+    # Not this machine's .env: the test must not depend on its YAZIO_CARDIO_TRAININGS.
+    monkeypatch.setattr(trend_cli, "load_yazio_cardio_settings", lambda: YazioCardioSettings.from_env({}))
     with pytest.raises(SystemExit) as exit_info:
         main(["trend", "--from", "2026-10-22", "--to", "2026-10-21"])
 

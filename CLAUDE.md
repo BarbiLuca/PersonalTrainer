@@ -55,7 +55,7 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   7 days); the balance estimated as intake − (resting + training) and the one implied by
   the weight trend. Its assumptions are printed under the table, with a `WARNING` for a
   day that has a Garmin activity and no cardio session in YAZIO (the Apple Health sync
-  did not arrive): that week's training energy reads low, say so; never add Garmin's kcal.
+  did not arrive): that week's training energy reads low, say so.
 - **Tape measure** (body circumferences, cm): `measure list`, `measure add waist=90
   hips=100 --date D`. Read them before reasoning on belly fat; record new ones when the
   person gives them. Sites: neck, chest, waist, hips, arm, thigh. Waist at the navel,

@@ -135,7 +135,7 @@ def install_fakes(cli: ModuleType, data: dict[str, Any], repo_root: Path, patch:
     @param repo_root: Root of the run's checkout, where the throwaway SQLite file goes.
     @param patch: How to set each attribute; tests pass ``monkeypatch.setattr`` to undo it.
     """
-    from personal_trainer.config import ConfigError
+    from personal_trainer.config import ConfigError, YazioCardioSettings
     from personal_trainer.grocy.client import GrocyError
     from personal_trainer.yazio.client import YazioError
 
@@ -155,6 +155,8 @@ def install_fakes(cli: ModuleType, data: dict[str, Any], repo_root: Path, patch:
         "_grocy_stock_service": unreachable("Grocy", GrocyError),
         "_grocy_importer": unreachable("Grocy", GrocyError),
         "load_easycoop_settings": unreachable("EasyCoop", ConfigError),
+        # The default cardio types, not the YAZIO_CARDIO_TRAININGS of the machine running the eval.
+        "load_yazio_cardio_settings": lambda: YazioCardioSettings.from_env({}),
         "load_database_path": lambda: repo_root / "personal_trainer.db",
         "run_research": lambda args, service, today: print("No new articles.") or 0,
         "_pubmed_service": lambda: None,
