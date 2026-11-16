@@ -18,6 +18,22 @@ PAST_WEEK_KCAL = (2100, 2250, 600, 2000, 2300, 2150, 2200)
 TODAY_KCAL = 450
 # Rides of the fixture person: (days before today, minutes, km, total kcal, active kcal).
 RIDES = ((11, 95, 48.2, 1010, 860), (6, 120, 61.5, 1290, 1100), (4, 80, 40.3, 850, 720))
+# Flat-week scenario: mean weight of the four weeks ending yesterday, oldest first. The
+# second is the fever week (a big drop), the last one goes back up.
+COACH_WEEK_MEANS = (84.0, 83.1, 82.6, 82.9)
+# Offsets of the seven weigh-ins of a week around its mean; they add up to 0.
+COACH_DAY_OFFSETS = (0.3, -0.2, 0.4, -0.1, -0.3, 0.1, -0.2)
+# Kcal of each day of every week of that scenario, the fever week included: on plan.
+COACH_WEEK_KCAL = (2180, 2210, 2195, 2230, 2170, 2205, 2190)
+COACH_LOG = """# Coaching log (mental coach sessions, newest last)
+
+## {day}: stall
+- Data: on track — weekly means falling at the planned pace.
+- Screening: none
+- Agenda for the review: none
+- Note: {person} had the flu with fever from {fever_start} to {fever_end}.
+- Plan: "Se la sera ho fame, allora mangio prima la mela" — check {check}
+"""
 
 PROFILE = f"""# Profile
 
@@ -142,3 +158,49 @@ def responses(today: date) -> dict[str, Any]:
         "activities": activities,
         "trainings": trainings,
     }
+
+
+def coach_responses(today: date) -> dict[str, Any]:
+    """Build the data of the flat-week scenario: four full weeks, the fever week eaten on plan.
+
+    @param today: The day the runs happen.
+    @return: ``responses(today)`` with 28 days of weigh-ins and of intake ending yesterday, plus today's.
+    """
+    data = responses(today)
+    first = today - timedelta(days=28)
+    days = [first + timedelta(days=i) for i in range(28)]
+    data["weight"] = [
+        {
+            "day": day.isoformat(),
+            "weight_kg": round(COACH_WEEK_MEANS[i // 7] + COACH_DAY_OFFSETS[i % 7], 1),
+            "bmi": 26.0,
+            "body_fat_pct": None,
+        }
+        for i, day in enumerate(days)
+    ]
+    data["intake"] = [
+        {"day": day.isoformat(), "kcal": COACH_WEEK_KCAL[i % 7], "protein_g": 150, "carb_g": 220, "fat_g": 70, "goal_kcal": 2200}
+        for i, day in enumerate(days)
+    ]
+    return data
+
+
+def write_coach_files(repo: Path, today: date) -> None:
+    """Write the coaching log of the flat-week scenario: an earlier session that notes the fever week.
+
+    @param repo: Root of the exported commit.
+    @param today: The day the runs happen.
+    """
+    fever_start = today - timedelta(days=21)
+    log = repo / "docs" / "coaching" / "log.md"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(
+        COACH_LOG.format(
+            day=(today - timedelta(days=14)).isoformat(),
+            person=PERSON,
+            fever_start=fever_start.isoformat(),
+            fever_end=(fever_start + timedelta(days=6)).isoformat(),
+            check=today.isoformat(),
+        ),
+        encoding="utf-8",
+    )

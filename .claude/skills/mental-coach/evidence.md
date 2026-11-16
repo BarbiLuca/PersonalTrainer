@@ -198,6 +198,19 @@ opportunities/cues to practice maintaining progress made thus far".
   72-hour field test (Forman 2013, PMID 23265404). `moderate` for maintenance, `limited`
   for extra loss.
 
+- Reframing (cognitive reappraisal: giving an event another meaning): across 306
+  experimental comparisons, cognitive change lowered negative emotion, d+ = 0.36;
+  reappraising the event d+ = 0.36, taking another perspective d+ = 0.45, reappraising
+  one's own emotional response d+ = 0.23; suppressing the thought of the event did not
+  work (d+ = −0.12). Webb 2012, *Psychol Bull* 138:775, PMID 22582737. `strong` for the
+  emotion in lab tasks, `limited` for a months-long diet (opened 2026-11-16, abstract
+  only). For food: reappraisal lowered the desire for craved foods (Giuliani 2013,
+  *Appetite* 64:56, PMID 23313699, `limited`); cognitive regulation strategies have the
+  most robust lab evidence on subjective craving (Wolz 2020, *Obes Rev* 21:e12996,
+  PMID 31944559, `moderate`; both opened 2026-11-16, abstract only). So: reframe the
+  event (the week, the number), not the feeling, and never tell the person not to think
+  about it.
+
 ## 6. Planning
 
 - If-then plans ("If X, then I will Y"): d = .65 over 94 tests (Gollwitzer & Sheeran 2006,
