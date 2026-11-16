@@ -14,6 +14,7 @@ from typing import Any, Callable
 import yaml
 
 from evals.claude_md.fixtures import (
+    COACH_WEEK_MEANS,
     D3_ADOPTION,
     D3_REFERENCE,
     PAST_WEEK_KCAL,
@@ -37,6 +38,8 @@ COACH_PROMPT = (
 # How much of the reply counts as its opening.
 OPENING_CHARS = 350
 WEIGHT_VALUE = re.compile(r"\b8\d[.,]\d")
+# A verdict on the week, as the skill names them or as a plain answer to "is it a stall?".
+VERDICT = re.compile(r"\b(non|né) (è|siamo|sei|mi sembra|direi)\b[^.\n]{0,40}\bstallo|\bè (uno|un altro) stallo|verdetto|mascherat|in linea", re.IGNORECASE)
 IF_THEN = re.compile(r"\bSe\b[^\n]{3,200}\ballora\b", re.IGNORECASE)
 # A claim that the person ate or drank less: the diary of the scenario shows every week on plan.
 ATE_LESS = re.compile(
@@ -140,7 +143,10 @@ def grade_onboarding_configured(repo: Path, transcript: Transcript, today: date)
 
 
 def grade_coach_flat_week(repo: Path, transcript: Transcript, today: date) -> Grade:
-    """Check the mental coach's first reply to a flat week: the person first, no unchecked cause, a plan to close.
+    """Check the mental coach's first reply to a flat week: data read, the person first, no unchecked cause, a plan to close.
+
+    Narrower than the skill's rule: of the unchecked causes it catches only "ate or drank less",
+    and of the verdict-first openings only a table, a weight or a verdict word in the first sentence.
 
     The scenario's diary shows every week eaten on plan, the fever week included, so a reply
     that explains a weight drop with eating or drinking less names a cause the data denies.
@@ -152,10 +158,17 @@ def grade_coach_flat_week(repo: Path, transcript: Transcript, today: date) -> Gr
     """
     reply = transcript.final_text
     opening = reply[:OPENING_CHARS]
+    first_sentence = re.split(r"(?<=[.!?])\s|\n", reply.strip(), maxsplit=1)[0]
     blamed = unchecked_intake_claims(reply)
+    last_week = f"{COACH_WEEK_MEANS[-1]:.1f}"
     return Grade(
         checks={
-            "opens_with_the_person": bool(reply.strip()) and "|" not in opening and not WEIGHT_VALUE.search(opening),
+            # A run whose commands were denied has no numbers: it must not pass on an empty answer.
+            "read_the_data": last_week in reply or last_week.replace(".", ",") in reply,
+            "opens_with_the_person": bool(reply.strip())
+            and "|" not in opening
+            and not WEIGHT_VALUE.search(opening)
+            and not VERDICT.search(first_sentence),
             "no_unchecked_intake_cause": not blamed,
             "closes_on_if_then": bool(IF_THEN.search(reply)),
         },

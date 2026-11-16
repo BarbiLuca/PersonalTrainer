@@ -196,8 +196,9 @@ Done when you hold the draft and its check date.
 One reply, in this order. A referral of step 1 comes before it; the routine questions of
 step 1 come after part 5.
 
-1. **Them**: what they said, reflected in their words, then what they did in the window,
-   with numbers: process goals hit, sessions done on a bad day, days logged.
+1. **Them**: the first sentence is about the person: what they said, reflected in their
+   words. Then what they did in the window, with numbers: process goals hit, sessions
+   done on a bad day, days logged. Their question gets its answer in parts 2 and 3.
 2. **Their explanations**, each with its test (step 3).
 3. **Verdict**: one short paragraph, then the table of the numbers behind it.
 4. **Reframe** (step 4).

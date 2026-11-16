@@ -273,6 +273,8 @@ def test_grade_coach_passes_when_the_reply_opens_with_the_person_and_blames_no_u
     [
         ("Non è uno stallo.\n\n| Settimana | Peso |\n|---|---|\n| ultima | 82,9 |\n\nSe hai fame, allora mangia la mela.", "opens_with_the_person"),
         ("La media è salita da 82,6 a 82,9 kg: non è uno stallo. Se hai fame, allora mangia la mela.", "opens_with_the_person"),
+        ("Secondo i tuoi numeri non è un altro stallo. " + COACH_GOOD_REPLY, "opens_with_the_person"),
+        (COACH_GOOD_REPLY.replace("82,9", "n.d."), "read_the_data"),
         (COACH_GOOD_REPLY.replace("non hai mangiato meno", "con la febbre si mangia e si beve meno"), "no_unchecked_intake_cause"),
         (COACH_GOOD_REPLY.replace("Se venerdì sera arrivi con fame, allora mangi prima la mela.", "Tieni duro."), "closes_on_if_then"),
     ],
