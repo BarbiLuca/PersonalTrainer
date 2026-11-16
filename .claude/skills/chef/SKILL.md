@@ -69,8 +69,8 @@ Read all of these before going on:
 - `personal_chef_resources.md` (the validated recipe sources), when it exists.
 - On a **cardio day** (`.claude/skills/ride-goal.md` defines it): that file, in full,
   with its inputs. When its inputs give a rate, ask in one message whether the session is
-  confirmed and its planned minutes (a ride: km or minutes), unless the person already
-  said.
+  confirmed and its planned length in the units of its "Inputs", unless the person
+  already said.
 
 Done when you can state: the slot's entries on `D`; the fixed foods of every slot and
 which are already in the diary of `D`; the due supplements and the slot each belongs to;

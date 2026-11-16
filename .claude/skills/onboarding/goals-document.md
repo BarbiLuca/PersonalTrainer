@@ -68,8 +68,8 @@ Prima misura: <O + 35>
   tokens of `training_schedule` (e.g. `indoor_bike, run`). Without one, leave the row out
   and write under the table: "No cardio-day rule: <the cardio is in every day's target, or
   there is no cardio>." A kind on another device or with no device never gets the row: its
-  kcal are in every day's number (or left out, phase 8), and `ride-goal.md` finds no Garmin
-  rate for it.
+  kcal are in every day's number (or left out, phase 8), so without the row
+  `ride-goal.md` adds no bonus on top of them.
 - **Dates**: `O` + 21 and `O` + 35, e.g. `.venv/bin/python -c "import datetime as d;
   print(d.date.fromisoformat('<O>') + d.timedelta(days=21))"`.
 - **A datum asked in place of Garmin** (sex, birth date, height, weight) says so in the

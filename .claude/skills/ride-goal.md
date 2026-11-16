@@ -34,16 +34,17 @@ On a cardio day only:
     `virtual_ride`), with `active_kcal` and `duration_min`. Use `active_kcal`, never
     `total_kcal`.
   - **Run**: YAZIO, `pt cardio-kcal --from ... --json`. Keep the `sessions` with
-    `training_type` `running` and `counted` `yes` (a duplicate is left out). None in 90
-    days: Garmin runs as above (e.g. `running`, `treadmill_running`, `trail_running`),
-    for a person whose runs reach Garmin and not YAZIO.
+    `training_type` `running` and `counted` `yes` (a duplicate is left out). No YAZIO run
+    in 90 days: the Garmin runs (e.g. `running`, `treadmill_running`, `trail_running`),
+    28 days widened to 90 as above, for a person whose runs reach Garmin and not YAZIO
+    (a Garmin watch without Apple Health).
 
-  Rides stay on Garmin by the person's choice (LB-116, 2026-11-16), an exception to "active
-  kcal only from YAZIO" of `CLAUDE.md`: that rule keeps the energy totals of `trend` and
-  the reviews on one source, while here one future session is estimated, and Garmin has
-  the km and every ride, where YAZIO misses some and gives other kcal for the same ride.
-- From the person: whether the session is confirmed, its planned minutes (for a ride, km
-  or minutes), and its start time when they give one.
+  Rides stay on Garmin (LB-116), an exception to "active kcal only from YAZIO" of
+  `CLAUDE.md`: that rule keeps the energy totals of `trend` and the reviews on one
+  source, while here one future session is estimated, and Garmin has the km and every
+  ride, where YAZIO misses some and gives other kcal for the same ride.
+- From the person: whether the session is confirmed, its planned length (a run: minutes;
+  a ride or trainer session: km or minutes), and its start time when they give one.
 
 ## Rates
 

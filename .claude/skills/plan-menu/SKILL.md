@@ -153,9 +153,9 @@ One message, numbered, these five items:
 Then, numbered on from 6 with no gap, only the conditional items that apply:
 
 - **Cardio day** with a rate from step 2: is the session confirmed, and how long is it
-  planned (a ride: how many km or how long)? Name the session as `training_schedule`
-  writes it. Without a
-  rate there is no item: the rest-day goals hold whatever the answer.
+  planned, in the units of `.claude/skills/ride-goal.md` ("Inputs")? Name the session
+  as `training_schedule` writes it. Without a rate there is no item: the rest-day goals
+  hold whatever the answer.
 - **Unreadable fact**: one item per fixed rule from step 2 that applies to `D` and hinges
   on a fact no file or command shows, typically what is at home today, or a rule that
   says to ask (e.g. a rule that adds an ingredient "when there is some": "is there
@@ -167,7 +167,7 @@ Then, numbered on from 6 with no gap, only the conditional items that apply:
 No other items. Meals out are the person's to mention when they happen. After the
 answers, go straight to step 4. Ask a second question only when an answer leaves a real
 doubt that changes the plan (e.g. a named food that matches two diary products, or a
-confirmed session with neither km nor time).
+confirmed session without a length in those units, such as a run given in km).
 
 ## 4. Build and present the plan
 
