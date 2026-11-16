@@ -2,6 +2,8 @@
 
 ``EnergyBalanceService`` is the one service built on other services instead of on a client:
 its numbers cross Garmin and YAZIO, and each source keeps its own parsing (README, "Structure").
+Training energy has one source, the cardio workouts YAZIO receives from Apple Health: Garmin
+activities are read only to warn about a session YAZIO lacks, never for their kcal (LB-121).
 """
 
 from __future__ import annotations
@@ -9,13 +11,13 @@ from __future__ import annotations
 import math
 import statistics
 from datetime import date, timedelta
-from typing import Sequence
+from typing import Collection, Sequence
 
 from personal_trainer.energy.models import EnergyTrend, WeekTrend
 from personal_trainer.garmin.models import Activity, Sex, UserProfile, WeighIn
 from personal_trainer.garmin.service import GarminService
-from personal_trainer.yazio.models import DailyIntake
-from personal_trainer.yazio.service import YazioService
+from personal_trainer.yazio.models import CardioLog, DailyIntake
+from personal_trainer.yazio.service import YazioService, cardio_log
 
 DAYS_PER_WEEK = 7
 # Energy of one kg of body weight change: Wishnofsky 1958 (3500 kcal per lb). It overstates
@@ -29,13 +31,15 @@ MIFFLIN_ST_JEOR_SEX_CONSTANT = {"male": 5, "female": -161}
 class EnergyBalanceService:
     """Weekly averages of weight, intake and energy use, from Garmin and the YAZIO diary."""
 
-    def __init__(self, garmin: GarminService, yazio: YazioService) -> None:
+    def __init__(self, garmin: GarminService, yazio: YazioService, cardio_types: Collection[str]) -> None:
         """
         @param garmin: Garmin service of a logged-in client (profile, weigh-ins, activities).
-        @param yazio: YAZIO service of a logged-in client (daily intake).
+        @param yazio: YAZIO service of a logged-in client (daily intake, workouts).
+        @param cardio_types: The YAZIO workout types whose active kcal count as training energy.
         """
         self._garmin = garmin
         self._yazio = yazio
+        self._cardio_types = tuple(cardio_types)
 
     def weekly_trend(self, start: date, end: date) -> EnergyTrend:
         """Seven-day weeks ending on ``end``, back to the one holding ``start``.
@@ -59,6 +63,7 @@ class EnergyBalanceService:
             self._garmin.weigh_ins(first, end),
             self._garmin.activities(first, end),
             self._yazio.daily_intake(first, end),
+            cardio_log(self._yazio.trainings(first, end), self._cardio_types),
         )
 
 
@@ -120,6 +125,7 @@ def energy_trend(
     weigh_ins: Sequence[WeighIn],
     activities: Sequence[Activity],
     intakes: Sequence[DailyIntake],
+    cardio: CardioLog,
 ) -> EnergyTrend:
     """Split the data of a period into weeks and average each one.
 
@@ -127,8 +133,10 @@ def energy_trend(
     @param age: Age used for resting energy in every week.
     @param weeks: ``(first day, last day)`` of each week, oldest first.
     @param weigh_ins: Weigh-ins of the period.
-    @param activities: Activities of the period.
+    @param activities: Garmin activities of the period: only their days are read, to list
+        the ones without a counted cardio session.
     @param intakes: Diary days of the period; days with nothing logged are absent.
+    @param cardio: The YAZIO workouts of the period, sorted by ``cardio_log``.
     @return: The weeks with what was left out.
     """
     rows: list[WeekTrend] = []
@@ -142,8 +150,8 @@ def energy_trend(
                 first,
                 last,
                 [w for w in weigh_ins if inside(w.day)],
-                [a for a in activities if inside(a.started_at.date())],
                 [i for i in intakes if inside(i.day)],
+                cardio.kcal(first, last),
                 previous,
             )
         )
@@ -152,7 +160,9 @@ def energy_trend(
         age=age,
         weeks=rows,
         incomplete_days=[i.day for i in intakes if not i.complete],
-        activities_without_active_kcal=[a.started_at.date() for a in activities if a.active_kcal is None],
+        cardio_types=list(cardio.cardio_types),
+        garmin_days_without_cardio=sorted({a.started_at.date() for a in activities} - {t.day for t in cardio.counted}),
+        duplicate_cardio_days=sorted({t.day for t in cardio.duplicates if t.training_type in cardio.cardio_types}),
     )
 
 
@@ -162,8 +172,8 @@ def _week(
     first: date,
     last: date,
     weigh_ins: Sequence[WeighIn],
-    activities: Sequence[Activity],
     intakes: Sequence[DailyIntake],
+    cardio_kcal: float,
     previous_weight_kg: float | None,
 ) -> WeekTrend:
     weight = statistics.fmean(w.weight_kg for w in weigh_ins) if weigh_ins else None
@@ -173,7 +183,7 @@ def _week(
     intake = round(statistics.fmean(complete)) if complete else None
     resting = None if weight is None else round(resting_kcal(profile, age, weight))
     # Rest days count as 0: the mean is over the 7 days, not over the activity days.
-    training = round(sum(a.active_kcal for a in activities if a.active_kcal is not None) / DAYS_PER_WEEK)
+    training = round(cardio_kcal / DAYS_PER_WEEK)
     shown_weight = None if weight is None else round(weight, 2)
     trend = None
     if shown_weight is not None and previous_weight_kg is not None:

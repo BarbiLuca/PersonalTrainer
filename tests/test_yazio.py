@@ -1258,3 +1258,129 @@ def test_service_slot_medians_reads_the_diary_of_the_range():
     medians = YazioService(client).slot_medians(day, day, excluded_food_ids={"pecan"})
     assert medians.complete_days == [day]
     assert [(s.meal, s.kcal) for s in medians.slots] == [("breakfast", 0), ("lunch", 0), ("snack", 0), ("dinner", 1100)]
+
+
+def training_row(started, name, minutes, energy):
+    return {
+        "id": "x", "note": None, "date": started, "name": name, "external_id": None, "energy": energy,
+        "distance": 0, "duration": minutes, "source": None, "gateway": "apple_health", "steps": 0,
+    }
+
+
+class ExercisesClient:
+    """One day's ``/user/exercises`` response per ISO day; a day without workouts has an empty ``training``."""
+
+    def __init__(self, days):
+        self._days, self.calls = days, []
+
+    def get_exercises(self, day):
+        self.calls.append(day)
+        activity = {"energy": 329.057, "distance": 8265, "duration": 0, "source": None, "gateway": "apple_health", "steps": 8847}
+        return {"training": self._days.get(day.isoformat(), []), "custom_training": [], "activity": activity}
+
+
+def test_trainings_reads_every_day_of_the_range_oldest_first_and_ignores_the_daily_activity():
+    from datetime import datetime
+
+    from personal_trainer.yazio.models import Training
+
+    client = ExercisesClient({
+        "2026-11-13": [training_row("2026-11-13 14:12:36", "running", 40, 452.747)],
+        "2026-11-11": [
+            training_row("2026-11-11 14:03:13", "strengthtraining", 43, 212.9285),
+            training_row("2026-11-11 07:55:05", "walking", 20, 59.4535),
+        ],
+    })
+
+    trainings = YazioService(client).trainings(date(2026, 11, 11), date(2026, 11, 13))
+
+    # 2026-11-12 has no workout: nothing for it, and its 329 kcal daily activity is never a training.
+    assert client.calls == [date(2026, 11, 11), date(2026, 11, 12), date(2026, 11, 13)]
+    assert trainings == [
+        Training(datetime(2026, 11, 11, 7, 55, 5), "walking", 20, 59.4535, "apple_health"),
+        Training(datetime(2026, 11, 11, 14, 3, 13), "strengthtraining", 43, 212.9285, "apple_health"),
+        Training(datetime(2026, 11, 13, 14, 12, 36), "running", 40, 452.747, "apple_health"),
+    ]
+    assert trainings[2].day == date(2026, 11, 13)
+
+
+def test_trainings_rejects_inverted_range():
+    with pytest.raises(ValueError):
+        YazioService(ExercisesClient({})).trainings(date(2026, 9, 2), date(2026, 9, 1))
+
+
+def _trainings(*rows):
+    from personal_trainer.yazio.models import Training
+
+    return [Training.from_api(training_row(*row)) for row in rows]
+
+
+def test_cardio_log_counts_only_the_cardio_types():
+    from personal_trainer.yazio.service import cardio_log
+
+    run, ride, gym, walk = _trainings(
+        ("2026-11-03 14:56:48", "running", 30, 337.9325),
+        ("2026-11-06 10:34:58", "cycling", 85, 730.0),
+        ("2026-11-04 13:53:41", "strengthtraining", 36, 168.8075),
+        ("2026-10-27 13:04:37", "walking", 35, 288.093),
+    )
+
+    log = cardio_log([run, ride, gym, walk], ("running", "cycling"))
+
+    assert (log.counted, log.duplicates) == ([run, ride], [])
+    assert log.not_cardio == [walk, gym]
+    # 337.9325 + 730.0, summed unrounded: 1067.9325.
+    assert log.kcal(date(2026, 11, 2), date(2026, 11, 8)) == pytest.approx(1067.9325)
+    assert log.kcal(date(2026, 11, 4), date(2026, 11, 8)) == 730.0
+    assert log.kcal(date(2026, 10, 26), date(2026, 11, 1)) == 0
+
+
+def test_cardio_log_follows_the_configured_types():
+    from personal_trainer.yazio.service import cardio_log
+
+    run, walk = _trainings(("2026-11-03 14:56:48", "running", 30, 337.9325), ("2026-10-27 13:04:37", "walking", 35, 288.093))
+
+    log = cardio_log([run, walk], ("running", "cycling", "walking"))
+
+    assert (log.counted, log.not_cardio) == ([walk, run], [])
+
+
+def test_cardio_log_keeps_the_longest_of_overlapping_trainings_of_one_type():
+    from personal_trainer.yazio.service import cardio_log
+
+    # The real pair of 2026-10-19: the same gym session imported twice, 17 seconds apart.
+    short, long = _trainings(
+        ("2026-10-19 14:13:43", "strengthtraining", 42, 239.0267), ("2026-10-19 14:14:00", "strengthtraining", 43, 228.972)
+    )
+    first_run, second_run, long_run, walk = _trainings(
+        ("2026-11-10 14:00:00", "running", 30, 300.0),
+        ("2026-11-10 14:20:00", "running", 30, 310.0),
+        ("2026-11-10 14:40:00", "running", 45, 359.0),
+        # Another type at the same time is another workout, not a duplicate.
+        ("2026-11-10 14:10:00", "walking", 20, 60.0),
+    )
+
+    log = cardio_log([short, long, first_run, second_run, long_run, walk], ("running",))
+
+    # The middle run overlaps both others: the longest stays, then the first one, which overlaps nothing kept.
+    assert log.counted == [first_run, long_run]
+    assert log.duplicates == [short, second_run]
+    assert log.not_cardio == [long, walk]
+
+
+def test_cardio_log_keeps_the_earlier_of_two_overlapping_trainings_of_equal_length():
+    from personal_trainer.yazio.service import cardio_log
+
+    early, late = _trainings(("2026-11-10 14:00:00", "running", 30, 300.0), ("2026-11-10 14:10:00", "running", 30, 310.0))
+
+    assert cardio_log([late, early], ("running",)).counted == [early]
+
+
+def test_cardio_log_counts_two_sessions_of_one_type_on_the_same_day_when_they_do_not_overlap():
+    from personal_trainer.yazio.service import cardio_log
+
+    morning, evening = _trainings(("2026-11-10 08:00:00", "running", 30, 300.0), ("2026-11-10 18:00:00", "running", 30, 310.0))
+
+    log = cardio_log([morning, evening], ("running",))
+
+    assert (log.counted, log.duplicates) == ([morning, evening], [])

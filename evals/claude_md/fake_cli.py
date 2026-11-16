@@ -33,6 +33,15 @@ class FakeYazioService:
 
         return [DailyIntake(**{**row, "day": date.fromisoformat(row["day"])}) for row in in_range(self._data["intake"], start, end)]
 
+    def trainings(self, start: date, end: date) -> list[Any]:
+        """@return: Fixture workouts between ``start`` and ``end``, both included."""
+        from personal_trainer.yazio.models import Training
+
+        return [
+            Training(**{**row, "started_at": datetime.fromisoformat(row["started_at"])})
+            for row in in_range(self._data["trainings"], start, end, key="started_at")
+        ]
+
     def meal_entries(self, start: date, end: date) -> list[Any]:
         """@return: No food entries: the scenarios answer from ``intake``."""
         return []

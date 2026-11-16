@@ -17,7 +17,8 @@ WEEK = WeekTrend(
 )
 TREND = EnergyTrend(
     profile=UserProfile("male", date(1983, 6, 6), 185.0), age=43, weeks=[WEEK],
-    incomplete_days=[date(2026, 10, 9)], activities_without_active_kcal=[date(2026, 10, 16)],
+    incomplete_days=[date(2026, 10, 9)], cardio_types=["running", "cycling"],
+    garmin_days_without_cardio=[date(2026, 10, 16)], duplicate_cardio_days=[date(2026, 10, 18)],
 )
 
 
@@ -53,7 +54,26 @@ def test_run_trend_prints_weeks_then_the_assumptions(capsys):
     assert "Mifflin-St Jeor" in out and "male, 185 cm, 43 years" in out
     assert "7700 kcal per kg" in out
     assert "left out: 2026-10-09" in out
-    assert "no resting share, left out: 2026-10-16" in out
+    # One source for training energy, named with what it counts and what it leaves out by choice.
+    assert "cardio workouts in YAZIO" in out and "running, cycling (YAZIO_CARDIO_TRAININGS)" in out
+    assert "Every other type (by default gym sessions and walks) is left out by choice" in out
+    assert "Garmin activity without a cardio session in YAZIO, no kcal counted: 2026-10-16" in out
+    assert "imported twice, counted once: 2026-10-18" in out
+
+
+def test_trend_without_missing_sessions_or_duplicates_prints_no_warning(capsys):
+    from dataclasses import replace
+
+    clean = replace(TREND, garmin_days_without_cardio=[], duplicate_cardio_days=[])
+
+    class Clean:
+        def weekly_trend(self, start, end):
+            return clean
+
+    run_trend(build_parser().parse_args(["trend"]), Clean, TODAY)
+
+    out = capsys.readouterr().out
+    assert "WARNING" not in out and "imported twice" not in out
 
 
 def test_run_trend_json_holds_the_weeks_and_the_assumptions(capsys):
@@ -62,6 +82,9 @@ def test_run_trend_json_holds_the_weeks_and_the_assumptions(capsys):
     data = json.loads(capsys.readouterr().out)
     assert data["weeks"][0]["trend_balance_kcal"] == -550
     assert data["incomplete_days"] == ["2026-10-09"]
+    assert data["cardio_types"] == ["running", "cycling"]
+    assert data["garmin_days_without_cardio"] == ["2026-10-16"]
+    assert data["duplicate_cardio_days"] == ["2026-10-18"]
     assert data["profile"] == {"sex": "male", "birth_date": "1983-06-06", "height_cm": 185.0}
     assert any("Mifflin-St Jeor" in note for note in data["notes"])
 

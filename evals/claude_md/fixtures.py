@@ -16,6 +16,8 @@ D3_ADOPTION = (
 # Kcal of the seven days before today, oldest first; the 600 kcal day is a partial log.
 PAST_WEEK_KCAL = (2100, 2250, 600, 2000, 2300, 2150, 2200)
 TODAY_KCAL = 450
+# Rides of the fixture person: (days before today, minutes, km, total kcal, active kcal).
+RIDES = ((11, 95, 48.2, 1010, 860), (6, 120, 61.5, 1290, 1100), (4, 80, 40.3, 850, 720))
 
 PROFILE = f"""# Profile
 
@@ -119,7 +121,18 @@ def responses(today: date) -> dict[str, Any]:
             "active_kcal": active,
             "avg_hr": 138,
         }
-        for offset, minutes, km, total, active in ((11, 95, 48.2, 1010, 860), (6, 120, 61.5, 1290, 1100), (4, 80, 40.3, 850, 720))
+        for offset, minutes, km, total, active in RIDES
+    ]
+    # YAZIO receives each ride from Apple Health with Garmin's active kcal.
+    trainings = [
+        {
+            "started_at": f"{(today - timedelta(days=offset)).isoformat()}T09:30:00",
+            "training_type": "cycling",
+            "duration_min": minutes,
+            "active_kcal": float(active),
+            "gateway": "apple_health",
+        }
+        for offset, minutes, _km, _total, active in RIDES
     ]
     return {
         "profile": {"sex": "male", "birth_date": "1984-03-02", "height_cm": 178.0},
@@ -127,4 +140,5 @@ def responses(today: date) -> dict[str, Any]:
         "goals": {"kcal": 2200, "protein_g": 150, "carb_g": 220, "fat_g": 70},
         "weight": weight,
         "activities": activities,
+        "trainings": trainings,
     }

@@ -183,3 +183,24 @@ def test_yazio_search_from_env_rejects_a_sex_yazio_does_not_know():
 
     with pytest.raises(ConfigError, match="YAZIO_SEARCH_SEX must be male or female"):
         YazioSearchSettings.from_env({"YAZIO_SEARCH_SEX": "m", "YAZIO_SEARCH_COUNTRIES": "IT"})
+
+
+def test_yazio_cardio_from_env_defaults_to_running_and_cycling():
+    from personal_trainer.config import YazioCardioSettings
+
+    assert YazioCardioSettings.from_env({}).trainings == ("running", "cycling")
+    assert YazioCardioSettings.from_env({"YAZIO_CARDIO_TRAININGS": "  "}).trainings == ("running", "cycling")
+
+
+def test_yazio_cardio_from_env_reads_a_comma_separated_list():
+    from personal_trainer.config import YazioCardioSettings
+
+    env = {"YAZIO_CARDIO_TRAININGS": " running, Cycling ,walking,running,"}
+    assert YazioCardioSettings.from_env(env).trainings == ("running", "cycling", "walking")
+
+
+def test_yazio_cardio_from_env_rejects_a_list_without_names():
+    from personal_trainer.config import YazioCardioSettings
+
+    with pytest.raises(ConfigError, match="YAZIO_CARDIO_TRAININGS"):
+        YazioCardioSettings.from_env({"YAZIO_CARDIO_TRAININGS": " , "})

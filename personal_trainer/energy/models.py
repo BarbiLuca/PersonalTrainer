@@ -43,8 +43,13 @@ class EnergyTrend:
     weeks: list[WeekTrend]
     # Diary days under the complete-day threshold, left out of the intake means.
     incomplete_days: list[date]
-    # Days of activities Garmin gives no resting share for: their energy is left out.
-    activities_without_active_kcal: list[date]
+    # The YAZIO workout types whose active kcal make ``training_kcal`` (``YAZIO_CARDIO_TRAININGS``).
+    cardio_types: list[str]
+    # Days with a Garmin activity and no counted cardio session in YAZIO (the Apple Health
+    # sync did not arrive): a warning only, Garmin's kcal are never added.
+    garmin_days_without_cardio: list[date]
+    # Days of cardio workouts left out as the same session imported twice.
+    duplicate_cardio_days: list[date]
 
 
 Goal = Literal["lose", "maintain"]

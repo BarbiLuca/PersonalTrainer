@@ -36,14 +36,26 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 `.env`). `D` stands for a date `YYYY-MM-DD`.
 
 - **Garmin** (weight, rides, daily kcal): `weight --from D`, `activities --from D`,
-  `summary --from D`. Training energy is `active_kcal`, never `total_kcal` ("Giving diet
-  advice", rule 3). Rides come only from Garmin.
+  `summary --from D`. `activities` is the full report of a ride (duration, km, heart
+  rate): analyse the ride there. Its `active_kcal` and `total_kcal` enter no calculation:
+  training energy comes from `cardio-kcal`. Ride reports come only from Garmin.
+- **Cardio energy** (the one source of training energy): `cardio-kcal --from D [--to D]
+  [--all] [--json]`, the active kcal of the cardio sessions YAZIO receives from Apple
+  Health: the Apple Watch runs, which Garmin never sees, and the Garmin rides, with the
+  same active kcal. One row per session and the period total. The types that count are
+  `YAZIO_CARDIO_TRAININGS` of `.env` (default `running,cycling`); gym sessions and walks
+  are left out by choice, `--all` lists them as not counted. Never add or compare kcal of
+  another source (Garmin, Hevy, the Fitness app): the same session would count twice.
+  Read it for the kcal only: no training conclusion from YAZIO, the full reports are
+  `activities` (rides) and `workouts` (gym).
 - **Energy balance** (Garmin and YAZIO together): `trend [--from D] [--json]`, weeks of
   7 days ending yesterday (default the last 4; today's diary is still open): mean weight, body fat, fat and lean mass;
   intake of the complete days; resting energy (Mifflin-St Jeor, with sex, birth date and
-  height of the Garmin profile); training energy (`active_kcal`); the balance estimated
-  as intake − (resting + training) and the one implied by the weight trend. Its
-  assumptions are printed under the table.
+  height of the Garmin profile); training energy (the sessions of `cardio-kcal`, over
+  7 days); the balance estimated as intake − (resting + training) and the one implied by
+  the weight trend. Its assumptions are printed under the table, with a `WARNING` for a
+  day that has a Garmin activity and no cardio session in YAZIO (the Apple Health sync
+  did not arrive): that week's training energy reads low, say so; never add Garmin's kcal.
 - **Tape measure** (body circumferences, cm): `measure list`, `measure add waist=90
   hips=100 --date D`. Read them before reasoning on belly fat; record new ones when the
   person gives them. Sites: neck, chest, waist, hips, arm, thigh. Waist at the navel,
@@ -79,7 +91,7 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
   entries); read `kind` (`product`, `recipe`, `quick`), not `unit`: a recipe can be
   shown in grams like a product. The weight, steps and water goals change only with
   `YazioClient.update_goals`; `YazioClient.get_exercises` reads the
-  steps YAZIO receives from the phone. A product or recipe by id (`food_id`, or
+  steps YAZIO receives from the phone (its workouts: `cardio-kcal`). A product or recipe by id (`food_id`, or
   `yazio_id` of a Grocy product): `yazio product ID…` (values per 100 g, EANs, servings)
   and `yazio recipe ID` (values per portion and per 100 g cooked, grams per portion,
   ingredients); `yazio search "<words>"` finds products by name, with brand and EANs.
@@ -125,7 +137,8 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
 
 ## Giving diet advice
 
-1. Before answering, run `trend`, pull the last 14 days of `activities`, and read
+1. Before answering, run `trend`, pull the last 14 days of `activities` and of
+   `cardio-kcal` (the runs are only there), and read
    `diet_rules` and `supplements` of `plan_inputs.yaml`: every piece of diet advice
    respects them, a quick question as much as a meal plan. Advice written without
    fresh data is a guess: say so if the fetch fails. When the goals document labels
@@ -134,8 +147,9 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
 2. Reason on 7-day averages, the weeks of `trend`. Daily weigh-ins swing about 1 kg
    with water; a single day proves nothing.
 3. Show the energy math of `trend`, never redone by hand: resting energy
-   (Mifflin-St Jeor), training energy (`active_kcal` of Garmin activities, never
-   `total_kcal`: the total repeats the resting energy of those minutes), the balance
+   (Mifflin-St Jeor), training energy (the active kcal of the cardio sessions of
+   `cardio-kcal`, the only source: never Garmin's kcal, never a total, which repeats
+   the resting energy of those minutes), the balance
    estimated from intake and the one implied by the weight trend. Numbers in a short
    table, with the assumptions `trend` prints under its own.
 4. Make the advice concrete: daily kcal target, protein in grams, what to change

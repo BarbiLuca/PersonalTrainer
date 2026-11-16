@@ -71,7 +71,7 @@ git-ignored files that you create (see "Your personal files").
 | Garmin Connect | Weigh-ins (smart scale), activities (rides, runs), daily summaries, sleep; sex, birth date and height of the profile | Unofficial, via [`garminconnect`](https://pypi.org/project/garminconnect/) |
 | Hevy | Gym sessions: exercises, sets, reps, loads; routines | Official, needs Hevy Pro |
 | Technogym (mywellness) | Gym sessions, legacy history | Unofficial web-app endpoints |
-| YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries; searches the food database by name | Unofficial mobile-app endpoints |
+| YAZIO | Food diary: kcal and macros per day and per food, in-app goals; writes diary entries; searches the food database by name; the workouts it receives from Apple Health, read for the active kcal of cardio | Unofficial mobile-app endpoints |
 | EasyCoop (Coop Alleanza 3.0) | Food catalogue: prices, promos, stock, raw nutrition labels | Public but undocumented GraphQL |
 | PubMed (NCBI E-utilities) | New sports-nutrition reviews and position stands, by research area | Official, free; key optional |
 | Grocy | The household pantry: products, grams in stock, best-before dates; the grams follow the YAZIO diary through `grocy sync` | Official REST API of a self-hosted instance |
@@ -108,6 +108,7 @@ command from. Values are stored in plain text: keep the file private.
 | `TECHNOGYM_LOGIN`, `TECHNOGYM_PASSWORD` | `workouts --source technogym` | Your Technogym / mywellness account |
 | `YAZIO_LOGIN`, `YAZIO_PASSWORD` | `intake`, `meals`, `goals`, `log`, `diary`, `yazio search\|product\|recipe`, `grocy product add --ean` | Your YAZIO email and password. Accounts created only through "Sign in with Apple/Google" have not been tried |
 | `YAZIO_SEARCH_SEX`, `YAZIO_SEARCH_COUNTRIES` | `yazio search`, `grocy product add --ean` | Sent with every product search; YAZIO rejects a search without them. `male` or `female` (yours; any other value is a configuration error; its effect on the results is not verified), and a country code such as `IT`, which decides the languages returned (`IT` gives a mix, e.g. Italian and German for "zucchine"; `DE` only German) |
+| `YAZIO_CARDIO_TRAININGS` | Optional, for `cardio-kcal` and `trend`; default `running,cycling` | The YAZIO workout names whose active kcal count as training energy, separated by commas, spelled as `cardio-kcal --all` shows them (e.g. add `walking`). Gym sessions and walks are left out of the default by choice |
 | `YAZIO_SEARCH_LOCALES` | Optional, for `yazio search` and `grocy product add --ean`; e.g. `it_IT` | Sent with the search when set; with `IT` as country it did not change the products returned (checked 2026-10-18) |
 | `NCBI_API_KEY` | Optional, for `research new` | An NCBI account API key (account settings on ncbi.nlm.nih.gov). It raises PubMed's limit from 3 to 10 requests per second; without it the command works, just paced slower |
 | `GROCY_URL`, `GROCY_API_KEY` | `grocy` | The address of your Grocy instance, without `/api` (e.g. `https://grocy.example.com`), and an API key created in its "Manage API keys" page |
@@ -172,7 +173,7 @@ pt() {
 
 # Garmin
 .venv/bin/python -m personal_trainer.cli weight --from 2026-09-01
-.venv/bin/python -m personal_trainer.cli activities --from 2026-09-01   # total and active kcal
+.venv/bin/python -m personal_trainer.cli activities --from 2026-09-01   # full report of each activity; its kcal enter no calculation
 .venv/bin/python -m personal_trainer.cli summary --from 2026-09-01
 .venv/bin/python -m personal_trainer.cli sleep --from 2026-09-01
 
@@ -182,11 +183,22 @@ pt() {
 # weigh-ins, mean weight, body fat, fat and lean mass (over the weigh-ins with body fat);
 # intake of the complete days (1000 kcal or more) and their count; resting energy
 # (Mifflin-St Jeor on the mean weight, sex, birth date and height from the Garmin
-# profile); training energy (active kcal of Garmin activities / 7, never total kcal);
+# profile); training energy (active kcal of the cardio sessions of `cardio-kcal` / 7,
+# never Garmin's kcal);
 # the balance estimated as intake - (resting + training) and the one implied by the
 # change of the weekly mean weight (x 7700 kcal/kg / 7). kcal per day, below 0 a deficit,
-# '-' where the week lacks the data. The assumptions follow the table (`notes` in --json)
+# '-' where the week lacks the data. The assumptions follow the table (`notes` in --json),
+# with a WARNING for each day that has a Garmin activity and no cardio session in YAZIO
+# (its kcal are missing from that week; Garmin's are never added)
 .venv/bin/python -m personal_trainer.cli trend --from 2026-09-24
+
+# Active kcal of the cardio sessions, the one source of training energy: the workouts
+# YAZIO receives from Apple Health (Apple Watch runs, and Garmin rides with Garmin's
+# active kcal). One row per session and the period total. Types counted:
+# YAZIO_CARDIO_TRAININGS (default running,cycling). Workouts of one type overlapping in
+# time are one session imported twice: the longest counts, the others show
+# 'no: duplicate'. --all adds the other types (gym, walks) as 'no: not cardio'
+.venv/bin/python -m personal_trainer.cli cardio-kcal --from 2026-10-19 [--to 2026-11-15] [--all] [--json]
 
 # Gym sessions (Hevy by default, start times shown in local time); Hevy sessions add set
 # type (warmup, failure, dropset), RPE, exercise notes and the session description
@@ -462,9 +474,15 @@ therefore go in `diet_rules` of `plan_inputs.yaml`, which moves with the clone.
   computer and an Apple Watch, not a Garmin watch. Without a Garmin watch, `summary` and
   `sleep` are empty or unreliable (no steps, sleep, resting heart rate); with one they
   should fill in, but this has not been tested.
-- **Apple Health is unreachable.** It has no API usable from a computer, so heart rate
-  and kcal recorded by an Apple Watch (e.g. during a Hevy session) never reach this tool.
-  You tell Claude those numbers by hand.
+- **Apple Health is reached only through YAZIO.** It has no API usable from a computer.
+  YAZIO receives its workouts (type, start, minutes, active kcal), and `cardio-kcal` reads
+  them from there: so cardio energy needs the YAZIO app connected to Apple Health, and a
+  session that has not synced yet is missing (`trend` warns when Garmin has an activity
+  that day). Heart rate and everything else an Apple Watch records never reach this tool.
+- **Training energy counts cardio only, from one source.** `trend` and `cardio-kcal`
+  count the active kcal of the workout types in `YAZIO_CARDIO_TRAININGS`, read from YAZIO
+  alone: gym sessions and walks are left out by choice, and no number adds or compares
+  the kcal of Garmin or Hevy, so a session is never counted twice.
 - **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
   once, but appear in the app's meal lists only after logging out of YAZIO and back in.
   Closing the app or switching day is not enough.
@@ -503,7 +521,7 @@ personal_trainer/
   cli/              command-line entry point (`python -m personal_trainer.cli`): __init__.py builds the
                     parser and runs a command, one module per data source (garmin, hevy, technogym,
                     diary and yazio for YAZIO's diary and food database, measure, catalog, pubmed,
-                    grocy; trend for Garmin and YAZIO together; goals for `goals estimate`, which
+                    grocy; trend for Garmin and YAZIO together; cardio for `cardio-kcal`; goals for `goals estimate`, which
                     calls no service, and `goals set`) registers its commands and prints
                     their output, common.py holds the shared helpers (tables, JSON, date range,
                     exit codes)

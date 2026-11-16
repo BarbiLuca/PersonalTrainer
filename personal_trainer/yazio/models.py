@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import date
+from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 # Kind of diary entry. ``product`` and ``recipe`` are also the keys under which the meal
@@ -58,6 +58,79 @@ class DailyIntake:
     def complete(self) -> bool:
         """Whether the day is a complete day (``COMPLETE_DAY_MIN_KCAL`` or more), not an incomplete log."""
         return is_complete_day(self.kcal)
+
+
+@dataclass(frozen=True)
+class Training:
+    """One workout of ``/user/exercises``, as YAZIO received it (from Apple Health, for one).
+
+    Read for its energy only: pace, heart rate, sets and loads are in the full reports
+    (``pt activities``, ``pt workouts``).
+    """
+
+    started_at: datetime
+    # YAZIO's name of the kind of workout: ``running``, ``cycling``, ``strengthtraining``, ``walking``...
+    training_type: str
+    duration_min: int
+    # Energy above resting, unrounded: for a ride it equals Garmin's active kcal (verified 2026-11-16).
+    active_kcal: float
+    # Where YAZIO got the workout from, e.g. ``apple_health``.
+    gateway: str | None
+
+    @classmethod
+    def from_api(cls, row: dict[str, Any]) -> "Training":
+        """Map one row of ``training``.
+
+        @param row: Raw row with ``date`` as ``YYYY-MM-DD HH:MM:SS`` (local time) and ``name``.
+        @return: Parsed workout.
+        @throws KeyError: If ``date`` or ``name`` is missing.
+        """
+        return cls(
+            started_at=datetime.fromisoformat(row["date"]),
+            training_type=row["name"],
+            duration_min=round(row.get("duration") or 0),
+            active_kcal=float(row.get("energy") or 0),
+            gateway=row.get("gateway"),
+        )
+
+    @property
+    def day(self) -> date:
+        """The day the workout started on."""
+        return self.started_at.date()
+
+    @property
+    def ended_at(self) -> datetime:
+        """Start plus duration."""
+        return self.started_at + timedelta(minutes=self.duration_min)
+
+    def overlaps(self, other: "Training") -> bool:
+        """Whether the two workouts share any time."""
+        return self.started_at < other.ended_at and other.started_at < self.ended_at
+
+
+@dataclass(frozen=True)
+class CardioLog:
+    """The workouts of a period, sorted into what counts as cardio energy and what does not.
+
+    Each list is ordered by start time; every workout is in exactly one of them.
+    """
+
+    # The ``training_type`` values that count (``YAZIO_CARDIO_TRAININGS``).
+    cardio_types: tuple[str, ...]
+    counted: list[Training]
+    # A workout overlapping a longer one of its type (the same session imported twice), of any type.
+    duplicates: list[Training]
+    # Of a type that is not cardio, duplicates left out.
+    not_cardio: list[Training]
+
+    def kcal(self, first: date, last: date) -> float:
+        """Active kcal of the counted sessions started between two days, both included.
+
+        @param first: First day.
+        @param last: Last day.
+        @return: The sum, unrounded; 0 without sessions.
+        """
+        return sum(t.active_kcal for t in self.counted if first <= t.day <= last)
 
 
 @dataclass(frozen=True)
