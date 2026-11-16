@@ -4,7 +4,9 @@ from datetime import date, datetime
 import pytest
 
 from personal_trainer.cli import build_parser, main
+from personal_trainer.cli import cardio as cardio_cli
 from personal_trainer.cli.cardio import run_cardio_kcal
+from personal_trainer.config import YazioCardioSettings
 from personal_trainer.yazio.models import Training
 from tests.test_cli import _subparsers
 
@@ -104,6 +106,8 @@ def test_cardio_kcal_with_from_after_to_is_a_usage_error(capsys, monkeypatch):
 
     # The dates are checked before the login: reaching YAZIO here would be a bug.
     monkeypatch.setattr(yazio_cli, "_yazio_service", lambda: pytest.fail("logged in before checking the dates"))
+    # Not this machine's .env: the test must not depend on its YAZIO_CARDIO_TRAININGS.
+    monkeypatch.setattr(cardio_cli, "load_yazio_cardio_settings", lambda: YazioCardioSettings(trainings=CARDIO))
     with pytest.raises(SystemExit) as exit_info:
         main(["cardio-kcal", "--from", "2026-10-22", "--to", "2026-10-21"])
 

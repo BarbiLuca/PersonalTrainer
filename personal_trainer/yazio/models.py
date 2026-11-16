@@ -84,10 +84,12 @@ class Training:
         @param row: Raw row with ``date`` as ``YYYY-MM-DD HH:MM:SS`` (local time) and ``name``.
         @return: Parsed workout.
         @throws KeyError: If ``date`` or ``name`` is missing.
+        @throws ValueError: If ``date`` is not a date and time.
         """
         return cls(
             started_at=datetime.fromisoformat(row["date"]),
-            training_type=row["name"],
+            # Lower case, as ``YAZIO_CARDIO_TRAININGS`` is read: the two are compared as they are.
+            training_type=row["name"].lower(),
             duration_min=round(row.get("duration") or 0),
             active_kcal=float(row.get("energy") or 0),
             gateway=row.get("gateway"),
@@ -122,6 +124,11 @@ class CardioLog:
     duplicates: list[Training]
     # Of a type that is not cardio, duplicates left out.
     not_cardio: list[Training]
+
+    @property
+    def cardio_duplicates(self) -> list[Training]:
+        """The duplicates of a cardio type: the ones that would have counted."""
+        return [t for t in self.duplicates if t.training_type in self.cardio_types]
 
     def kcal(self, first: date, last: date) -> float:
         """Active kcal of the counted sessions started between two days, both included.

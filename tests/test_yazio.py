@@ -1335,6 +1335,12 @@ def test_cardio_log_counts_only_the_cardio_types():
     assert log.kcal(date(2026, 10, 26), date(2026, 11, 1)) == 0
 
 
+def test_training_type_is_lower_case_like_the_configured_names():
+    (run,) = _trainings(("2026-11-03 14:56:48", "Running", 30, 337.9325))
+
+    assert run.training_type == "running"
+
+
 def test_cardio_log_follows_the_configured_types():
     from personal_trainer.yazio.service import cardio_log
 

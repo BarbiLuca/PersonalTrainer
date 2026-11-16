@@ -57,7 +57,7 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Active kcal of the cardio sessions, the one source of training energy: the workouts YAZIO receives from "
         "Apple Health (Apple Watch runs, and the Garmin rides, which arrive with Garmin's active kcal). One row per "
         "workout: day, start, training_type, duration_min, active_kcal, counted; then the total of the counted "
-        "sessions. A workout counts when its type is in YAZIO_CARDIO_TRAININGS of .env (default running,cycling: gym "
+        "sessions, summed before rounding (it can differ by 1 from the sum of the rows). A workout counts when its type is in YAZIO_CARDIO_TRAININGS of .env (default running,cycling: gym "
         "sessions and walks are left out by choice). Workouts of one type that overlap in time are one session "
         "imported twice: the longest counts, the others are shown as 'no: duplicate'. --all adds the workouts of "
         "the other types, as 'no: not cardio'. Read it for the kcal only: pace, heart rate and distance are in "
@@ -99,7 +99,7 @@ def run_cardio_kcal(
     log = cardio_log(make_service().trainings(start, end), cardio_types)
     shown = [
         *((t, COUNTED) for t in log.counted),
-        *((t, DUPLICATE) for t in log.duplicates if args.all or t.training_type in log.cardio_types),
+        *((t, DUPLICATE) for t in (log.duplicates if args.all else log.cardio_duplicates)),
         *((t, NOT_CARDIO) for t in (log.not_cardio if args.all else [])),
     ]
     rows = [

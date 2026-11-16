@@ -190,12 +190,15 @@ class YazioService:
     def trainings(self, start: date, end: date) -> list[Training]:
         """Every workout YAZIO holds for the range, oldest first; one call per day.
 
-        Only the ``training`` rows: the day's ``activity`` total (steps, kcal) is not a workout.
+        Only the ``training`` rows, the workouts YAZIO knows by type: the day's ``activity``
+        total (steps, kcal) is not a workout, and ``custom_training`` (typed in by hand in the
+        app, with a free name) has no type to tell cardio by.
 
         @param start: First day.
         @param end: Last day.
         @return: The workouts; a day without one adds nothing.
         @throws ValueError: If ``start`` is after ``end``.
+        @throws YazioAuthError: If called before ``login``.
         """
         if start > end:
             raise ValueError(f"start ({start}) is after end ({end})")

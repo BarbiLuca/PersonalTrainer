@@ -162,7 +162,7 @@ def energy_trend(
         incomplete_days=[i.day for i in intakes if not i.complete],
         cardio_types=list(cardio.cardio_types),
         garmin_days_without_cardio=sorted({a.started_at.date() for a in activities} - {t.day for t in cardio.counted}),
-        duplicate_cardio_days=sorted({t.day for t in cardio.duplicates if t.training_type in cardio.cardio_types}),
+        duplicate_cardio_days=sorted({t.day for t in cardio.cardio_duplicates}),
     )
 
 
