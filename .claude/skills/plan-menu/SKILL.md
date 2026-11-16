@@ -133,7 +133,7 @@ and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a
 cardio day also, per `.claude/skills/ride-goal.md`: the cardio-day rule, the kind of
-session and the number of sessions kept, the two rates and the typical start time, or
+session, the source and number of sessions kept, the rates and the typical start time, or
 why there is no rate.
 
 ## 3. Ask, once
@@ -152,8 +152,9 @@ One message, numbered, these five items:
 
 Then, numbered on from 6 with no gap, only the conditional items that apply:
 
-- **Cardio day** with a rate from step 2: is the session confirmed, and how many km or
-  how long is it planned? Name the session as `training_schedule` writes it. Without a
+- **Cardio day** with a rate from step 2: is the session confirmed, and how long is it
+  planned (a ride: how many km or how long)? Name the session as `training_schedule`
+  writes it. Without a
   rate there is no item: the rest-day goals hold whatever the answer.
 - **Unreadable fact**: one item per fixed rule from step 2 that applies to `D` and hinges
   on a fact no file or command shows, typically what is at home today, or a rule that

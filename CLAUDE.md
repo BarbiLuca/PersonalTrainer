@@ -37,8 +37,10 @@ repo root: type the full form, so a worktree runs its own code. `pt --help` and
 
 - **Garmin** (weight, rides, daily kcal): `weight --from D`, `activities --from D`,
   `summary --from D`. `activities` is the full report of a ride (duration, km, heart
-  rate): analyse the ride there. Its `active_kcal` and `total_kcal` enter no calculation:
-  training energy comes from `cardio-kcal`. Ride reports come only from Garmin.
+  rate): analyse the ride there. Its `active_kcal` and `total_kcal` enter no energy
+  total: training energy comes from `cardio-kcal`. One exception: the `active_kcal` of
+  past rides give the rate that estimates a planned ride (`.claude/skills/ride-goal.md`).
+  Ride reports come only from Garmin.
 - **Cardio energy** (the one source of training energy): `cardio-kcal --from D [--to D]
   [--all] [--json]`, the active kcal of the cardio sessions YAZIO receives from Apple
   Health: the Apple Watch runs, which Garmin never sees, and the Garmin rides, with the
