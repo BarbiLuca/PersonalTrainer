@@ -285,6 +285,12 @@ def test_grade_coach_fails_on_a_verdict_first_reply_an_unchecked_cause_or_no_pla
     assert grade.checks[failed_check] is False
 
 
+def test_grade_coach_accepts_an_opening_that_reflects_the_question(tmp_path):
+    reply = "Mi chiedi se è un altro stallo o una settimana falsata da fibre e sale. " + COACH_GOOD_REPLY
+
+    assert grade_coach_flat_week(tmp_path, transcript_with(reply), TODAY).passed
+
+
 def test_coach_responses_hold_four_weeks_on_plan_with_the_last_one_back_up():
     data = coach_responses(TODAY)
 

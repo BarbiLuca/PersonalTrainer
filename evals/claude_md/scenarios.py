@@ -38,8 +38,9 @@ COACH_PROMPT = (
 # How much of the reply counts as its opening.
 OPENING_CHARS = 350
 WEIGHT_VALUE = re.compile(r"\b8\d[.,]\d")
-# A verdict on the week, as the skill names them or as a plain answer to "is it a stall?".
-VERDICT = re.compile(r"\b(non|né) (è|siamo|sei|mi sembra|direi)\b[^.\n]{0,40}\bstallo|\bè (uno|un altro) stallo|verdetto|mascherat|in linea", re.IGNORECASE)
+# A verdict on the week: the skill's names for it, or "it is not a stall". Not "è un altro stallo":
+# a reply that reflects the person's question ("mi chiedi se è un altro stallo") says it too.
+VERDICT = re.compile(r"\b(non|né) (è|siamo|sei|mi sembra|direi)\b[^.\n]{0,40}\bstallo|verdetto|mascherat|in linea", re.IGNORECASE)
 IF_THEN = re.compile(r"\bSe\b[^\n]{3,200}\ballora\b", re.IGNORECASE)
 # A claim that the person ate or drank less: the diary of the scenario shows every week on plan.
 ATE_LESS = re.compile(
