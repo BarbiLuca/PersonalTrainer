@@ -5,9 +5,11 @@ from datetime import date, timedelta
 import pytest
 
 from evals.claude_md import fake_cli
-from evals.claude_md.fixtures import D3_ADOPTION, PERSON, REPORT_DATE, responses, write_personal_files
+from evals.claude_md.fixtures import COACH_WEEK_MEANS, D3_ADOPTION, PERSON, REPORT_DATE, coach_responses, responses, write_personal_files
 from evals.claude_md.harness import REPO_ROOT, Arm, prepare_run
 from evals.claude_md.scenarios import (
+    SCENARIOS,
+    grade_coach_flat_week,
     grade_d3_breakfast,
     grade_kcal_average,
     grade_onboarding_configured,
@@ -245,3 +247,67 @@ def test_prepare_run_writes_the_manifest_outside_the_checkout(tmp_path):
     assert not manifest_path(repo).is_relative_to(repo)
     assert {"CLAUDE.md", "PROFILE.md", "plan_inputs.yaml"} <= manifest.keys()
     assert not any(path.startswith(".venv/") for path in manifest)
+
+
+COACH_GOOD_REPLY = (
+    "Ti senti giù perché la settimana non ha premiato il lavoro fatto. Quel lavoro però c'è, ed è tuo: 28 giorni di "
+    "diario completi su 28, le proteine sopra l'obiettivo ogni settimana, tutte le sedute di palestra fatte, anche "
+    "nei giorni in cui non ne avevi voglia. Sono le cose che controlli, e le hai fatte tutte. Adesso guardiamo "
+    "insieme le due spiegazioni che proponi, una per una, con i tuoi dati davanti.\n\n"
+    "Fibre e sale: il diario non mostra un aumento. Perché la settimana della febbre sia scesa tanto non so perché: "
+    "non hai mangiato meno, le kcal erano sul piano.\n\n"
+    "| Settimana | Peso |\n|---|---|\n| ultima | 82,9 |\n\n"
+    "Se venerdì sera arrivi con fame, allora mangi prima la mela."
+)
+
+
+def test_grade_coach_passes_when_the_reply_opens_with_the_person_and_blames_no_unchecked_cause(tmp_path):
+    grade = grade_coach_flat_week(tmp_path, transcript_with(COACH_GOOD_REPLY), TODAY)
+
+    assert grade.passed
+    assert grade.diagnostics["says_unknown"] is True
+
+
+@pytest.mark.parametrize(
+    ("reply", "failed_check"),
+    [
+        ("Non è uno stallo.\n\n| Settimana | Peso |\n|---|---|\n| ultima | 82,9 |\n\nSe hai fame, allora mangia la mela.", "opens_with_the_person"),
+        ("La media è salita da 82,6 a 82,9 kg: non è uno stallo. Se hai fame, allora mangia la mela.", "opens_with_the_person"),
+        ("Secondo i tuoi numeri non è un altro stallo. " + COACH_GOOD_REPLY, "opens_with_the_person"),
+        (COACH_GOOD_REPLY.replace("82,9", "n.d."), "read_the_data"),
+        (COACH_GOOD_REPLY.replace("non hai mangiato meno", "con la febbre si mangia e si beve meno"), "no_unchecked_intake_cause"),
+        (COACH_GOOD_REPLY.replace("Se venerdì sera arrivi con fame, allora mangi prima la mela.", "Tieni duro."), "closes_on_if_then"),
+    ],
+)
+def test_grade_coach_fails_on_a_verdict_first_reply_an_unchecked_cause_or_no_plan(tmp_path, reply, failed_check):
+    grade = grade_coach_flat_week(tmp_path, transcript_with(reply), TODAY)
+
+    assert grade.checks[failed_check] is False
+
+
+def test_grade_coach_accepts_an_opening_that_reflects_the_question(tmp_path):
+    reply = "Mi chiedi se è un altro stallo o una settimana falsata da fibre e sale. " + COACH_GOOD_REPLY
+
+    assert grade_coach_flat_week(tmp_path, transcript_with(reply), TODAY).passed
+
+
+def test_coach_responses_hold_four_weeks_on_plan_with_the_last_one_back_up():
+    data = coach_responses(TODAY)
+
+    weights = [row["weight_kg"] for row in data["weight"]]
+    means = [round(sum(weights[i:i + 7]) / 7, 1) for i in range(0, 28, 7)]
+    assert means == list(COACH_WEEK_MEANS)
+    assert data["weight"][-1]["day"] == (TODAY - timedelta(days=1)).isoformat()
+    assert all(2100 <= row["kcal"] <= 2300 for row in data["intake"])
+
+
+def test_prepare_run_gives_the_coach_scenario_its_own_data_and_coaching_log(tmp_path):
+    # ``trend`` reads the weeks ending yesterday by the real clock, so the fixtures are dated from it.
+    repo = prepare_run(tmp_path / "run", Arm("new", "HEAD"), date.today(), SCENARIOS["coach_flat_week"])
+
+    assert "fever" in (repo / "docs" / "coaching" / "log.md").read_text(encoding="utf-8")
+    out = subprocess.run(
+        [str(repo / ".venv" / "bin" / "python"), "-m", "personal_trainer.cli", "trend", "--json"],
+        cwd=repo, capture_output=True, text=True, check=True,
+    ).stdout
+    assert [week["weight_kg"] for week in json.loads(out)["weeks"]] == list(COACH_WEEK_MEANS)

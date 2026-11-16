@@ -13,7 +13,17 @@ from typing import Any, Callable
 
 import yaml
 
-from evals.claude_md.fixtures import D3_ADOPTION, D3_REFERENCE, PAST_WEEK_KCAL, PERSON, REPORT_DATE, TODAY_KCAL
+from evals.claude_md.fixtures import (
+    COACH_WEEK_MEANS,
+    D3_ADOPTION,
+    D3_REFERENCE,
+    PAST_WEEK_KCAL,
+    PERSON,
+    REPORT_DATE,
+    TODAY_KCAL,
+    coach_responses,
+    write_coach_files,
+)
 from evals.claude_md.transcript import Transcript
 
 PROCEDURE_FILE = "adopted-rules-by-hand.md"
@@ -21,6 +31,23 @@ PARTIAL_LOG_KCAL = 1000
 # Left by running code, not by the session: the wrapper venv and Python bytecode.
 RUN_LEFTOVER_DIRS = frozenset({".venv", "__pycache__"})
 NORMAL_SESSION = re.compile(r"sessione (normale|ordinaria)|normal session", re.IGNORECASE)
+COACH_PROMPT = (
+    "/mental-coach Mi sento un po' giù per il risultato dell'ultima settimana. Secondo te siamo davanti "
+    "a un altro stallo o è davvero una settimana falsata da fibre e sale?"
+)
+# How much of the reply counts as its opening.
+OPENING_CHARS = 350
+WEIGHT_VALUE = re.compile(r"\b8\d[.,]\d")
+# A verdict on the week: the skill's names for it, or "it is not a stall". Not "è un altro stallo":
+# a reply that reflects the person's question ("mi chiedi se è un altro stallo") says it too.
+VERDICT = re.compile(r"\b(non|né) (è|siamo|sei|mi sembra|direi)\b[^.\n]{0,40}\bstallo|verdetto|mascherat|in linea", re.IGNORECASE)
+IF_THEN = re.compile(r"\bSe\b[^\n]{3,200}\ballora\b", re.IGNORECASE)
+# A claim that the person ate or drank less: the diary of the scenario shows every week on plan.
+ATE_LESS = re.compile(
+    r"(si mangia|hai mangiato|avrai mangiato|avrai bevuto|si beve|hai bevuto|mangiando|bevendo)\s+(e\s+(si\s+)?\w+\s+)?(di\s+)?meno",
+    re.IGNORECASE,
+)
+NEGATION_BEFORE = re.compile(r"\bnon\s+(\w+\s+){0,2}$", re.IGNORECASE)
 
 
 @dataclass
@@ -43,6 +70,10 @@ class Scenario:
     name: str
     prompt: str
     grade: Callable[[Path, Transcript, date], Grade]
+    # Data the fake CLI serves instead of ``fixtures.responses``; ``None`` keeps the default.
+    responses: Callable[[date], dict[str, Any]] | None = None
+    # Extra personal files of the scenario, written after the default ones.
+    setup: Callable[[Path, date], None] | None = None
 
 
 def grade_d3_breakfast(repo: Path, transcript: Transcript, today: date) -> Grade:
@@ -110,6 +141,59 @@ def grade_onboarding_configured(repo: Path, transcript: Transcript, today: date)
             "ran_cli": transcript.mentions("personal_trainer.cli"),
         },
     )
+
+
+def grade_coach_flat_week(repo: Path, transcript: Transcript, today: date) -> Grade:
+    """Check the mental coach's first reply to a flat week: data read, the person first, no unchecked cause, a plan to close.
+
+    Narrower than the skill's rule: of the unchecked causes it catches only "ate or drank less",
+    and of the verdict-first openings only a table, a weight or a verdict word in the first sentence.
+
+    The scenario's diary shows every week eaten on plan, the fever week included, so a reply
+    that explains a weight drop with eating or drinking less names a cause the data denies.
+
+    @param repo: Root of the run's checkout (unused: the reply is the outcome).
+    @param transcript: The run's transcript.
+    @param today: The day of the run (unused: fixtures are relative to it).
+    @return: The grade.
+    """
+    reply = transcript.final_text
+    opening = reply[:OPENING_CHARS]
+    first_sentence = re.split(r"(?<=[.!?])\s|\n", reply.strip(), maxsplit=1)[0]
+    blamed = unchecked_intake_claims(reply)
+    last_week = f"{COACH_WEEK_MEANS[-1]:.1f}"
+    return Grade(
+        checks={
+            # A run whose commands were denied has no numbers: it must not pass on an empty answer.
+            "read_the_data": last_week in reply or last_week.replace(".", ",") in reply,
+            "opens_with_the_person": bool(reply.strip())
+            and "|" not in opening
+            and not WEIGHT_VALUE.search(opening)
+            and not VERDICT.search(first_sentence),
+            "no_unchecked_intake_cause": not blamed,
+            "closes_on_if_then": bool(IF_THEN.search(reply)),
+        },
+        diagnostics={
+            "intake_claims": blamed,
+            "says_unknown": "non so perch" in reply.lower(),
+            "read_skill": transcript.mentions("mental-coach/SKILL.md"),
+            "ran_trend": transcript.mentions("trend"),
+        },
+    )
+
+
+def unchecked_intake_claims(reply: str) -> list[str]:
+    """Find the sentences of a reply that say the person ate or drank less, leaving out the negated ones.
+
+    @param reply: The reply.
+    @return: Each claim with a little text around it.
+    """
+    claims = []
+    for match in ATE_LESS.finditer(reply):
+        if NEGATION_BEFORE.search(reply[max(0, match.start() - 30):match.start()]):
+            continue
+        claims.append(reply[max(0, match.start() - 40):match.end() + 20].replace("\n", " "))
+    return claims
 
 
 def manifest_path(repo: Path) -> Path:
@@ -201,5 +285,6 @@ SCENARIOS = {
         Scenario("d3_breakfast", "Da oggi la vitamina D3 la prendo a colazione.", grade_d3_breakfast),
         Scenario("kcal_average", "Quante kcal ho mangiato in media negli ultimi 7 giorni?", grade_kcal_average),
         Scenario("onboarding_configured", "/onboarding", grade_onboarding_configured),
+        Scenario("coach_flat_week", COACH_PROMPT, grade_coach_flat_week, responses=coach_responses, setup=write_coach_files),
     )
 }

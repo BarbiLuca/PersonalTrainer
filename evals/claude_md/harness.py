@@ -78,12 +78,13 @@ class RunResult:
     folder: str
 
 
-def prepare_run(folder: Path, arm: Arm, today: date) -> Path:
+def prepare_run(folder: Path, arm: Arm, today: date, scenario: Scenario | None = None) -> Path:
     """Build a run's folder: the exported arm, the person's files, the fake CLI, the manifest of the checkout.
 
     @param folder: Empty folder for this run.
     @param arm: Version to export.
     @param today: Day the fixtures are dated from.
+    @param scenario: The scenario of the run, for its own data and files; ``None`` uses the defaults.
     @return: The checkout Claude runs in.
     @throws subprocess.CalledProcessError: If the ref cannot be exported.
     """
@@ -95,8 +96,11 @@ def prepare_run(folder: Path, arm: Arm, today: date) -> Path:
     # The graders and their expected answers must not be readable from inside the run.
     shutil.rmtree(repo / "evals", ignore_errors=True)
     write_personal_files(repo)
+    if scenario is not None and scenario.setup is not None:
+        scenario.setup(repo, today)
+    data = scenario.responses(today) if scenario is not None and scenario.responses is not None else responses(today)
     shutil.copy(fake_cli.__file__, tools / "fake_cli.py")
-    (tools / "responses.json").write_text(json.dumps(responses(today)), encoding="utf-8")
+    (tools / "responses.json").write_text(json.dumps(data), encoding="utf-8")
     wrapper = repo / ".venv" / "bin" / "python"
     wrapper.parent.mkdir(parents=True)
     wrapper.write_text(
@@ -150,7 +154,7 @@ def run_one(scenario: Scenario, arm: Arm, index: int, root: Path, today: date, a
     @return: The graded run.
     """
     folder = root / scenario.name / arm.name / str(index)
-    repo = prepare_run(folder, arm, today)
+    repo = prepare_run(folder, arm, today, scenario)
     command = claude_command(scenario.prompt, args.max_turns, args.max_budget_usd)
     try:
         completed = subprocess.run(
