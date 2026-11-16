@@ -98,7 +98,7 @@ answers, the decision.
 
 Read `pt trend --json` (the 4 weeks up to yesterday), `pt goals --json` (the current
 target), and, when the goals document has the cardio-day rule (`ride-goal.md`), `pt
-activities --from <the 1st week's start> --to <yesterday> --json`. When the check at
+cardio-kcal --from <the 1st week's start> --to <yesterday> --json`. When the check at
 +21 days was not done, ask its questions (fatigue, dizziness, hunger, cycle): its doctor
 rules apply here too.
 
@@ -107,7 +107,7 @@ rules apply here too.
 2. **Adherence**: the mean intake of the complete days of the weeks with 5 `intake_days`
    or more, against the mean allowed intake: the rest-day kcal target, plus, with the
    cardio-day rule, the rule's bonus over those days (half the `active_kcal` of the
-   cardio sessions, spread over the days). No week with 5 complete days: adherence is not
+   sessions `cardio-kcal` counts, spread over the days). No week with 5 complete days: adherence is not
    checked; say so, and go on. The mean intake above the allowed intake by more than 100
    kcal: the problem is adherence, not the target. Show the numbers and talk about which
    meals go over; the target stays, the decision is "invariato: aderenza", and the

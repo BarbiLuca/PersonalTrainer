@@ -12,6 +12,7 @@ from typing import Any, Callable, Collection, Literal, Mapping, Sequence, TypeVa
 from personal_trainer.config import YazioSearchSettings
 from personal_trainer.yazio.client import YazioClient, YazioError, YazioNotFoundError, YazioWriteError
 from personal_trainer.yazio.models import (
+    CardioLog,
     DailyGoals,
     DailyIntake,
     EntriesSum,
@@ -27,6 +28,7 @@ from personal_trainer.yazio.models import (
     SlotMedian,
     SlotMedians,
     SlotTotals,
+    Training,
     UsualFood,
     WrittenEntry,
     is_complete_day,
@@ -184,6 +186,25 @@ class YazioService:
             # A search result whose detail is gone carries no EAN.
             return ()
         return tuple(detail.get("eans") or ())
+
+    def trainings(self, start: date, end: date) -> list[Training]:
+        """Every workout YAZIO holds for the range, oldest first; one call per day.
+
+        Only the ``training`` rows, the workouts YAZIO knows by type: the day's ``activity``
+        total (steps, kcal) is not a workout, and ``custom_training`` (typed in by hand in the
+        app, with a free name) has no type to tell cardio by.
+
+        @param start: First day.
+        @param end: Last day.
+        @return: The workouts; a day without one adds nothing.
+        @throws ValueError: If ``start`` is after ``end``.
+        @throws YazioAuthError: If called before ``login``.
+        """
+        if start > end:
+            raise ValueError(f"start ({start}) is after end ({end})")
+        days = (start + timedelta(days=n) for n in range((end - start).days + 1))
+        rows = [row for day in days for row in self._client.get_exercises(day).get("training") or []]
+        return sorted((Training.from_api(row) for row in rows), key=_training_order)
 
     def meal_entries(self, start: date, end: date) -> list[MealEntry]:
         """Every food logged in the range, day by day and meal by meal, with scaled nutrients.
@@ -595,6 +616,35 @@ def _plan_day(value: Any, today: date, problems: list[str]) -> date | None:
         problems.append(f"date {day} is before today ({today}): the diary takes plans, not past meals")
         return None
     return day
+
+
+def cardio_log(trainings: Sequence[Training], cardio_types: Collection[str]) -> CardioLog:
+    """Sort workouts into counted cardio sessions, duplicates and types that are not cardio.
+
+    Workouts of one type that overlap in time are one session imported twice: the longest
+    stays (the earlier one when equal), taken first so that a chain of overlaps resolves
+    the same way whatever the input order.
+
+    @param trainings: Workouts of a period, in any order.
+    @param cardio_types: The ``training_type`` values that count as cardio.
+    @return: The log, each list ordered by start time.
+    """
+    kept: list[Training] = []
+    duplicates: list[Training] = []
+    for training in sorted(trainings, key=lambda t: (-t.duration_min, *_training_order(t))):
+        same_session = any(k.training_type == training.training_type and k.overlaps(training) for k in kept)
+        (duplicates if same_session else kept).append(training)
+    kept.sort(key=_training_order)
+    return CardioLog(
+        cardio_types=tuple(cardio_types),
+        counted=[t for t in kept if t.training_type in cardio_types],
+        duplicates=sorted(duplicates, key=_training_order),
+        not_cardio=[t for t in kept if t.training_type not in cardio_types],
+    )
+
+
+def _training_order(training: Training) -> tuple[datetime, str, float]:
+    return training.started_at, training.training_type, training.active_kcal
 
 
 def usual_foods(entries: Sequence[MealEntry], excluded_food_ids: Collection[str]) -> list[UsualFood]:

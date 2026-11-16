@@ -20,8 +20,9 @@ Garmin Connect, not here. -->
 ## Devices
 
 <!-- Watch, scale, bike computer and phone apps, and the data each leaves missing (e.g. no
-Garmin watch: no Garmin sleep or steps; an Apple Watch: its kcal reach the advisor only
-when the person gives them). -->
+Garmin watch: no Garmin sleep or steps; an Apple Watch: the active kcal of its runs and
+rides reach the advisor through YAZIO, `pt cardio-kcal`; its heart rate, and the kcal of
+a gym session, only when the person gives them). -->
 
 ## Training
 

@@ -92,7 +92,7 @@ Done when you know which of these apply. A referral does not end the session unl
 Read the coaching log first: the last session's if-then plan and check date.
 
 Then the diet advisor's fetch (`CLAUDE.md`, "Giving diet advice", rule 1): `pt trend`,
-14 days of `activities`, and the goals document named in `PROFILE.md` (planned pace,
+14 days of `activities` and of `cardio-kcal`, and the goals document named in `PROFILE.md` (planned pace,
 process goals, next review date). Add what a coach needs:
 
 - `pt measure list`: waist, read as `PROFILE.md` and the memories say (e.g. the weekly

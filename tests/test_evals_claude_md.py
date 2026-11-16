@@ -64,6 +64,21 @@ def test_fake_cli_runs_trend_on_the_fixtures(tmp_path, monkeypatch, capsys):
     assert data["weeks"][-1]["intake_days"] == 5
 
 
+def test_fake_cli_runs_cardio_kcal_on_the_fixtures(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fake_cli, "install_fakes", _install_with(monkeypatch, fake_cli.install_fakes))
+    monkeypatch.setenv("YAZIO_CARDIO_TRAININGS", "walking")
+    path = tmp_path / "responses.json"
+    path.write_text(json.dumps(responses(TODAY)), encoding="utf-8")
+    start = (TODAY - timedelta(days=13)).isoformat()
+
+    code = fake_cli.main([str(REPO_ROOT), str(path), "cardio-kcal", "--from", start, "--to", TODAY.isoformat(), "--json"])
+
+    data = json.loads(capsys.readouterr().out)
+    assert code == 0
+    # The three fixture rides, 860 + 1100 + 720, with the default types whatever this machine's environment says.
+    assert (data["cardio_types"], data["cardio_sessions"], data["total_active_kcal"]) == (["running", "cycling"], 3, 2680)
+
+
 def test_fake_cli_fails_a_diary_write_like_an_unreachable_service(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(fake_cli, "install_fakes", _install_with(monkeypatch, fake_cli.install_fakes))
     path = tmp_path / "responses.json"

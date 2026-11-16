@@ -38,11 +38,13 @@ Terms used below:
   per-meal analysis, and so does the whole slot (meal) that holds it.
 - **Ride day**: a day with a Garmin cycling activity, outdoor ride or trainer session
   (`activity_type` `road_biking`, `cycling`, `virtual_ride`, `indoor_cycling`, or another
-  `*_biking`/`*_cycling` key). Every other day is a **rest day**. Training energy is
-  `active_kcal`, never `total_kcal`. A **ride** is one outing: two cycling activities on
-  the same day with less than 30 minutes between the end of one and the start of the
-  next (a stop the bike computer split in two) are one ride, with summed duration, km
-  and `active_kcal`.
+  `*_biking`/`*_cycling` key). Every other day is a **rest day**. A **ride** is one
+  outing: two cycling activities on the same day with less than 30 minutes between the
+  end of one and the start of the next (a stop the bike computer split in two) are one
+  ride, with summed duration and km.
+- **Training energy**: the active kcal of the cardio sessions `pt cardio-kcal` counts
+  (rides and runs, read from YAZIO), the only source. The `active_kcal` and `total_kcal`
+  of `pt activities` enter no number.
 - **Missing slot**: a slot with no entry on a complete day (the person did not log it,
   or skipped the meal). It stays out of the per-slot means, like a slot with an
   estimated entry; it never counts as 0 g.
@@ -157,7 +159,9 @@ Save each output as JSON in the scratchpad (`--json` on every command):
   macros and `fibre_g`, `sugars_g`, `saturated_fat_g`, `salt_g`.
 - `pt goals --date <period_from>` and `pt goals --date <period_to>`: protein, carb and fat
   goals. When the two differ, use each where it applied and say so in Data used.
-- `pt activities --from <period_from> --to <period_to>`.
+- `pt activities --from <period_from> --to <period_to>`: the rides (days, duration, km).
+- `pt cardio-kcal --from <period_from> --to <period_to>`: the active kcal of the cardio
+  sessions, runs included.
 - `pt workouts --from <period_from> --to <period_to>` (Hevy).
 - `pt trend --from <period_from − 7 days> --to <period_to> --json`: weeks of 7 days
   ending on `period_to`; the first one lies wholly before `period_from`.
@@ -192,7 +196,8 @@ Compute, on complete days only:
   week (the last 7 days of the period), and the change per week between them: the
   difference divided by the number of weeks of `trend` minus 1 (4 for the default 28
   days); waist readings in the period;
-- training: rides (count, duration, km, `active_kcal`), gym sessions from Hevy (count);
+- training: rides (count, duration, km), cardio sessions of `cardio-kcal` (count and
+  active kcal, by type), gym sessions from Hevy (count);
 - for each open proposal, the number its Diary line uses (days with pecans, food
   logged during rides...), computed the same way on this period. A proposal whose number
   the diary does not show (a supplement started or not, a blood test) gets it in step 4.

@@ -149,6 +149,37 @@ class YazioSearchSettings:
 
 
 @dataclass(frozen=True)
+class YazioCardioSettings:
+    """Which YAZIO workouts count as cardio: only their active kcal enter the energy numbers.
+
+    Kept apart from ``YazioSettings``: it has a default and needs no credentials.
+    """
+
+    trainings: tuple[str, ...]
+
+    # Strength sessions and walks are left out by choice (LB-121), not for lack of data.
+    DEFAULT_TRAININGS = ("running", "cycling")
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> "YazioCardioSettings":
+        """Build settings from environment variables.
+
+        @param env: Mapping of environment variables (usually ``os.environ``).
+        @return: The names of ``YAZIO_CARDIO_TRAININGS`` (comma separated, as YAZIO spells them in
+            ``pt cardio-kcal --all``), lower case, without repeats; the default when missing or blank.
+        @throws ConfigError: If ``YAZIO_CARDIO_TRAININGS`` is set and holds no name.
+        """
+        raw = (env.get("YAZIO_CARDIO_TRAININGS") or "").strip()
+        if not raw:
+            return cls(trainings=cls.DEFAULT_TRAININGS)
+        # dict.fromkeys drops repeats and keeps the order written.
+        names = tuple(dict.fromkeys(name.strip().lower() for name in raw.split(",") if name.strip()))
+        if not names:
+            raise ConfigError(f"YAZIO_CARDIO_TRAININGS must list workout names separated by commas, got {raw!r}")
+        return cls(trainings=names)
+
+
+@dataclass(frozen=True)
 class HevySettings:
     """API key for the Hevy workout tracker (https://api.hevyapp.com)."""
 
@@ -332,6 +363,17 @@ def load_yazio_search_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> Yaz
     """
     load_dotenv(dotenv_path)
     return YazioSearchSettings.from_env(os.environ)
+
+
+def load_yazio_cardio_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> YazioCardioSettings:
+    """Load ``.env`` from disk and return which YAZIO workouts count as cardio.
+
+    @param dotenv_path: Path of the ``.env`` file to read.
+    @return: Validated settings; the default list without ``YAZIO_CARDIO_TRAININGS``.
+    @throws ConfigError: If ``YAZIO_CARDIO_TRAININGS`` holds no name.
+    """
+    load_dotenv(dotenv_path)
+    return YazioCardioSettings.from_env(os.environ)
 
 
 def load_hevy_settings(dotenv_path: Path = PROJECT_ROOT / ".env") -> HevySettings:

@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import Callable, Protocol
 
 from personal_trainer.cli import garmin, yazio
+from personal_trainer.config import load_yazio_cardio_settings
 from personal_trainer.cli.common import UsageError, add_command, dump_json, remote_errors_to_exit_codes, render_table
 from personal_trainer.energy.models import EnergyTrend
 from personal_trainer.energy.service import DAYS_PER_WEEK, KCAL_PER_KG_BODY_WEIGHT, EnergyBalanceService
@@ -35,12 +36,15 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
         "Weekly averages for diet advice, from Garmin and the YAZIO diary: weigh-ins, weight, body fat, fat and "
         f"lean mass; intake of the complete days ({COMPLETE_DAY_MIN_KCAL} kcal or more) and how many; resting "
         "energy (Mifflin-St Jeor on the week's mean weight, sex, birth date and height from the Garmin profile); "
-        f"training energy (active kcal of Garmin activities over {DAYS_PER_WEEK} days, never total kcal); the "
+        f"training energy (active kcal of the cardio workouts in YAZIO, which receives them from Apple Health, over "
+        f"{DAYS_PER_WEEK} days; the types of YAZIO_CARDIO_TRAININGS in .env, default running and cycling; gym sessions "
+        "and walks left out by choice; 'pt cardio-kcal' lists the sessions); the "
         "balance estimated as intake - (resting + training) and the one implied by the change of the weekly mean "
         "weight. Energies in kcal per day, a balance below 0 is a deficit, '-' where the week lacks the data. "
         f"Weeks of {DAYS_PER_WEEK} days end on --to, so the first may start before --from. The assumptions are "
-        "printed under the table (in 'notes' with --json). A Garmin profile without sex, birth date or height "
-        "exits with code 2.",
+        "printed under the table (in 'notes' with --json), with a WARNING for each day that has a Garmin activity "
+        "and no cardio session in YAZIO: its kcal are not counted, Garmin's are never added. A Garmin profile "
+        "without sex, birth date or height exits with code 2.",
         "pt trend --from 2026-10-08\n  pt trend --from 2026-09-24 --to 2026-10-21 --json",
     )
     cmd.add_argument(
@@ -59,13 +63,18 @@ def add_commands(sub: argparse._SubParsersAction) -> None:
     cmd.add_argument(
         "--json",
         action="store_true",
-        help="Print JSON: weeks, profile, age, incomplete_days, activities_without_active_kcal, notes.",
+        help="Print JSON: weeks, profile, age, incomplete_days, cardio_types, garmin_days_without_cardio, "
+        "duplicate_cardio_days, notes.",
     )
     cmd.set_defaults(handler=remote_errors_to_exit_codes(_handle_trend))
 
 
 def _handle_trend(args: argparse.Namespace) -> int:
-    return run_trend(args, lambda: EnergyBalanceService(garmin._garmin_service(), yazio._yazio_service()), date.today())
+    # Settings first: a bad YAZIO_CARDIO_TRAININGS exits 2 before the logins.
+    cardio_types = load_yazio_cardio_settings().trainings
+    return run_trend(
+        args, lambda: EnergyBalanceService(garmin._garmin_service(), yazio._yazio_service(), cardio_types), date.today()
+    )
 
 
 def run_trend(args: argparse.Namespace, make_service: Callable[[], TrendSource], today: date) -> int:
@@ -113,17 +122,22 @@ def trend_notes(trend: EnergyTrend, end: date) -> list[str]:
         f"incomplete logs left out: {_days(trend.incomplete_days)}. Days with nothing logged count as missing, not 0.",
         f"resting_kcal: Mifflin-St Jeor on the week's mean weight, {profile.sex}, {profile.height_cm:g} cm, "
         f"{trend.age} years on {end} (Garmin profile, born {profile.birth_date}).",
-        f"training_kcal: active kcal of the Garmin activities (total minus their resting share) / {DAYS_PER_WEEK}, "
-        "never total kcal. Activities recorded only elsewhere (e.g. gym sessions on another watch) are not in it.",
+        f"training_kcal: active kcal of the cardio workouts in YAZIO (received from Apple Health) / {DAYS_PER_WEEK}; "
+        f"types counted: {', '.join(trend.cardio_types)} (YAZIO_CARDIO_TRAININGS). Every other type (by "
+        "default gym sessions and walks) is left out by choice. YAZIO is the only source: Garmin's kcal are never added. Sessions: pt cardio-kcal.",
         "estimated_balance_kcal = intake - (resting + training): movement outside the recorded activities and "
         "digestion are not in it, so it reads higher than the real balance.",
         f"trend_balance_kcal: change of the weekly mean weight since the week before x {KCAL_PER_KG_BODY_WEIGHT} kcal "
         f"per kg / {DAYS_PER_WEEK} (Wishnofsky 1958); '-' without weigh-ins in both weeks. Water moves one week's "
         "mean by up to about 1 kg: read it over several weeks.",
     ]
-    if trend.activities_without_active_kcal:
+    if trend.duplicate_cardio_days:
+        notes.append(f"Cardio workouts imported twice, counted once: {_days(trend.duplicate_cardio_days)}.")
+    if trend.garmin_days_without_cardio:
         notes.append(
-            f"Activities with no resting share, left out: {_days(trend.activities_without_active_kcal)}."
+            "WARNING: Garmin activity without a cardio session in YAZIO, no kcal counted: "
+            f"{_days(trend.garmin_days_without_cardio)}. The Apple Health sync did not reach YAZIO, or the activity "
+            "is of a type that is not counted: training_kcal of that week reads low."
         )
     return notes
 

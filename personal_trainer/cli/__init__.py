@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
-from personal_trainer.cli import catalog, diary, garmin, grocy, hevy, measure, pubmed, trend, yazio
+from personal_trainer.cli import cardio, catalog, diary, garmin, grocy, hevy, measure, pubmed, trend, yazio
 from personal_trainer.cli.common import PROG, UsageError
 
 
@@ -30,6 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     # The order of the calls is the order of the commands in 'pt --help'.
     garmin.add_commands(sub)
     trend.add_commands(sub)
+    cardio.add_commands(sub)
     hevy.add_commands(sub)
     diary.add_commands(sub, after_write=grocy.sync_grocy_after_diary_write)
     yazio.add_commands(sub)
