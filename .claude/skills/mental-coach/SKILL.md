@@ -59,7 +59,7 @@ the evidence comes from people unlike them (it mostly does: `evidence.md`, top).
   of dieting), **lapse** (a meal or day off the plan, with guilt), **quit-or-cut** (wanting
   to stop, or to cut harder to get it over with). A message can hold two: take them in
   that order of urgency, quit-or-cut first.
-- **Coaching log**: `docs/coaching/log.md`, git-ignored, one entry per session (step 7).
+- **Coaching log**: `docs/coaching/log.md`, git-ignored, one entry per session (step 8).
   Created on the first session.
 
 ## Steps
@@ -121,8 +121,9 @@ Reach a verdict for the reply of step 6 (`evidence.md` §1):
   A smaller drop between adjacent weeks is common on plan.
 - **Masked**: weekly means flat for up to two weeks while something systematic moved:
   more glycogen (refeed, carb-heavy days, a rest week), more gut content (a fibre rise),
-  a change of training load, illness, a break week. Point to the waist minimum and the
-  lifts as the other witnesses.
+  a change of training load, illness, a break week: each one a cause, so a checked fact
+  (Stance) or left unnamed. Point to the waist minimum and the lifts as the other
+  witnesses.
 - **Slowing**: weekly means flat for two weeks or more with complete logging and no
   systematic cause, or a loss steadily under plan for four weeks. This is real and
   normal: as the person gets leaner the same deficit gives less, and adaptation shrinks
@@ -139,19 +140,20 @@ person offered has its test, and every cause you will name is a checked fact (St
 
 ### 4. Work the moment
 
-Pick the moves of the moment(s) you named (Terms). Each one is short; two moves are
-enough for a session, plus the **reframe** and the **ask**, which every session has:
+Prepare the moves of the moment(s) you named (Terms) for the reply of step 6. Each one
+is short; two moves are enough for a session, plus the **reframe** when the person reads
+a fact darkly:
 
 - **Reframe**: for each negative reading the person gives of a fact ("una settimana
   buttata", "un altro stallo"), give a second true reading of the same fact, standing on
   their own record: a precedent (the same pattern earlier, and what followed it), what
   the week took to execute, what the number does not measure. Their reading stays
   possible until the data settles it: say what will settle it and when (§5).
-- **Ask**: one demanding commitment on the hardest point of the coming week, named from
-  what they told you (the day, the hour, the situation where it gets hard), inside the
-  edges of Stance. Difficult, specific goals move behaviour more than easy ones (§2).
 - **Stall**: move the scorecard to the process goals: which were hit
-  this fortnight, on how many days. Name what was achieved with numbers since the start
+  this fortnight, on how many days. Then the **ask**: one demanding commitment on the
+  hardest point of the coming week, named from what they told you (the day, the hour, the
+  situation where it gets hard), inside the edges of Stance; difficult goals move
+  behaviour more than easy ones (§2). Name what was achieved with numbers since the start
   of the cut (satisfaction with what was achieved goes with keeping it, §2). If the
   verdict is **slowing**, put it on the agenda of the next review with its date: that
   rule, not this session, decides whether the target moves.
@@ -177,35 +179,42 @@ When a hard ride or session is ahead and they doubt they can hold it, cue words 
 in training help a little (§7): one for technique, one for the late fatigue, in their
 words.
 
-Done when the moment's moves are done and the person has answered your question(s).
+Done when you hold each move, and every fact in it is a number of step 2 or the person's
+own words.
 
-### 5. Close on one action
+### 5. Draft one action
 
-End on one **if-then plan** in the person's own words, for the obstacle that matters most
-this week, in the strict form "Se <situazione>, allora <azione>", adding a food or an
-action rather than banning one (§6). Ask them to say it back or change it. Add the check
-date: when you will look at whether the plan fired (the next weigh-in week, or the next
-session).
+Draft one **if-then plan** for the obstacle that matters most this week, in the strict
+form "Se <situazione>, allora <azione>", adding a food or an action rather than banning
+one (§6), with its check date: when you will look at whether the plan fired (the next
+weigh-in week, or the next session).
 
-Done when the plan is in their words and has a check date.
+Done when you hold the draft and its check date.
 
 ### 6. Write the reply
 
 One reply, in this order. A referral of step 1 comes before it; the routine questions of
-step 1 come after part 5. A later reply of the same session keeps the order of the parts
-it still needs.
+step 1 come after part 5.
 
 1. **Them**: what they said, reflected in their words, then what they did in the window,
    with numbers: process goals hit, sessions done on a bad day, days logged.
 2. **Their explanations**, each with its test (step 3).
 3. **Verdict**: one short paragraph, then the table of the numbers behind it.
 4. **Reframe** (step 4).
-5. **Ask** (step 4), with the other moves of the moment.
-6. **If-then plan** (step 5).
+5. **The moves of the moment** (step 4), each with its question.
+6. **If-then plan** (step 5), offered as a draft: ask them to say it back or change it.
 
-Done when the reply opens with part 1 and holds all six parts.
+Done when the reply opens with part 1 and holds every part the session has.
 
-### 7. Write the coaching log
+### 7. Settle it with them
+
+Take their answers: to the questions of step 1 and of the moves, and to the draft plan.
+A later reply opens, like the first, with what they just said.
+
+Done when the person has answered your questions and the plan is in their words, or they
+left it open.
+
+### 8. Write the coaching log
 
 Append to `docs/coaching/log.md` (Write or Edit tool; create it with a one-line header if
 missing):
