@@ -110,12 +110,16 @@ Read all of these before asking anything:
   a usual food, so nothing in the 28 days brought them into a plan. Keep only foods that
   are a meal or part of one (oats, porridge, muesli, granola, wraps, bars, protein
   powders, legumes, noodles); leave out condiments, sweeteners, syrups, flavour drops,
-  spices, sauces, broth, baking ingredients, products without `yazio_id`, and a product
-  whose `yazio` name is a usual food's name (the same food logged under another YAZIO
-  entry). Their values: one `pt yazio product <id> <id> ...` call for all of them (`pt
-  yazio recipe <id>` for a recipe), per 100 g; a product `description` with values wins,
-  as below. Their portion: the package unit when the name or `description` gives one (a
-  sachet, a bar), otherwise a standard portion of that food.
+  spices, sauces, toppings, broth, baking ingredients, products without `yazio_id`, and a
+  product whose `yazio` name, without the brand in brackets, is a usual food's name (the
+  same food logged under another YAZIO entry: "Oatmeal Coffee Caramel (Prozis)" and the
+  usual "Oatmeal Coffee Caramel"). Their values: one `pt yazio product <id> <id> ...` call
+  for all of them (`pt yazio recipe <id>` for a recipe), per 100 g; a product
+  `description` with values wins, as below. Their portion: a serving of that call's
+  `servings` that is one unit (`package`, `bar`, `portion`; e.g. the rice porridge sachet,
+  `package` 25 g) when it is a realistic single portion, otherwise a standard portion of
+  that food (a granola whose `portion` is 100 g takes 40 g). A food **fits** a slot when
+  its kind suits that slot and one portion stays within the remaining budget.
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
   document gives a different rest-day kcal, say so and ask which one holds: a YAZIO goal
   already raised for the session would count the session twice.
@@ -153,7 +157,9 @@ One message, numbered, these five items:
 
 1. What do you feel like eating? Under the question, the unused pantry foods of step 2
    that fit an empty slot of `D`, one line each (food, portion with its kcal, slots),
-   introduced as foods at home not eaten in the last 28 days; flavours of one product
+   introduced as foods at home outside the usual ones ("in casa, fuori dai tuoi soliti":
+   the diary may hold them under another YAZIO entry or inside a recipe, so never say
+   they were not eaten); flavours of one product
    line (e.g. several Clear Whey flavours) share one line. The person may pick some or
    none: a food picked enters the plan like any food they name, and the list puts no
    food in the plan by itself. With no unused pantry food, say "nessun cibo in casa
