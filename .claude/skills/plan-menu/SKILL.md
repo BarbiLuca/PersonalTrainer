@@ -106,6 +106,20 @@ Read all of these before asking anything:
   opened in full.
 - Usual foods: `pt foods usual --json`. It reads the 28 days up to today and leaves out
   quick entries and the supplements, which enter the plan only as due supplements.
+- **Unused pantry foods**: the products at home whose `yazio_id` is not the `food_id` of
+  a usual food, so nothing in the 28 days brought them into a plan. Keep only foods that
+  are a meal or part of one (oats, porridge, muesli, granola, wraps, bars, protein
+  powders, legumes, noodles); leave out condiments, sweeteners, syrups, flavour drops,
+  spices, sauces, toppings, broth, baking ingredients, products without `yazio_id`, and a
+  product whose `yazio` name, without the brand in brackets, is a usual food's name (the
+  same food logged under another YAZIO entry: "Oatmeal Coffee Caramel (Prozis)" and the
+  usual "Oatmeal Coffee Caramel"). Their values: one `pt yazio product <id> <id> ...` call
+  for all of them (`pt yazio recipe <id>` for a recipe), per 100 g; a product
+  `description` with values wins, as below. Their portion: a serving of that call's
+  `servings` that is one unit (`package`, `bar`, `portion`; e.g. the rice porridge sachet,
+  `package` 25 g) when it is a realistic single portion, otherwise a standard portion of
+  that food (a granola whose `portion` is 100 g takes 40 g). A food **fits** a slot when
+  its kind suits that slot and one portion stays within the remaining budget.
 - Rest-day goals: `pt goals --date D --json` (kcal, protein, carbs, fat). When the goals
   document gives a different rest-day kcal, say so and ask which one holds: a YAZIO goal
   already raised for the session would count the session twice.
@@ -128,7 +142,8 @@ inactive since `until`) and, when active, every declared food with its slot and 
 `yazio_id` or no id, the ones at 0 g in Grocy, and the `meal_split`; every opened
 package with its `opened_grams` (above 0) and
 `opened_best_before_date`; every product at home, `always_home` or with its
-grams, the dated ones with their date, and every short one; every due supplement with its `grams` and `slot`,
+grams, the dated ones with their date, and every short one; every unused pantry food
+with its `yazio_id`, values per 100 g, portion and the empty slots of `D` it fits; every due supplement with its `grams` and `slot`,
 and every other supplement with why it is not due (month outside
 `months`, already in the diary of `D`); every fixed rule that applies to `D` (its weekday,
 its empty slots), and which of those hinge on a fact no file or command shows. On a
@@ -140,7 +155,15 @@ why there is no rate.
 
 One message, numbered, these five items:
 
-1. What do you feel like eating?
+1. What do you feel like eating? Under the question, the unused pantry foods of step 2
+   that fit an empty slot of `D`, one line each (food, portion with its kcal, slots),
+   introduced as foods at home outside the usual ones ("in casa, fuori dai tuoi soliti":
+   the diary may hold them under another YAZIO entry or inside a recipe, so never say
+   they were not eaten); flavours of one product
+   line (e.g. several Clear Whey flavours) share one line. The person may pick some or
+   none: a food picked enters the plan like any food they name, and the list puts no
+   food in the plan by itself. With no unused pantry food, say "nessun cibo in casa
+   fuori dai soliti".
 2. What needs finishing: the opened packages of the pantry already written out (food,
    `opened_grams`, `opened_best_before_date`), or "no package open in Grocy", and the
    dated products (food, grams, best-before), plus packages opened that Grocy does not
