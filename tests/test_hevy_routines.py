@@ -8,6 +8,7 @@ from personal_trainer.hevy.backups import BackupNotFoundError, RoutineBackupRepo
 from personal_trainer.hevy.routines import (
     ExerciseChange,
     ExerciseNotFoundError,
+    PinnedNotesMismatchError,
     RoutineEditor,
     RoutineEditError,
     RoutineNotFoundError,
@@ -108,10 +109,15 @@ TEMPLATES = [
 class FakeRoutineClient:
     """Hevy client holding one routine: GET serves it, PUT stores the payload and answers like Hevy."""
 
-    def __init__(self, routine):
+    def __init__(self, routine, pinned_notes=False):
+        """
+        @param pinned_notes: Answer like Hevy since 2026-12: every exercise carries ``pinned_notes``,
+            rebuilt from its ``notes`` at each PUT.
+        """
         self.routine = routine
         self.puts = []
         self.template_reads = 0
+        self.pinned_notes = pinned_notes
 
     def get_exercise_templates(self, page=1, page_size=100):
         self.template_reads += 1
@@ -129,17 +135,34 @@ class FakeRoutineClient:
         body = payload["routine"]
         stored = {**self.routine, "title": body["title"], "exercises": []}
         titles = {t["id"]: t["title"] for t in TEMPLATES}
-        for i, (old, new) in enumerate(zip(self.routine["exercises"], body["exercises"])):
+        titles.update({e["exercise_template_id"]: e["title"] for e in self.routine["exercises"]})
+        for i, new in enumerate(body["exercises"]):
             sets = [{"index": j, **s} for j, s in enumerate(new["sets"])]
-            title = titles.get(new["exercise_template_id"], old["title"])
-            stored["exercises"].append({"index": i, "title": title, **new, "sets": sets})
+            exercise = {"index": i, "title": titles[new["exercise_template_id"]], **new, "sets": sets}
+            if self.pinned_notes:
+                exercise["pinned_notes"] = pinned(new.get("notes"))
+            stored["exercises"].append(exercise)
         self.routine = stored
         # Hevy wraps the updated routine in a one-item list.
         return {"routine": [copy.deepcopy(stored)]}
 
 
-def make_editor(tmp_path, routine=None):
-    client = FakeRoutineClient(routine or seduta_b())
+def pinned(note):
+    """The ``pinned_notes`` Hevy builds from an exercise note (live GET, 2026-12-13)."""
+    if not note:
+        return []
+    return [{"id": "0d2d2e1d-d149-434a-8e2e-e4bf9a0fdad4", "content": note, "created_at": "2026-12-04T09:31:50.238Z"}]
+
+
+def with_pinned_notes(routine):
+    """The routine as Hevy's GET gives it since 2026-12: each exercise also has its note as ``pinned_notes``."""
+    for exercise in routine["exercises"]:
+        exercise["pinned_notes"] = pinned(exercise.get("notes"))
+    return routine
+
+
+def make_editor(tmp_path, routine=None, pinned_notes=False):
+    client = FakeRoutineClient(routine or seduta_b(), pinned_notes=pinned_notes)
     backups = RoutineBackupRepository(tmp_path / "pt.db")
     return RoutineEditor(client, backups, now=lambda: NOW), client, backups
 
@@ -528,3 +551,138 @@ def test_restore_puts_a_replaced_exercise_back(tmp_path):
 
     assert edit.changes[0] == "4. Suitcase Carry (Dumbbell) → Romanian Deadlift (Dumbbell)"
     assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+# --- pinned_notes (Hevy, 2026-12) ----------------------------------------------------------
+
+
+def test_set_writes_a_routine_whose_pinned_notes_mirror_its_notes(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+
+    edit = editor.set("Seduta B", "incline bench", ExerciseChange(weight_kg=25))
+
+    # pinned_notes is rebuilt by Hevy from notes: the PUT carries notes only.
+    assert all("pinned_notes" not in e for e in put_exercises(client))
+    assert [e["notes"] for e in put_exercises(client)] == [e["notes"] for e in seduta_b()["exercises"]]
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/24/24/22 → 12/25/25/25 kg"]
+
+
+def test_set_note_on_an_exercise_with_pinned_notes_writes_the_new_note(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+
+    editor.set("Seduta B", "incline bench", ExerciseChange(notes="Nuova nota."))
+
+    assert put_exercises(client)[1]["notes"] == "Nuova nota."
+    assert [p["content"] for p in client.routine["exercises"][1]["pinned_notes"]] == ["Nuova nota."]
+
+
+@pytest.mark.parametrize(
+    "pinned_notes",
+    [pinned("Nota cambiata nell'app."), [], pinned("Carico per manubrio. +2 kg a 3x8.") * 2],
+)
+def test_set_refuses_pinned_notes_that_differ_from_the_note_and_writes_nothing(tmp_path, pinned_notes):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned_notes
+    editor, client, backups = make_editor(tmp_path, routine, pinned_notes=True)
+
+    with pytest.raises(PinnedNotesMismatchError, match="exercise 2 \\(Incline Bench Press \\(Dumbbell\\)\\)"):
+        editor.set("Seduta B", "romanian", ExerciseChange(weight_kg=25))
+
+    assert client.puts == []
+    assert backups.list() == []
+
+
+def test_restore_writes_a_backup_that_holds_pinned_notes(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+    first = editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+
+    edit = editor.restore(first.backup_id)
+
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/25/25/25 → 12/24/24/22 kg"]
+    assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+# --- remove ----------------------------------------------------------------------------------
+
+
+def test_remove_drops_the_exercise_and_keeps_every_other_one(tmp_path):
+    editor, client, backups = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "seated row")
+
+    before = put_payload(seduta_b())["routine"]["exercises"]
+    assert put_exercises(client) == [before[0], before[1], before[3]]
+    assert edit.changes == ["3. Seated Row (Machine) → (none)"]
+    assert backups.get(edit.backup_id).routine == seduta_b()
+
+
+def test_remove_by_position_reports_only_the_removed_exercise(tmp_path):
+    editor, _, _ = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "2", dry_run=True)
+
+    # Exercises after it shift up a position, but they are the same exercises: no line for them.
+    assert edit.changes == ["2. Incline Bench Press (Dumbbell) → (none)"]
+
+
+def test_remove_dry_run_writes_nothing(tmp_path):
+    editor, client, backups = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "romanian", dry_run=True)
+
+    assert edit.changes == ["4. Romanian Deadlift (Dumbbell) → (none)"]
+    assert edit.backup_id is None
+    assert client.puts == []
+    assert backups.list() == []
+
+
+def test_remove_refuses_the_only_exercise_of_a_routine(tmp_path):
+    routine = seduta_b()
+    routine["exercises"] = routine["exercises"][:1]
+    editor, client, _ = make_editor(tmp_path, routine)
+
+    with pytest.raises(RoutineEditError, match="only exercise"):
+        editor.remove("Seduta B", "band")
+
+    assert client.puts == []
+
+
+def test_remove_refuses_pinned_notes_that_differ_from_the_note(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][0]["pinned_notes"] = pinned("Cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    with pytest.raises(PinnedNotesMismatchError):
+        editor.remove("Seduta B", "romanian")
+
+    assert client.puts == []
+
+
+def test_restore_puts_a_removed_exercise_back(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+    first = editor.remove("Seduta B", "incline")
+
+    edit = editor.restore(first.backup_id)
+
+    assert edit.changes == ["2. (none) → Incline Bench Press (Dumbbell)"]
+    assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+def test_set_note_overwrites_a_pinned_note_changed_in_the_app(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned("Nota cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    editor.set("Seduta B", "incline", ExerciseChange(notes="Nota cambiata nell'app."))
+
+    assert put_exercises(client)[1]["notes"] == "Nota cambiata nell'app."
+
+
+def test_remove_takes_out_an_exercise_whose_pinned_note_was_changed_in_the_app(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned("Nota cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    editor.remove("Seduta B", "incline")
+
+    assert len(put_exercises(client)) == 3

@@ -5,6 +5,12 @@
 therefore starts from the routine as Hevy holds it, copies every field the PUT accepts,
 and refuses to write when the GET holds a field this module does not know: copying it
 blindly would make the PUT fail, dropping it would lose it.
+
+Since 2026-12 the GET gives each exercise ``pinned_notes``, the routine note as the app shows
+it. Hevy rebuilds it from ``notes`` at every PUT (its ``created_at`` is the time of pt's last
+write), so it is read-only here. A write is refused when it no longer matches ``notes``: the
+note was changed in the app, and the PUT would put the old one back. The write goes ahead
+when it removes that exercise or gives it a new note.
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from typing import Any, Callable
 
 from personal_trainer.hevy.backups import RoutineBackupRepository
@@ -24,7 +31,7 @@ from personal_trainer.hevy.service import HevyService
 ROUTINE_WRITABLE = ("title", "folder_id", "notes", "exercises")
 ROUTINE_READ_ONLY = frozenset({"id", "created_at", "updated_at"})
 EXERCISE_WRITABLE = ("exercise_template_id", "superset_id", "rest_seconds", "notes", "sets")
-EXERCISE_READ_ONLY = frozenset({"index", "title"})
+EXERCISE_READ_ONLY = frozenset({"index", "title", "pinned_notes"})
 SET_WRITABLE = ("type", "weight_kg", "reps", "distance_meters", "duration_seconds", "custom_metric", "rep_range")
 SET_READ_ONLY = frozenset({"index"})
 
@@ -61,6 +68,10 @@ class ExerciseNotFoundError(RoutineEditError):
 
 class UnknownRoutineFieldError(RoutineEditError):
     """The GET holds a field this module does not know, so the PUT could lose it."""
+
+
+class PinnedNotesMismatchError(RoutineEditError):
+    """An exercise's pinned note differs from its note, so the PUT would overwrite a change made in the app."""
 
 
 class TemplateNotFoundError(RoutineEditError):
@@ -155,6 +166,7 @@ class RoutineEditor:
         @throws RoutineNotFoundError: If no routine, or more than one, has that title.
         @throws ExerciseNotFoundError: If no exercise, or more than one, matches.
         @throws UnknownRoutineFieldError: If the routine holds a field this module does not know.
+        @throws PinnedNotesMismatchError: If a pinned note was changed in the app.
         @throws TemplateNotFoundError: If ``change.template`` matches no template, or more than one.
         @throws RoutineEditError: If the new template's type is not handled, or cannot hold a value of ``change``.
         @throws HevyError: If a Hevy read or the write fails.
@@ -170,6 +182,29 @@ class RoutineEditor:
         _apply(target, change)
         return self._write(before, after, dry_run)
 
+    def remove(self, title: str, exercise: str, dry_run: bool = False) -> RoutineEdit:
+        """Remove one exercise from a routine and write the whole routine back.
+
+        @param title: Routine title, matched ignoring case.
+        @param exercise: Part of the exercise title (ignoring case), or its position as ``show`` prints it (1, 2, ...).
+        @param dry_run: Compute and return the changes without backing up or writing.
+        @return: The changes (from Hevy's answer after a write) and the backup id.
+        @throws RoutineNotFoundError: If no routine, or more than one, has that title.
+        @throws ExerciseNotFoundError: If no exercise, or more than one, matches.
+        @throws RoutineEditError: If it is the routine's only exercise.
+        @throws UnknownRoutineFieldError: If the routine holds a field this module does not know.
+        @throws PinnedNotesMismatchError: If a pinned note was changed in the app.
+        @throws HevyError: If a Hevy read or the write fails.
+        @throws sqlite3.Error: If the backup cannot be written.
+        """
+        before = self.routine(title)
+        after = copy.deepcopy(before)
+        target = _find_exercise(after, exercise)
+        if len(after["exercises"]) == 1:
+            raise RoutineEditError(f"{target.get('title')} is the only exercise of {before['title']}: nothing written")
+        after["exercises"] = [e for e in after["exercises"] if e is not target]
+        return self._write(before, after, dry_run)
+
     def restore(self, backup_id: int, dry_run: bool = False) -> RoutineEdit:
         """Put a routine back as a backup saved it; the routine as it is now is backed up first.
 
@@ -178,6 +213,7 @@ class RoutineEditor:
         @return: The changes (from Hevy's answer after a write) and the id of the new backup.
         @throws BackupNotFoundError: If no backup has that id.
         @throws UnknownRoutineFieldError: If the backup holds a field this module does not know.
+        @throws PinnedNotesMismatchError: If a pinned note of the current routine was changed in the app.
         @throws HevyError: If a Hevy read or the write fails.
         @throws sqlite3.Error: If the database cannot be read or the backup written.
         """
@@ -187,6 +223,7 @@ class RoutineEditor:
 
     def _write(self, before: dict[str, Any], after: dict[str, Any], dry_run: bool) -> RoutineEdit:
         payload = put_payload(after)  # first: an unknown field stops everything, dry run included
+        _check_pinned_notes(before, after)
         planned = routine_diff(before, after)
         if dry_run or not planned:
             return RoutineEdit(before["title"], planned, None)
@@ -215,6 +252,24 @@ def put_payload(routine: dict[str, Any]) -> dict[str, Any]:
         exercises.append(out)
     body["exercises"] = exercises
     return {"routine": body}
+
+
+def _check_pinned_notes(before: dict[str, Any], after: dict[str, Any]) -> None:
+    # Checked on Hevy's state (before). An exercise the write removes, or whose note it
+    # rewrites, is skipped: there the person chose the note, so the app's one is not lost
+    # by mistake. Exercises pair up by Hevy's read-only "index", which the edited copy keeps.
+    written = {e.get("index"): e.get("notes") for e in after.get("exercises") or []}
+    for i, exercise in enumerate(before.get("exercises") or []):
+        index = exercise.get("index")
+        if "pinned_notes" not in exercise or index not in written or written[index] != exercise.get("notes"):
+            continue
+        contents = [p.get("content") for p in exercise.get("pinned_notes") or []]
+        expected = [exercise["notes"]] if exercise.get("notes") else []
+        if contents != expected:
+            raise PinnedNotesMismatchError(
+                f"exercise {i + 1} ({exercise.get('title')}) has a pinned note that differs from its note "
+                "(changed in the Hevy app?): a write would put the old note back, nothing written"
+            )
 
 
 def _writable(raw: dict[str, Any], writable: tuple[str, ...], read_only: frozenset[str], where: str) -> dict[str, Any]:
@@ -324,9 +379,10 @@ def _answered_routine(answer: Any) -> dict[str, Any] | None:
 def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     """What differs between two versions of a routine, one line per exercise field.
 
-    Exercises are compared by position; set values read set by set, e.g.
+    Exercises are matched by template, in order; set values read set by set, e.g.
     ``Incline Bench Press (Dumbbell): weight 24/24/22 → 25/25/25 kg``. A replaced exercise
-    (another template) gets a ``3. Old → New`` line, then the lines of its sets and note.
+    (another template) gets a ``3. Old → New`` line, then the lines of its sets and note; a
+    removed one ``3. Old → (none)``, an added one ``3. (none) → New``.
 
     @param before: Routine object before.
     @param after: Routine object after.
@@ -337,16 +393,30 @@ def routine_diff(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
         lines.append(f"title: {before.get('title')!r} → {after.get('title')!r}")
     old_list = before.get("exercises") or []
     new_list = after.get("exercises") or []
-    for i in range(max(len(old_list), len(new_list))):
-        old = old_list[i] if i < len(old_list) else None
-        new = new_list[i] if i < len(new_list) else None
-        if old is None or new is None:
-            lines.append(f"{i + 1}. {_title(old)} → {_title(new)}")
+    # Aligned by exercise template, so a removed (or restored) exercise gives one line, not
+    # one per exercise after it. Blocks of the same length pair up by position: replaced ones.
+    ids = SequenceMatcher(
+        None,
+        [e.get("exercise_template_id") for e in old_list],
+        [e.get("exercise_template_id") for e in new_list],
+        autojunk=False,
+    )
+    for tag, i1, i2, j1, j2 in ids.get_opcodes():
+        if tag == "equal" or (tag == "replace" and i2 - i1 == j2 - j1):
+            for k in range(i2 - i1):
+                lines.extend(_paired_diff(j1 + k + 1, old_list[i1 + k], new_list[j1 + k]))
             continue
-        if old.get("exercise_template_id") != new.get("exercise_template_id"):
-            # A replaced exercise: its title line, then how its sets and note read now.
-            lines.append(f"{i + 1}. {_title(old)} → {_title(new)}")
-        lines.extend(f"{new.get('title')}: {line}" for line in _exercise_diff(old, new))
+        lines.extend(f"{i + 1}. {_title(old_list[i])} → (none)" for i in range(i1, i2))
+        lines.extend(f"{j + 1}. (none) → {_title(new_list[j])}" for j in range(j1, j2))
+    return lines
+
+
+def _paired_diff(position: int, old: dict[str, Any], new: dict[str, Any]) -> list[str]:
+    lines = []
+    if old.get("exercise_template_id") != new.get("exercise_template_id"):
+        # A replaced exercise: its title line, then how its sets and note read now.
+        lines.append(f"{position}. {_title(old)} → {_title(new)}")
+    lines.extend(f"{new.get('title')}: {line}" for line in _exercise_diff(old, new))
     return lines
 
 

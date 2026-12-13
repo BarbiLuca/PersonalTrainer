@@ -1,5 +1,5 @@
 """Hevy commands: ``workouts``, which also reads the older Technogym history with ``--source technogym``,
-and ``hevy routine show|set|backups|restore``."""
+and ``hevy routine show|set|remove|backups|restore``."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
         hevy_sub,
         "routine",
         "Show and change Hevy routines. Every write backs up the whole routine first in personal_trainer.db "
-        "(the main clone's, from a worktree too: run with the sandbox disabled there). Subcommands: show, set, backups, restore.",
+        "(the main clone's, from a worktree too: run with the sandbox disabled there). Subcommands: show, set, remove, backups, restore.",
     )
     routine_sub = routine.add_subparsers(
         dest="routine_command",
@@ -124,6 +124,26 @@ def _add_hevy_commands(sub: argparse._SubParsersAction) -> None:
     )
     change.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
     change.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_set))
+
+    remove = add_command(
+        routine_sub,
+        "remove",
+        "Remove one exercise from a routine and leave the rest as it is: read the routine from Hevy, back it up as it "
+        "was, write it back without that exercise, print what changed and the backup id. Writes by default; --dry-run "
+        "prints the same changes and writes nothing. A routine or exercise that does not match (or matches twice), the "
+        "routine's only exercise, or a field of the routine pt does not know (it could be lost) exits with code 2 and "
+        "writes nothing.",
+        'pt hevy routine remove "Seduta B" --exercise "smith machine" --dry-run',
+    )
+    remove.add_argument("routine", metavar="ROUTINE", help="Routine title, ignoring case.")
+    remove.add_argument(
+        "--exercise",
+        required=True,
+        help="Part of the exercise title as Hevy names it (English, e.g. 'incline bench'), ignoring case, or its "
+        "position as 'show' prints it.",
+    )
+    remove.add_argument("--dry-run", action="store_true", help="Print the changes, write nothing.")
+    remove.set_defaults(handler=remote_errors_to_exit_codes(_handle_routine_remove))
 
     backups = add_command(
         routine_sub,
@@ -220,6 +240,10 @@ def _handle_routine_set(args: argparse.Namespace) -> int:
     return run_routine_set(args, _editor())
 
 
+def _handle_routine_remove(args: argparse.Namespace) -> int:
+    return run_routine_remove(args, _editor())
+
+
 def _handle_routine_backups(args: argparse.Namespace) -> int:
     return run_routine_backups(args, RoutineBackupRepository(load_database_path()))
 
@@ -287,6 +311,25 @@ def exercise_change(args: argparse.Namespace) -> ExerciseChange:
     if change.is_empty:
         raise UsageError("give at least one of --weight, --reps, --distance, --duration, --note, --template")
     return change
+
+
+def run_routine_remove(args: argparse.Namespace, editor: RoutineEditor) -> int:
+    """Handle ``hevy routine remove``: remove one exercise, print the changes and the backup id.
+
+    @param args: Parsed CLI arguments for the ``hevy routine remove`` command.
+    @param editor: Routine editor.
+    @return: Process exit code: 0, or 2 when the routine or exercise does not match, it is the only exercise,
+        a field is unknown or a pinned note was changed in the app.
+    @throws HevyError: A read or the write failed; ``main`` maps it to exit code 3 or 5.
+    @throws sqlite3.Error: The backup could not be written.
+    """
+    try:
+        edit = editor.remove(args.routine, args.exercise, dry_run=args.dry_run)
+    except RoutineEditError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print(render_edit(edit, args.dry_run))
+    return 0
 
 
 def run_routine_backups(args: argparse.Namespace, backups: RoutineBackupRepository, tz: tzinfo | None = None) -> int:

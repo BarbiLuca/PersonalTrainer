@@ -335,3 +335,43 @@ def test_routine_set_maps_template_distance_and_duration_into_the_change():
 def test_routine_set_rejects_bad_distance_and_duration(option, value):
     with pytest.raises(SystemExit):
         routine_args("set", "Seduta B", "--exercise", "4", option, value)
+
+
+def test_run_routine_remove_prints_the_diff_and_the_backup_id(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_remove(routine_args("remove", "Seduta B", "--exercise", "seated row"), editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, written to Hevy:",
+        "  3. Seated Row (Machine) → (none)",
+        "Backup 1 holds the routine as it was: pt hevy routine restore 1",
+    ]
+    assert len(client.puts) == 1
+
+
+def test_run_routine_remove_dry_run_writes_nothing(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    args = routine_args("remove", "Seduta B", "--exercise", "2", "--dry-run")
+    assert hevy_cli.run_routine_remove(args, editor) == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "Seduta B, dry run (nothing written):",
+        "  2. Incline Bench Press (Dumbbell) → (none)",
+    ]
+    assert client.puts == []
+
+
+def test_run_routine_remove_ambiguous_exercise_exits_2(tmp_path, capsys):
+    editor, client, _ = make_editor(tmp_path)
+
+    assert hevy_cli.run_routine_remove(routine_args("remove", "Seduta B", "--exercise", "(dumbbell)"), editor) == 2
+
+    assert "more than one exercise matches" in capsys.readouterr().err
+    assert client.puts == []
+
+
+def test_routine_remove_requires_the_exercise():
+    with pytest.raises(SystemExit):
+        routine_args("remove", "Seduta B")

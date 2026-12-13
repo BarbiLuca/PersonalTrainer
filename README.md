@@ -211,6 +211,8 @@ pt() {
 # --dry-run prints the diff and writes nothing
 .venv/bin/python -m personal_trainer.cli hevy routine set "Seduta B" --exercise "incline bench" --weight 25 [--reps 6-8] [--note TEXT] [--dry-run]
 .venv/bin/python -m personal_trainer.cli hevy routine set "Seduta C - Corpo libero" --exercise "side plank" --template "suitcase carry" [--weight KG] [--distance M] [--duration S] [--dry-run]
+# Remove one exercise; backup, diff and --dry-run as above
+.venv/bin/python -m personal_trainer.cli hevy routine remove "Seduta B" --exercise "smith machine" [--dry-run]
 .venv/bin/python -m personal_trainer.cli hevy routine backups ["Seduta B"] [--json]
 # Put a backup back; the routine as it is now is backed up first
 .venv/bin/python -m personal_trainer.cli hevy routine restore ID [--dry-run]
@@ -442,6 +444,12 @@ reps, `duration` seconds, `short_distance_weight` (a carry) load and metres. The
 the values the new type does not take and the old note, which is about the old exercise;
 an option the new type cannot hold, or a type pt does not handle (`floors_duration`,
 `steps_duration`), exits with code 2 before any write.
+
+Since 2026-12 Hevy's GET gives each routine exercise `pinned_notes`, the note as the app
+shows it. Hevy rebuilds it from `notes` at every PUT, so pt writes `notes` only. When the
+two differ (the note was changed in the app), a write exits with code 2, since it would put
+the old note back; unless it removes that exercise or gives it a note with `--note` (copy the
+app's note there to keep it).
 
 ### Several people
 
