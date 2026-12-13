@@ -1,4 +1,5 @@
 import copy
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -7,8 +8,11 @@ from personal_trainer.hevy.backups import BackupNotFoundError, RoutineBackupRepo
 from personal_trainer.hevy.routines import (
     ExerciseChange,
     ExerciseNotFoundError,
+    PinnedNotesMismatchError,
     RoutineEditor,
+    RoutineEditError,
     RoutineNotFoundError,
+    TemplateNotFoundError,
     UnknownRoutineFieldError,
     put_payload,
 )
@@ -86,12 +90,38 @@ def seduta_b():
     }
 
 
+# A slice of the Hevy catalogue (ids, titles and types as the live API gave them on 2026-11-07),
+# plus the templates of seduta_b() and one type pt does not handle.
+TEMPLATES = [
+    {"id": "E8D86EE8", "title": "Band Pullaparts", "type": "reps_only"},
+    {"id": "07B38369", "title": "Incline Bench Press (Dumbbell)", "type": "weight_reps"},
+    {"id": "1DF4A847", "title": "Seated Row (Machine)", "type": "weight_reps"},
+    {"id": "72CFFAD5", "title": "Romanian Deadlift (Dumbbell)", "type": "weight_reps"},
+    {"id": "392887AA", "title": "Push Up", "type": "reps_only"},
+    {"id": "39C99849", "title": "Incline Push Ups", "type": "reps_only"},
+    {"id": "F1E57334", "title": "Dumbbell Row", "type": "weight_reps"},
+    {"id": "7593855D", "title": "Suitcase Carry (Dumbbell)", "type": "short_distance_weight"},
+    {"id": "C6C9B8A0", "title": "Plank", "type": "duration"},
+    {"id": "FL00R5D0", "title": "Stair Machine (Floors)", "type": "floors_duration"},
+]
+
+
 class FakeRoutineClient:
     """Hevy client holding one routine: GET serves it, PUT stores the payload and answers like Hevy."""
 
-    def __init__(self, routine):
+    def __init__(self, routine, pinned_notes=False):
+        """
+        @param pinned_notes: Answer like Hevy since 2026-12: every exercise carries ``pinned_notes``,
+            rebuilt from its ``notes`` at each PUT.
+        """
         self.routine = routine
         self.puts = []
+        self.template_reads = 0
+        self.pinned_notes = pinned_notes
+
+    def get_exercise_templates(self, page=1, page_size=100):
+        self.template_reads += 1
+        return {"page": 1, "page_count": 1, "exercise_templates": copy.deepcopy(TEMPLATES)}
 
     def get_routines(self, page=1, page_size=10):
         return {"page": 1, "page_count": 1, "routines": [copy.deepcopy(self.routine)]}
@@ -104,16 +134,35 @@ class FakeRoutineClient:
         self.puts.append((routine_id, copy.deepcopy(payload)))
         body = payload["routine"]
         stored = {**self.routine, "title": body["title"], "exercises": []}
-        for i, (old, new) in enumerate(zip(self.routine["exercises"], body["exercises"])):
+        titles = {t["id"]: t["title"] for t in TEMPLATES}
+        titles.update({e["exercise_template_id"]: e["title"] for e in self.routine["exercises"]})
+        for i, new in enumerate(body["exercises"]):
             sets = [{"index": j, **s} for j, s in enumerate(new["sets"])]
-            stored["exercises"].append({"index": i, "title": old["title"], **new, "sets": sets})
+            exercise = {"index": i, "title": titles[new["exercise_template_id"]], **new, "sets": sets}
+            if self.pinned_notes:
+                exercise["pinned_notes"] = pinned(new.get("notes"))
+            stored["exercises"].append(exercise)
         self.routine = stored
         # Hevy wraps the updated routine in a one-item list.
         return {"routine": [copy.deepcopy(stored)]}
 
 
-def make_editor(tmp_path, routine=None):
-    client = FakeRoutineClient(routine or seduta_b())
+def pinned(note):
+    """The ``pinned_notes`` Hevy builds from an exercise note (live GET, 2026-12-13)."""
+    if not note:
+        return []
+    return [{"id": "0d2d2e1d-d149-434a-8e2e-e4bf9a0fdad4", "content": note, "created_at": "2026-12-04T09:31:50.238Z"}]
+
+
+def with_pinned_notes(routine):
+    """The routine as Hevy's GET gives it since 2026-12: each exercise also has its note as ``pinned_notes``."""
+    for exercise in routine["exercises"]:
+        exercise["pinned_notes"] = pinned(exercise.get("notes"))
+    return routine
+
+
+def make_editor(tmp_path, routine=None, pinned_notes=False):
+    client = FakeRoutineClient(routine or seduta_b(), pinned_notes=pinned_notes)
     backups = RoutineBackupRepository(tmp_path / "pt.db")
     return RoutineEditor(client, backups, now=lambda: NOW), client, backups
 
@@ -358,3 +407,282 @@ def test_routine_with_a_title_shared_by_two_routines_raises(tmp_path):
 
     with pytest.raises(RoutineNotFoundError, match="2 routines are titled 'Seduta B'"):
         editor.routine("Seduta B")
+
+
+# --- --template: replace an exercise with another of the catalogue ----------------------------
+
+
+def test_set_template_swaps_the_exercise_and_keeps_position_rest_superset_and_sets(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "seated row", ExerciseChange(template="Dumbbell Row"))
+
+    before = put_payload(seduta_b())["routine"]["exercises"]
+    after = put_exercises(client)
+    assert after[2] == {**before[2], "exercise_template_id": "F1E57334", "notes": None}
+    assert [after[i] for i in (0, 1, 3)] == [before[i] for i in (0, 1, 3)]
+
+
+def test_set_template_clears_the_set_values_the_new_type_does_not_take(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "incline bench", ExerciseChange(template="incline push ups"))
+
+    warmup, *working = put_exercises(client)[1]["sets"]
+    # reps_only: no load, the warm-up keeps its count, the working sets their range.
+    assert (warmup["type"], warmup["weight_kg"], warmup["reps"]) == ("warmup", None, 10)
+    assert all(s["weight_kg"] is None and s["rep_range"] == {"start": 6, "end": 8} for s in working)
+
+
+def test_set_template_to_a_distance_type_takes_load_and_distance_not_reps(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "romanian", ExerciseChange(template="suitcase carry", weight_kg=20, distance_meters=25))
+
+    sets = put_exercises(client)[3]["sets"]
+    assert sets == [
+        {"type": "normal", "weight_kg": 20, "reps": None, "distance_meters": 25, "duration_seconds": None,
+         "custom_metric": None}
+        for _ in range(3)
+    ]
+
+
+def test_set_template_keeps_the_note_given_with_it(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "seated row", ExerciseChange(template="F1E57334", notes="Mano sulla sedia."))
+
+    assert put_exercises(client)[2]["notes"] == "Mano sulla sedia."
+
+
+def test_set_template_dry_run_shows_the_new_exercise_and_its_sets(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    edit = editor.set(
+        "Seduta B", "romanian", ExerciseChange(template="suitcase carry", weight_kg=20, distance_meters=25), dry_run=True
+    )
+
+    assert edit.changes == [
+        "4. Romanian Deadlift (Dumbbell) → Suitcase Carry (Dumbbell)",
+        "Suitcase Carry (Dumbbell): weight 24/24/24 → 20/20/20 kg",
+        "Suitcase Carry (Dumbbell): reps 10-12/10-12/10-12 → -/-/-",
+        "Suitcase Carry (Dumbbell): distance -/-/- → 25/25/25 m",
+        "Suitcase Carry (Dumbbell): note 'Schiena neutra.' → None",
+    ]
+    assert client.puts == []
+
+
+def test_set_template_reports_the_written_exercise_from_hevys_answer(tmp_path):
+    editor, _, _ = make_editor(tmp_path)
+
+    edit = editor.set("Seduta B", "seated row", ExerciseChange(template="dumbbell row", notes="Low Row Biostrength."))
+
+    assert edit.changes == ["3. Seated Row (Machine) → Dumbbell Row"]
+    assert edit.backup_id is not None
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (ExerciseChange(template="plank", rep_range=(8, 12)), "Plank (duration) takes no reps"),
+        (ExerciseChange(template="incline push ups", weight_kg=10), "Incline Push Ups (reps_only) takes no weight"),
+        (ExerciseChange(template="dumbbell row", distance_meters=25), "Dumbbell Row (weight_reps) takes no distance"),
+        (ExerciseChange(template="dumbbell row", duration_seconds=30), "Dumbbell Row (weight_reps) takes no duration"),
+        (ExerciseChange(template="stair machine"), "type floors_duration of Stair Machine (Floors) is not handled by pt"),
+    ],
+)
+def test_set_template_refuses_what_the_new_type_cannot_hold_and_writes_nothing(tmp_path, change, problem):
+    editor, client, backups = make_editor(tmp_path)
+
+    with pytest.raises(RoutineEditError, match=re.escape(problem)):
+        editor.set("Seduta B", "seated row", change)
+
+    assert client.puts == []
+    assert backups.list() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "problem"),
+    [
+        ("burpee", "no exercise template matches 'burpee'"),
+        ("push", "more than one exercise template matches 'push': Incline Push Ups; Push Up"),
+    ],
+)
+def test_set_template_that_does_not_pick_one_raises_and_writes_nothing(tmp_path, name, problem):
+    editor, client, _ = make_editor(tmp_path)
+
+    with pytest.raises(TemplateNotFoundError, match=re.escape(problem)):
+        editor.set("Seduta B", "seated row", ExerciseChange(template=name))
+
+    assert client.puts == []
+
+
+def test_set_template_prefers_the_exact_title_over_a_longer_one(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "seated row", ExerciseChange(template="push up"))
+
+    assert put_exercises(client)[2]["exercise_template_id"] == "392887AA"
+
+
+def test_set_without_template_does_not_read_the_catalogue(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+
+    assert client.template_reads == 0
+
+
+def test_set_distance_and_duration_apply_to_the_working_sets(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+
+    editor.set("Seduta B", "romanian", ExerciseChange(distance_meters=30, duration_seconds=40))
+
+    assert all(
+        (s["distance_meters"], s["duration_seconds"]) == (30, 40) for s in put_exercises(client)[3]["sets"]
+    )
+
+
+def test_restore_puts_a_replaced_exercise_back(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+    first = editor.set("Seduta B", "romanian", ExerciseChange(template="suitcase carry", distance_meters=25))
+
+    edit = editor.restore(first.backup_id)
+
+    assert edit.changes[0] == "4. Suitcase Carry (Dumbbell) → Romanian Deadlift (Dumbbell)"
+    assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+# --- pinned_notes (Hevy, 2026-12) ----------------------------------------------------------
+
+
+def test_set_writes_a_routine_whose_pinned_notes_mirror_its_notes(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+
+    edit = editor.set("Seduta B", "incline bench", ExerciseChange(weight_kg=25))
+
+    # pinned_notes is rebuilt by Hevy from notes: the PUT carries notes only.
+    assert all("pinned_notes" not in e for e in put_exercises(client))
+    assert [e["notes"] for e in put_exercises(client)] == [e["notes"] for e in seduta_b()["exercises"]]
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/24/24/22 → 12/25/25/25 kg"]
+
+
+def test_set_note_on_an_exercise_with_pinned_notes_writes_the_new_note(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+
+    editor.set("Seduta B", "incline bench", ExerciseChange(notes="Nuova nota."))
+
+    assert put_exercises(client)[1]["notes"] == "Nuova nota."
+    assert [p["content"] for p in client.routine["exercises"][1]["pinned_notes"]] == ["Nuova nota."]
+
+
+@pytest.mark.parametrize(
+    "pinned_notes",
+    [pinned("Nota cambiata nell'app."), [], pinned("Carico per manubrio. +2 kg a 3x8.") * 2],
+)
+def test_set_refuses_pinned_notes_that_differ_from_the_note_and_writes_nothing(tmp_path, pinned_notes):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned_notes
+    editor, client, backups = make_editor(tmp_path, routine, pinned_notes=True)
+
+    with pytest.raises(PinnedNotesMismatchError, match="exercise 2 \\(Incline Bench Press \\(Dumbbell\\)\\)"):
+        editor.set("Seduta B", "romanian", ExerciseChange(weight_kg=25))
+
+    assert client.puts == []
+    assert backups.list() == []
+
+
+def test_restore_writes_a_backup_that_holds_pinned_notes(tmp_path):
+    editor, client, _ = make_editor(tmp_path, with_pinned_notes(seduta_b()), pinned_notes=True)
+    first = editor.set("Seduta B", "incline", ExerciseChange(weight_kg=25))
+
+    edit = editor.restore(first.backup_id)
+
+    assert edit.changes == ["Incline Bench Press (Dumbbell): weight 12/25/25/25 → 12/24/24/22 kg"]
+    assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+# --- remove ----------------------------------------------------------------------------------
+
+
+def test_remove_drops_the_exercise_and_keeps_every_other_one(tmp_path):
+    editor, client, backups = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "seated row")
+
+    before = put_payload(seduta_b())["routine"]["exercises"]
+    assert put_exercises(client) == [before[0], before[1], before[3]]
+    assert edit.changes == ["3. Seated Row (Machine) → (none)"]
+    assert backups.get(edit.backup_id).routine == seduta_b()
+
+
+def test_remove_by_position_reports_only_the_removed_exercise(tmp_path):
+    editor, _, _ = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "2", dry_run=True)
+
+    # Exercises after it shift up a position, but they are the same exercises: no line for them.
+    assert edit.changes == ["2. Incline Bench Press (Dumbbell) → (none)"]
+
+
+def test_remove_dry_run_writes_nothing(tmp_path):
+    editor, client, backups = make_editor(tmp_path)
+
+    edit = editor.remove("Seduta B", "romanian", dry_run=True)
+
+    assert edit.changes == ["4. Romanian Deadlift (Dumbbell) → (none)"]
+    assert edit.backup_id is None
+    assert client.puts == []
+    assert backups.list() == []
+
+
+def test_remove_refuses_the_only_exercise_of_a_routine(tmp_path):
+    routine = seduta_b()
+    routine["exercises"] = routine["exercises"][:1]
+    editor, client, _ = make_editor(tmp_path, routine)
+
+    with pytest.raises(RoutineEditError, match="only exercise"):
+        editor.remove("Seduta B", "band")
+
+    assert client.puts == []
+
+
+def test_remove_refuses_pinned_notes_that_differ_from_the_note(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][0]["pinned_notes"] = pinned("Cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    with pytest.raises(PinnedNotesMismatchError):
+        editor.remove("Seduta B", "romanian")
+
+    assert client.puts == []
+
+
+def test_restore_puts_a_removed_exercise_back(tmp_path):
+    editor, client, _ = make_editor(tmp_path)
+    first = editor.remove("Seduta B", "incline")
+
+    edit = editor.restore(first.backup_id)
+
+    assert edit.changes == ["2. (none) → Incline Bench Press (Dumbbell)"]
+    assert client.puts[-1] == (ROUTINE_ID, put_payload(seduta_b()))
+
+
+def test_set_note_overwrites_a_pinned_note_changed_in_the_app(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned("Nota cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    editor.set("Seduta B", "incline", ExerciseChange(notes="Nota cambiata nell'app."))
+
+    assert put_exercises(client)[1]["notes"] == "Nota cambiata nell'app."
+
+
+def test_remove_takes_out_an_exercise_whose_pinned_note_was_changed_in_the_app(tmp_path):
+    routine = with_pinned_notes(seduta_b())
+    routine["exercises"][1]["pinned_notes"] = pinned("Nota cambiata nell'app.")
+    editor, client, _ = make_editor(tmp_path, routine, pinned_notes=True)
+
+    editor.remove("Seduta B", "incline")
+
+    assert len(put_exercises(client)) == 3
