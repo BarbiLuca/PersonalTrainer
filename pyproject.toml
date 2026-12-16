@@ -13,6 +13,11 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=9", "mypy>=2.4", "types-PyYAML>=6.0"]
 
+# Only the application is installed: evals/ is a dev tool run from the repo root, and
+# with two top-level packages setuptools' automatic discovery refuses to build.
+[tool.setuptools.packages.find]
+include = ["personal_trainer*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
