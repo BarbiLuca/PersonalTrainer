@@ -36,7 +36,7 @@ _Avoid_: Nutritionist analysis (the Nutritionist is the monthly diet review)
 A product or YAZIO recipe in the diary of the last 28 days, quick entries and
 supplements left out. With the declared foods, the only foods a meal plan may use
 besides those at home.
-_Avoid_: habitual food, frequent food
+_Avoid_: habitual food, frequent food, regular food
 
 **Declared food**:
 A food named in the `/onboarding` interview, written in the `onboarding` block of
@@ -49,6 +49,7 @@ _Avoid_: staple
 
 **Complete day**:
 A diary day of 1000 kcal or more. A shorter day is an incomplete log, not a fast.
+_Avoid_: valid day
 
 **Slot median**:
 The median daily total of one meal slot over the complete days of the 28 up to
@@ -62,6 +63,10 @@ A day whose `training_schedule` holds a cardio session: an outdoor ride, a train
 session or a run. Defined in `.claude/skills/ride-goal.md`.
 _Avoid_: ride day (the Nutritionist's ride day is a past day with a Garmin ride, a
 different thing), training day (a gym-only day is not one)
+
+**Rest day**:
+A day that is not a **cardio day**. A gym-only day is a rest day.
+_Avoid_: rest day for a day with no session at all (say "a day without sessions")
 
 **Cardio goal**:
 The kcal and carb goals of a cardio day when its session raises them. Computed as
@@ -79,6 +84,30 @@ The same daily goals after the first measurement, corrected with the balance imp
 the weight trend (`.claude/skills/target-check.md`); its goals document labels it
 `misurato <data>`. "Target" means the daily goals in YAZIO, never an outcome goal.
 _Avoid_: real target, true maintenance
+
+**Cut**:
+A phase of the plan whose target is built with a planned balance below zero (planned
+balance: `.claude/skills/target-check.md`, "Terms").
+_Avoid_: cut for a lowering of the kcal target (write "kcal cut")
+
+**Maintenance phase**:
+A phase of the plan whose target is built with a planned balance of zero. A name of the
+plan: it says what the target aims at, not what the body is doing.
+_Avoid_: maintenance (alone)
+
+**Maintenance estimate**:
+The daily kcal at which the person's weight is estimated to hold, always given with its
+method and the dates of the data used. A number computed with a method, while a
+**plateau** is an observation on the scale: one is not the other. Written `maintenance`
+in the CLI (`--maintenance`) and in `.claude/skills/target-check.md`.
+_Avoid_: true maintenance
+
+**Plateau**:
+Three or more consecutive weekly mean weights of `pt trend` within ±0.4 kg of each
+other, with every diary day a **complete day**, in a phase whose planned balance is not
+zero. The fact a diagnosis explains: whether its cause is water, fat or muscle is a
+separate finding.
+_Avoid_: stall (the mental coach's word for a moment of discouragement), stallo
 
 ## Pantry
 
@@ -104,3 +133,22 @@ _Avoid_: open item, opened perishable
 A clone of the repo with `PROFILE.md`, the file that says whom it belongs to. Without
 it, no advice is given, and `/onboarding` may run.
 _Avoid_: set-up clone, clone with a profile
+
+## Documents
+
+**State file**:
+The file that says what holds today for a topic, and since when: the phase, the rules in
+force, the next review. Each fact is written once there and rewritten in place when it
+changes.
+_Avoid_: status, summary
+
+**History file**:
+The file that tells what was done or decided on a given day, under that date: reviews,
+dated decisions, session chronicles. Entries are only added; it is never read to learn
+what holds today. The "Data history" section of `PROFILE.md` is not one: it is read to
+interpret today's data.
+_Avoid_: log, archive, changelog
+
+**Owner**:
+The one file where a kind of fact is written; every other file points to it.
+_Avoid_: home (the pantry's word: at home, `always_home`), source of truth
