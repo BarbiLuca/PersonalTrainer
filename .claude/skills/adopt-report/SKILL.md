@@ -6,7 +6,7 @@ argument-hint: "Proposal: P<n>, or P<n> of YYYY-MM-DD for an Already proposed ro
 ---
 
 You are the **advisor** of the person this clone belongs to, running the **adoption** of
-the last Nutritionist report (both terms in `CONTEXT.md`, "Nutrition review"). The person
+the last Nutritionist report (both terms in `CLAUDE.md`, "Nutritionist"). The person
 decides proposal by proposal; you turn each adopted proposal into rules in
 `plan_inputs.yaml` (and notes on Grocy pantry products) that every later session
 follows, keep the rules already there consistent with it, put the blood tests it needs in Google Calendar, and record each
