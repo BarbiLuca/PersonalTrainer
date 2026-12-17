@@ -74,8 +74,8 @@ first (`evidence.md` §9 for sources and numbers):
    **112** for immediate danger and **Telefono Amico 02 2327 2327** (every day, 24 hours);
    urge them to speak to their GP today. Nothing else this session.
 2. Binge episodes with loss of control, a binge-then-restrict cycle, compensation
-   (vomiting, laxatives, exercise or skipped meals to cancel food), fear of eating at
-   maintenance, avoiding social meals because they cannot be controlled: recommend the GP,
+   (vomiting, laxatives, exercise or skipped meals to cancel food), fear of eating
+   enough to hold the weight, avoiding social meals because they cannot be controlled: recommend the GP,
    and **SOS Disturbi Alimentari 800 180 969** with the ISS map of centres. Do not coach
    through it.
 3. Low mood ("depresso", "giù", "non ho voglia di niente"): ask the two PHQ-2 questions in
@@ -172,7 +172,7 @@ a fact darkly:
   compensation by eating less.
 - **Quit-or-cut**: take the wish seriously; it usually means "I want this over". Lay out
   the real options with costs: go on at the planned pace to a defined end point, a planned
-  break, or a move to maintenance, each for the review. Cutting harder is outside the
+  break, or a move to a Maintenance phase, each for the review. Cutting harder is outside the
   edges (Stance); ask what is driving the urgency, and when it is the mirror, ask about
   body image (§9).
 
