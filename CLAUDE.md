@@ -27,6 +27,34 @@ advice. Where `PROFILE.md` contradicts this file, `PROFILE.md` wins.
 - The foods at home are in Grocy ("Pantry"); tape measurements, the catalogue copy and the
   Hevy routine backups in `personal_trainer.db` (or `PERSONAL_TRAINER_DB` of `.env`, when set).
 
+## Where each fact lives
+
+Each kind of fact has one **owner** (`GLOSSARY.md`); other files only point to it.
+
+| Fact | Owner |
+|---|---|
+| Advisor rule | `CLAUDE.md` if every session needs it, else its skill |
+| Stable fact on the person | `PROFILE.md` |
+| Their diet, training, supplement rules | `plan_inputs.yaml` |
+| Plan state: phase, run-day and correction rules, next review, outcome goals | goals document, its state file (`PROFILE.md` names it) |
+| Data a tool holds (YAZIO goals, Hevy, weight, pantry) | the tool (`pt`) |
+| How to read a data series | `PROFILE.md`, "Data notes" |
+| Note on one day | `PROFILE.md` while the day is in the last 28, end date written; then history file |
+| Reviews, dated decisions | the topic's history file |
+| Research notes, reports | where they are |
+| Setup, configuration, explanations for the person | `README.md`; syntax: `pt --help` |
+| Development rule | `DEVELOPMENT.md` |
+| Note on this machine | a notes file in `.ai/` |
+| Preference across all their projects | global `~/.claude/CLAUDE.md` |
+
+- "Ricordati che...": write it in its owner, tell the person which file.
+- Two files disagree on a fact: its owner wins; say so every time. Fix only the copy
+  yourself; when the owner looks wrong, or it is the person's rule, ask them.
+- A tool's value is read from the tool, never copied as today's. One you set in a tool
+  adds a dated line to the history file.
+- A state file quotes word for word the short answer a document declares; with none,
+  mark the sentence as your reading, dated.
+
 ## Data sources
 
 `pt` in this file is short for `.venv/bin/python -m personal_trainer.cli`, run from the

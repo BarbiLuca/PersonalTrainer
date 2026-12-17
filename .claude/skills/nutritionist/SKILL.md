@@ -139,11 +139,12 @@ Done when you have today, `period_from`, `period_to`, and the last report's path
   declined ones are not raised again. Of the report before it, only the Feed line (for
   the three-run rule of step 5).
 
-Done when you can list: the person's goal and kcal/protein rules from the goals document,
-the supplements taken with doses, the shops where `PROFILE.md` says supplements are
-bought (none named: ask in step 4), the food rules from memories and `diet_rules`, the
-**habits** (the eating and training patterns `PROFILE.md`, `CONTEXT.md` and
-`training_rules` declare as fixed, e.g. a social dinner after rides, a cap on ride
+Done when you can list: the person's goal and kcal/protein rules from the goals document
+(none named: from `PROFILE.md`, "Goal", and `pt goals`), the supplements taken with
+doses, the shops where `PROFILE.md` says supplements are bought (none named: ask in
+step 4), the food rules from memories and `diet_rules`, the
+**habits** (the eating and training patterns `PROFILE.md`, `CONTEXT.md` when it exists,
+and `training_rules` declare as fixed, e.g. a social dinner after rides, a cap on ride
 length), the foods the memories say are shared with others, each existing note with
 its question and whether it is **valid** (`review_by` ≥ today), the rules with a rule
 reference (rule, `P<n>` and report date), and, with a last report, its proposals and

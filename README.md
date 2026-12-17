@@ -561,6 +561,7 @@ personal_trainer/
 .claude/skills/     Claude Code project skills (/plan-menu, /chef, /mental-coach, /nutritionist, /adopt-report, /onboarding), shared by every clone
 .claude/agents/     Claude Code project subagents (nutrition-researcher, quality-check, nutrition-check), shared by every clone
 bin/worktree        links the personal files into a git worktree (see "Worktrees")
+adr/                recorded decisions
 tests/              pytest suite, no network calls; test_cli_<module>.py per CLI module
 evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 ```
@@ -571,6 +572,9 @@ evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 .venv/bin/python -m pytest -q
 .venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
+
+To change the repo (branches, worktrees, pull requests, where a document goes), read
+`DEVELOPMENT.md`; recorded decisions are in `adr/`.
 
 ### CLAUDE.md eval
 
