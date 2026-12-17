@@ -120,7 +120,7 @@ on such a sample.
 - A slow, well-planned prep (−0.38%/week) still reached clinically low free T3 and the
   IOC "orange" REDs risk. Ritson 2024, *Front Nutr* 11:1465001, PMID 39606576. `limited`.
 
-### 3.2 Diet breaks (short Maintenance phases inside a diet)
+### 3.2 Diet breaks (weeks eating at the maintenance estimate inside a diet)
 | Question | Answer | Source, level |
 |---|---|---|
 | More fat loss in lean, trained people? | No difference | ICECAP: Peos 2021, *Med Sci Sports Exerc* 53:1685, PMID 33587549 (n = 61, 4×3 weeks of deficit with 3×1-week breaks vs 12 weeks straight), `moderate`; Siedler 2023, PMID 37181269 (women), `moderate` |

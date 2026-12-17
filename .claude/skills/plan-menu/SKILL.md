@@ -79,12 +79,13 @@ and ask, for each empty slot whose time has passed, whether it was already eaten
 eaten slot leaves the plan. When the person lists what they ate in it, food by food with
 grams, it is a **listed eaten slot**: its foods go in the diary with the plan (steps 4
 and 5), each with the listed grams and its YAZIO id: its `food_id` in the diary or the
-`yazio_id` of its pantry product, whatever grams the pantry holds. The person logs a
-food of it in the app only when it is a no-id food or a real doubt (two products it
-could be). Any other eaten slot leaves the day total **incomplete** until the person
-logs it: say so with every total in steps 4 and 6.
+`yazio_id` of its pantry product, whatever grams the pantry holds. A food that matches
+two products: ask which one, then write it like the others. The person logs a food of it
+in the app only when it is a no-id food. Any other eaten slot leaves the day total
+**incomplete** until the person logs it: say so with every total in steps 4 and 6.
 
-Done when the person has confirmed the day and answered for every past-time empty slot.
+Done when the person has confirmed the day, answered for every past-time empty slot, and
+named the product of every food of a listed eaten slot that matches two.
 
 ## 2. Read everything readable
 

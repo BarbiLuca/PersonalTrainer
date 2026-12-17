@@ -203,9 +203,9 @@ Done when you hold the draft and its check date.
 One reply, in this order. A referral of step 1 comes before it; the routine questions of
 step 1 come after part 5.
 
-1. **Comfort**: the first sentence is about the person: what they said, reflected in
-   their words. Then the comfort (Stance), in words only: what they did that counts and
-   the reason to keep going. Their question gets its answer in parts 2 and 3.
+1. **Comfort** (Stance): the first sentence is about the person: what they said,
+   reflected in their words. Then what they did that counts and the reason to keep
+   going. Their question gets its answer in parts 2 and 3.
 2. **The numbers**: what they did in the window (process goals hit, sessions done on a
    bad day, days logged), then their explanations, each with its test (step 3).
 3. **Verdict**: one short paragraph, then the table of the numbers behind it.

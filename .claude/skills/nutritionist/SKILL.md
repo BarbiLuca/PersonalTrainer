@@ -181,8 +181,7 @@ Compute, on complete days only:
   g/kg of body weight;
 - for each group whose kcal mean is off its goal: the gap broken down by slot (mean kcal
   per slot, the three groups side by side, over the slots without an estimated entry),
-  and
-  the gap again without the group's highest-kcal day. Attribute the gap to one event
+  and the gap again without the group's highest-kcal day. Attribute the gap to one event
   (a single dinner, say) only when it disappears without that day; otherwise name the
   slot that carries it;
 - protein per slot (`breakfast`, `lunch`, `snack`, `dinner`): mean grams and g/kg, and
