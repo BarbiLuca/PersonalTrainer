@@ -9,7 +9,7 @@ documents. Setup is in the README ("Setup", "Worktrees"), test commands in its "
 - `main` holds what the clones run. `develop` is where changes wait until they are
   verified on real data.
 - One branch per ticket, created from `origin/develop`, named after its Linear issue
-  (`luca/lb-129-...`). After `git switch -c`, check `git branch --show-current`: in a
+  (`<user>/lb-<n>-<title>`). After `git switch -c`, check `git branch --show-current`: in a
   worktree the switch can fail and leave you on the previous ticket's branch.
 - A ticket's pull request targets `develop`. `develop` reaches `main` through one release
   pull request, after every change in it has been verified on real data.
@@ -19,12 +19,10 @@ documents. Setup is in the README ("Setup", "Worktrees"), test commands in its "
 
 ## Worktrees
 
-Work on a ticket in its own git worktree, set up with `bin/worktree setup` (README,
-"Worktrees"). Its personal files are links to the main clone's: a write there changes
-the real data. Commands that write `personal_trainer.db` run outside the Claude Code
-sandbox (`CLAUDE.md`, "Sandbox"), and so do git commands that rewrite files under
-`.claude/skills/` (switch, rebase): the sandbox denies those writes and the command
-stops halfway.
+Work on a ticket in its own git worktree, set up as the README says ("Worktrees"). Git
+commands that rewrite files under `.claude/skills/` (switch, rebase) run outside the
+Claude Code sandbox: it denies those writes and the command stops halfway. The other
+commands that need it: `CLAUDE.md`, "Sandbox".
 
 ## Commits and pull requests
 
@@ -32,8 +30,8 @@ stops halfway.
   `chore:`) and the Linear identifier at the end: `docs: rename a section (LB-129)`.
 - The pull request title carries the identifier too. CI (`.github/workflows/ci.yml`) runs
   `pytest` on every pull request: merge only when it is green.
-- Tracked files hold nothing personal: personal data lives in the git-ignored files of
-  the README ("Your personal files").
+- Personal data stays in the git-ignored files of the README ("Your personal files"),
+  each clone with its own.
 
 ## Documents
 
