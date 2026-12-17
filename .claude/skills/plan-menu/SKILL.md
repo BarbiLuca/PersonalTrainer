@@ -408,11 +408,10 @@ Then apply the answers:
   4, run the absorption check again. When it fails, say so and propose freezing part if
   the food freezes well; otherwise tell the person how many grams are at risk and let
   them decide. Then, for a package of a pantry product opened on `D` = today
-  (`CLAUDE.md`, "Pantry", rule 7), `pt grocy
-  stock open ID GRAMS` with the package grams minus any part to freeze and minus, for a
-  product that keeps a quantity, the plan's grams of it step 5 already synced (rule 2
-  says why), the label's
-  `--days-after-open` (or the cautious standard value, said as such) and, for an
+  (`CLAUDE.md`, "Pantry", rule 7), `pt grocy stock open ID GRAMS` with the package
+  grams minus any part to freeze and minus, for a product that keeps a quantity, the
+  plan's grams of it step 5 already synced (`CLAUDE.md`, "Opened packages", rule 2,
+  says why), the label's `--days-after-open` (or the cautious standard value, said as such) and, for an
   `always_home` product, `--best-before`. Grocy dates the opening the day the command
   runs: a package opened on a later `D` goes in the close message as an opening to record
   that day, not now.
@@ -421,14 +420,13 @@ Then apply the answers:
 - **Pantry** (`CLAUDE.md`, "Pantry"), for what the person said at any point of the
   session, with the `pt grocy` commands of its rules:
   - a food at home that Grocy lacks: `grocy product add` (`CLAUDE.md`, "Pantry", rule
-    2), name as the person
-    calls it, `--yazio` and `--yazio-id` from the diary (for a no-id food, the `food_id`
+    2), name as the person calls it, `--yazio` and `--yazio-id` from the diary (for a no-id food, the `food_id`
     read in step 5), `--always-home` for a food always rebought or shared; then its grams
     as a purchase;
   - a purchase: `grocy stock add` (`CLAUDE.md`, "Pantry", rule 3);
   - a count, a short product's answer, or a food finished or thrown away (0 g):
-    `grocy stock set` (`CLAUDE.md`, "Pantry", rule 4). When `D` is today, the written plan's portions of that
-    food are in today's diary and not eaten yet: subtract them from the counted grams;
+    `grocy stock set` (`CLAUDE.md`, "Pantry", rule 4). When `D` is today, the written
+    plan's portions of that food are in today's diary and not eaten yet: subtract them from the counted grams;
   - a product without `yazio_id` that the plan used with a diary food: `grocy product
     update` with its `yazio` and `yazio_id` (`CLAUDE.md`, "Pantry", rule 5).
 

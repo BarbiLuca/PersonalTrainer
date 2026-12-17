@@ -39,9 +39,9 @@ On a cardio day only:
     28 days widened to 90 as above, for a person whose runs reach Garmin and not YAZIO
     (a Garmin watch without Apple Health).
 
-  Rides stay on Garmin (LB-116), the exception `CLAUDE.md`, "Data sources",
-  makes to training energy from `cardio-kcal` only: that rule keeps the energy totals of `trend` and the reviews on one
-  source, while here one future session is estimated, and Garmin has the km and every
+  Rides stay on Garmin (LB-116), the exception `CLAUDE.md`, "Data sources", makes to
+  training energy from `cardio-kcal` only: that one-source rule keeps the energy totals
+  of `trend` and the reviews on one source, while here one future session is estimated, and Garmin has the km and every
   ride, where YAZIO misses some and gives other kcal for the same ride.
 - From the person: whether the session is confirmed, its planned length (a run: minutes;
   a ride or trainer session: km or minutes), and its start time when they give one.

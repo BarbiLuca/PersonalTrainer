@@ -284,9 +284,9 @@ change touches. After the person approves, in this order:
    with the cooked-weight method (README, "Limits"), and that `/plan-menu` plans its
    portions day by day.
 3. **Opened package**: when the Recipe opens one on `D` = today, `pt grocy stock open`
-   (`CLAUDE.md`, "Pantry", rule 7, as `CLAUDE.md`, "Opened packages", rule 2, says: ask the label's keeping time and, for
-   an `always_home` product, the printed date; the grams as that rule counts them, after
-   the diary write of step 2). A package opened on a later `D`, or not
+   (`CLAUDE.md`, "Pantry", rule 7), done as `CLAUDE.md`, "Opened packages", rule 2,
+   says: ask the label's keeping time and, for an `always_home` product, the printed
+   date; the grams as that rule counts them, after the diary write of step 2. A package opened on a later `D`, or not
    bought yet, goes in the close message as an opening to record that day.
 4. **Grocy recipe**: `RECIPE.json` in the session scratchpad, its format in `pt grocy
    recipe add --help`: the Recipe's name, portions, today's date, source URL or null,
