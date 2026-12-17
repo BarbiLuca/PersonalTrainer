@@ -301,7 +301,7 @@ Where an adopted proposal goes:
   empties them;
 - a food the proposal adds that is not a Grocy product → also a product, after asking
   the person whether it is at home or always bought, and where it is kept; its note ends
-  with the reference. Its grams and `always_home` follow "Pantry" in `CLAUDE.md`, rules
+  with the reference. Its grams and `always_home` follow `CLAUDE.md`, "Pantry", rules
   2 and 3;
 - a replaced line → rewritten in place into the new rule when the new rule belongs to
   the same section; removed when it goes to another section (in a product note, the

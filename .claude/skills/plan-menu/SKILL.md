@@ -16,7 +16,7 @@ clone's own files and the Grocy pantry up to date (step 7).
   command that reaches YAZIO or Garmin with the sandbox disabled. `pt grocy` commands
   work inside it once the host of `GROCY_URL` is allowed; otherwise disable it for them
   too.
-- The **pantry** is Grocy ("Pantry" in `CLAUDE.md`): a **product** of `pt grocy list
+- The **pantry** is Grocy (`CLAUDE.md`, "Pantry"): a **product** of `pt grocy list
   --json` is either `always_home` (no grams, at home every day) or has `grams` (at home
   only above 0) and a `best_before_date` (`2999-12-31`: never expires). A **dated
   product** has grams above 0 and a real `best_before_date`.
@@ -95,7 +95,7 @@ Read all of these before asking anything:
 - The pantry: `pt grocy sync`, then `pt grocy list --json` (every product, those at 0 g
   included), so the grams are those left after the foods logged so far. The products at
   home are the `always_home` ones and those with grams above 0. A product at 0 g is a
-  food not at home now ("Pantry" in `CLAUDE.md`): a usual or declared food whose id is the
+  food not at home now (`CLAUDE.md`, "Pantry"): a usual or declared food whose id is the
   `yazio_id` of such a product stays out of the plan, unless answer 3 names it at home
   (step 7 loads its grams) or it is bought at Coop (answer 4). A sync line with missing
   grams makes that product **short**: Grocy held less than the diary, so its grams are
@@ -129,7 +129,7 @@ Read all of these before asking anything:
 A usual food's values are those of `foods usual`: kcal and macros per its `per` (100 g,
 100 ml, or 1 portion for recipes with real portions), with `typical_amount` its usual
 portion. A product `description` giving values per 100 g wins over them (it may be
-HTML: "Pantry", rule 6, in `CLAUDE.md`). A due supplement with a `yazio_id` and `grams`
+HTML: `CLAUDE.md`, "Pantry", rule 6). A due supplement with a `yazio_id` and `grams`
 needs no values here: it goes in `PLAN.json`, and the dry run of step 4 counts it from
 YAZIO. Without a `yazio_id` or without `grams`, its values are unknown: step 4 counts it as 0 kcal and says so,
 with no label question (a dose weighs a few grams), and step 6 reads the real totals.
@@ -223,7 +223,7 @@ confirmed session without a length in those units, such as a run given in km).
   that column: read it for those skus with `pt catalog show <sku> ... --json`
   (`variable_weight` of each product). A variable-weight product takes the standard per-100 g
   values (kcal, protein, carbs, fat) of the matching food in the CREA food
-  composition tables ("Giving diet advice", rule 6, in `CLAUDE.md`), in the state it is
+  composition tables (`CLAUDE.md`, "Giving diet advice", rule 6), in the state it is
   sold (raw chicken breast, not grilled), since the plan's grams are those weighed from
   the package. A prepared variable-weight product (a ready-to-bake pizza, a filled
   pasta) stays out, like every other row without values: its recipe is the maker's, not
@@ -255,7 +255,7 @@ confirmed session without a length in those units, such as a run given in km).
 - **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
-- **Opened packages** (rule 1 of "Opened packages" in `CLAUDE.md`): a food **opens a
+- **Opened packages** (`CLAUDE.md`, "Opened packages", rule 1): a food **opens a
   package** when it is a perishable of the kind that section lists, comes in a package,
   is neither open in Grocy (`opened_grams` above 0) nor named in answer 2 as already open, and the plan
   leaves part of the package uneaten on `D`. A package the plan finishes on `D`, or a food
@@ -301,7 +301,7 @@ package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):
 Then the day totals. Write `PLAN.json` in the session scratchpad directory, never in the
 repo, with every food of the plan that has a YAZIO id, due supplements included (a
 `product` entry with their `grams`); its format is in `pt diary write --help`, the
-grams-or-portions rule for recipes in "Writing the YAZIO diary" of `CLAUDE.md`. Run `pt
+grams-or-portions rule for recipes in `CLAUDE.md`, "Writing the YAZIO diary". Run `pt
 diary write PLAN.json --dry-run`, without `--allow-filled` (the plan fills empty slots
 only), and run it again on every change of the plan. Its table holds the defined slots
 (`diary` rows), the plan (`plan` rows), the day, the YAZIO goals and what they leave:
@@ -356,7 +356,7 @@ entries of the planned slots whose `entry_id` is not in the `diary write` output
 each no-id food to its added entry by slot, and by name when a slot has more than one:
 
 - `kind` `product` or `recipe`: note its `food_id`. When `amount` differs from the
-  planned quantity, fix the entry as "Writing the YAZIO diary" in `CLAUDE.md` says (delete,
+  planned quantity, fix the entry as `CLAUDE.md`, "Writing the YAZIO diary", says (delete,
   then write again with `--allow-filled`, since the slot holds the rest of the plan),
   with a one-entry `PLAN.json` of that `food_id` and the planned quantity. A supplement
   is planned as one `dose`, not in grams: its `amount` is the dose's grams, not a
@@ -374,7 +374,7 @@ goals in the rows of the step 4 table (day, goals, left; kcal, protein, carbs, f
 flagging an incomplete day. When the cardio goal applies, the kcal and carb goals are those from step 4, not the
 YAZIO goals `intake` prints. Correcting the plan after the session with its real active kcal is not part of this
 skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
-entries (see "Giving diet advice", rule 7, in `CLAUDE.md`).
+entries (see `CLAUDE.md`, "Giving diet advice", rule 7).
 
 ## 7. Update the clone's files
 
@@ -392,7 +392,7 @@ Ask, in one message, only what applies:
   `opened_grams` the written plan does not finish by its `opened_best_before_date`: how
   many grams are left at home?
 - For each food the person named at home this session (answer 3 or later, short products
-  included), what rules 2 to 4 of "Pantry" in `CLAUDE.md` need and the session did not
+  included), what `CLAUDE.md`, "Pantry", rules 2 to 4, need and the session did not
   give: the grams (or packages and grams per package) and, for a perishable, the printed
   date, when the diary or the YAZIO product does not give them; for a food Grocy lacks,
   where it is kept when unsure, and whether it is always rebought or eaten by the family
@@ -402,33 +402,33 @@ Ask, in one message, only what applies:
 
 Then apply the answers:
 
-- **Opened packages** (rule 2 of "Opened packages" in `CLAUDE.md`): the use-by comes
+- **Opened packages** (`CLAUDE.md`, "Opened packages", rule 2): the use-by comes
   from the label as that rule says; a package not at home yet takes the cautious
   standard value of step 4. When the label's grams or use-by differ from those of step
   4, run the absorption check again. When it fails, say so and propose freezing part if
   the food freezes well; otherwise tell the person how many grams are at risk and let
-  them decide. Then, for a package of a pantry product opened on `D` = today, `pt grocy
-  stock open ID GRAMS` with the package grams minus any part to freeze and minus, for a
-  product that keeps a quantity, the plan's grams of it step 5 already synced (rule 2
-  says why), the label's
-  `--days-after-open` (or the cautious standard value, said as such) and, for an
+  them decide. Then, for a package of a pantry product opened on `D` = today
+  (`CLAUDE.md`, "Pantry", rule 7), `pt grocy stock open ID GRAMS` with the package
+  grams minus any part to freeze and minus, for a product that keeps a quantity, the
+  plan's grams of it step 5 already synced (`CLAUDE.md`, "Opened packages", rule 2,
+  says why), the label's `--days-after-open` (or the cautious standard value, said as such) and, for an
   `always_home` product, `--best-before`. Grocy dates the opening the day the command
   runs: a package opened on a later `D` goes in the close message as an opening to record
   that day, not now.
 - **Thrown away or left over**: `grocy stock set` with the grams the person gives
-  ("Opened packages", rule 4, in `CLAUDE.md`).
-- **Pantry** ("Pantry" in `CLAUDE.md`), for what the person said at any point of the
+  (`CLAUDE.md`, "Opened packages", rule 4).
+- **Pantry** (`CLAUDE.md`, "Pantry"), for what the person said at any point of the
   session, with the `pt grocy` commands of its rules:
-  - a food at home that Grocy lacks: `grocy product add` (rule 2), name as the person
-    calls it, `--yazio` and `--yazio-id` from the diary (for a no-id food, the `food_id`
+  - a food at home that Grocy lacks: `grocy product add` (`CLAUDE.md`, "Pantry", rule
+    2), name as the person calls it, `--yazio` and `--yazio-id` from the diary (for a no-id food, the `food_id`
     read in step 5), `--always-home` for a food always rebought or shared; then its grams
     as a purchase;
-  - a purchase: `grocy stock add` (rule 3);
+  - a purchase: `grocy stock add` (`CLAUDE.md`, "Pantry", rule 3);
   - a count, a short product's answer, or a food finished or thrown away (0 g):
-    `grocy stock set` (rule 4). When `D` is today, the written plan's portions of that
-    food are in today's diary and not eaten yet: subtract them from the counted grams;
+    `grocy stock set` (`CLAUDE.md`, "Pantry", rule 4). When `D` is today, the written
+    plan's portions of that food are in today's diary and not eaten yet: subtract them from the counted grams;
   - a product without `yazio_id` that the plan used with a diary food: `grocy product
-    update` with its `yazio` and `yazio_id` (rule 5).
+    update` with its `yazio` and `yazio_id` (`CLAUDE.md`, "Pantry", rule 5).
 
   A product at 0 g stays in Grocy. A command that exits with code 2 wrote nothing: fix
   the input it names and run it again.
@@ -445,7 +445,7 @@ Then apply the answers:
     form the file already uses: `(deciso 2026-10-22)`;
   - an entry holding a rule reference (e.g. `(P3, report 2026-10-12)`) is changed or
     dropped as `.claude/skills/adopt-report/adopted-rules-by-hand.md` says
-    ("Nutritionist" in `CLAUDE.md`);
+    (`CLAUDE.md`, "Nutritionist");
   - any other entry that already covers the subject is rewritten, its date replaced
     with today's, so the subject keeps one entry;
   - a preference that corrects a rule held in a memory read in step 2 (e.g. a gnocchi
