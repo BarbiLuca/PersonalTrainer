@@ -38,10 +38,12 @@ Terms used below:
   per-meal analysis, and so does the whole slot (meal) that holds it.
 - **Ride day**: a day with a Garmin cycling activity, outdoor ride or trainer session
   (`activity_type` `road_biking`, `cycling`, `virtual_ride`, `indoor_cycling`, or another
-  `*_biking`/`*_cycling` key). Every other day is a **rest day**. A **ride** is one
+  `*_biking`/`*_cycling` key), a run on the same day included. A **ride** is one
   outing: two cycling activities on the same day with less than 30 minutes between the
   end of one and the start of the next (a stop the bike computer split in two) are one
   ride, with summed duration and km.
+- **Run day**: a day with a counted `running` session in `pt cardio-kcal` and no ride.
+- **Rest day**: a day with neither a ride nor a run, a gym-only day included.
 - **Training energy**: the active kcal of the cardio sessions `pt cardio-kcal` counts
   (rides and runs, read from YAZIO), the only source. The `active_kcal` and `total_kcal`
   of `pt activities` enter no number.
@@ -174,11 +176,12 @@ Compute, on complete days only:
 - days in the period, complete days, days missing or under 1000 kcal (listed);
 - estimated entries: each with day, slot and kcal (the slots they leave out of the
   per-meal analysis);
-- ride days and rest days among the complete days; kcal, protein, carbs, fat as means
-  for each group, against the goals; carbs also in g/kg of body weight;
+- ride days, run days and rest days among the complete days, with the count of each;
+  kcal, protein, carbs, fat as means for each group, against the goals; carbs also in
+  g/kg of body weight;
 - for each group whose kcal mean is off its goal: the gap broken down by slot (mean kcal
-  per slot, ride days against rest days, over the slots without an estimated entry), and
-  the gap again without the group's highest-kcal day. Attribute the gap to one event
+  per slot, the three groups side by side, over the slots without an estimated entry),
+  and the gap again without the group's highest-kcal day. Attribute the gap to one event
   (a single dinner, say) only when it disappears without that day; otherwise name the
   slot that carries it;
 - protein per slot (`breakfast`, `lunch`, `snack`, `dinner`): mean grams and g/kg, and
@@ -465,12 +468,14 @@ facts the last report recorded that still hold), and the Feed line:
 
 ## Picture
 
-| Measure | Ride days | Rest days | Goal |
-|---|---|---|---|
+| Measure | Ride days | Run days | Rest days | Goal |
+|---|---|---|---|---|
 
-Rows: kcal (mean), protein (mean, g/kg), protein per slot, carbs (g, g/kg), fat, fibre
-(with coverage), weight 7-day mean (start → end, kg/week), waist, rides (count, km,
-active kcal), gym sessions. Under the table, the kcal gap by slot when step 3 computed
+Each group's header carries its count of complete days ("Run days (n = 8)"); protein
+per slot gives its own count of slots. Rows: kcal (mean), protein (mean, g/kg), protein
+per slot, carbs (g, g/kg), fat, fibre (with coverage), weight 7-day mean (start → end,
+kg/week), waist, rides (count, km, active kcal), runs (count, active kcal), gym
+sessions. Under the table, the kcal gap by slot when step 3 computed
 one.
 
 ## Proposals

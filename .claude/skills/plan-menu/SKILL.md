@@ -65,8 +65,8 @@ gets weekdays wrong.
   word it can come from; a date in none of the table's formats), or an impossible date
   (`31/02/26`): stop, say what you could not read, and ask which day. A date is read only
   as written: a mistyped digit still reads as another valid date.
-- `D` before today: stop with an explicit error. This skill plans meals still to eat; it
-  does not log meals already eaten.
+- `D` before today: stop with an explicit error. This skill plans the day still to eat;
+  it does not log past days.
 
 Read the day: `pt meals --from D --to D --json`, grouped by `meal`. A day absent from the
 response has four empty slots.
@@ -76,10 +76,16 @@ Then confirm, in one message: `D` with its weekday (after a typo, opening with t
 kcal, the empty slots the plan will fill. When `D` is today, compare the current time
 (`date +%H:%M`) with the slot times in `MEAL_TIMES` (`personal_trainer/yazio/service.py`)
 and ask, for each empty slot whose time has passed, whether it was already eaten. An
-eaten slot leaves the plan, and the day total is **incomplete** until the person logs it:
-say so with every total in steps 4 and 6.
+eaten slot leaves the plan. When the person lists what they ate in it, food by food with
+grams, it is a **listed eaten slot**: its foods go in the diary with the plan (steps 4
+and 5), each with the listed grams and its YAZIO id: its `food_id` in the diary or the
+`yazio_id` of its pantry product, whatever grams the pantry holds. A food that matches
+two products: ask which one, then write it like the others. The person logs a food of it
+in the app only when it is a no-id food. Any other eaten slot leaves the day total
+**incomplete** until the person logs it: say so with every total in steps 4 and 6.
 
-Done when the person has confirmed the day and answered for every past-time empty slot.
+Done when the person has confirmed the day, answered for every past-time empty slot, and
+named the product of every food of a listed eaten slot that matches two.
 
 ## 2. Read everything readable
 
@@ -249,9 +255,10 @@ confirmed session without a length in those units, such as a run given in km).
   While the onboarding block is active, its `meal_split` guides how the remaining budget
   is divided among the slots the plan fills: each takes its percentage, rescaled so the
   percentages of those slots add up to 100 (with breakfast defined, lunch 35, snack 10
-  and dinner 35 become 43.75, 12.5 and 43.75 % of what is left). A slot eaten and not
-  logged yet first takes its percentage of the goals out of the remaining budget, as its
-  estimate. A guide, not a bound: the day still closes on the goals.
+  and dinner 35 become 43.75, 12.5 and 43.75 % of what is left). An eaten slot that is
+  not listed first takes its percentage of the goals out of the remaining budget, as its
+  estimate; a listed eaten slot counts with its own foods. A guide, not a bound: the day
+  still closes on the goals.
 - **Constraints**: every fixed rule from step 2 that applies to `D`; opened packages and
   dated products, nearest date first, within the targets; the day's constraints
   from step 3.
@@ -281,9 +288,10 @@ confirmed session without a length in those units, such as a run given in km).
   is an item with its own grams, so the totals count it.
 
 Present one table per planned slot (food, grams; recipes in cooked grams or in portions,
-as `meals` shows them), each new dish's preparation line under its table. Mark every
-no-id food in its row as one the person will add in the app, and every food with CREA
-values as such, naming the CREA food and its per-100 g kcal, protein, carbs and fat.
+as `meals` shows them), each new dish's preparation line under its table, and one table
+per listed eaten slot, titled as eaten, with its foods as the person listed them. Mark
+every no-id food in its row as one the person will add in the app, and every food with
+CREA values as such, naming the CREA food and its per-100 g kcal, protein, carbs and fat.
 A supplement's row gives its `dose` next to the grams; when its `slot` names a slot and
 it sits in another one, the row says why. Under the tables, one line names the
 supplements not due on `D` and why, when there are any.
@@ -299,14 +307,14 @@ package; a part to freeze goes in the "left" column (e.g. `150 + 200 frozen`):
 | e.g. chicken breast | 500 | 150 | 350 | `D` + 2 (standard for raw meat) | 175 g/day, usual portion 180 g |
 
 Then the day totals. Write `PLAN.json` in the session scratchpad directory, never in the
-repo, with every food of the plan that has a YAZIO id, due supplements included (a
-`product` entry with their `grams`); its format is in `pt diary write --help`, the
-grams-or-portions rule for recipes in `CLAUDE.md`, "Writing the YAZIO diary". Run `pt
-diary write PLAN.json --dry-run`, without `--allow-filled` (the plan fills empty slots
-only), and run it again on every change of the plan. Its table holds the defined slots
-(`diary` rows), the plan (`plan` rows), the day, the YAZIO goals and what they leave:
-show it as it prints it. Exit code 2 is handled as in step 5. Below it, only when they
-apply:
+repo, with every food that has a YAZIO id, of the plan and of the listed eaten slots,
+due supplements included (a `product` entry with their `grams`); its format is in `pt
+diary write --help`, the grams-or-portions rule for recipes in `CLAUDE.md`, "Writing the
+YAZIO diary". Run `pt diary write PLAN.json --dry-run`, without `--allow-filled` (the
+plan fills empty slots only), and run it again on every change of the plan. Its table
+holds the defined slots (`diary` rows), the plan (`plan` rows), the day, the YAZIO goals
+and what they leave: show it as it prints it. Exit code 2 is handled as in step 5. Below
+it, only when they apply:
 
 - one row per no-id food, with its values from the source above, and the day and left
   rows again with those rows added: no-id foods are not in `PLAN.json`;
@@ -352,8 +360,9 @@ in now like the others, so the day is complete in YAZIO; a swap in the store is 
 later, outside this skill. Wait for the person to say they are done.
 
 Then read the day: `pt meals --from D --to D --json`. The **added entries** are the
-entries of the planned slots whose `entry_id` is not in the `diary write` output. Match
-each no-id food to its added entry by slot, and by name when a slot has more than one:
+entries of the planned slots and of the listed eaten slots whose `entry_id` is not in
+the `diary write` output. Match each no-id food to its added entry by slot, and by name
+when a slot has more than one:
 
 - `kind` `product` or `recipe`: note its `food_id`. When `amount` differs from the
   planned quantity, fix the entry as `CLAUDE.md`, "Writing the YAZIO diary", says (delete,
