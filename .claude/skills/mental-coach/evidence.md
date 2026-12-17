@@ -96,9 +96,10 @@ on such a sample.
   sometimes go with more loss: Linde 2004, PMID 15044676; Linde 2005, PMID 15917847, no
   association in men). Dropout goes with *dissatisfaction with progress* and appearance-
   based motivation (Dalle Grave 2014, *Behav Res Ther* 63:157, PMID 25461791; Dalle Grave
-  2015, PMID 26444382); satisfaction with what was achieved goes with keeping the lost weight off (Foster
-  2004, PMID 15340110; Calugi 2017, PMID 27780692). Talking people into modest goals did
-  not help (Ames 2005, PMID 15854872). `limited`-`moderate`, obese women mostly.
+  2015, PMID 26444382); satisfaction with what was achieved goes with keeping the lost
+  weight off (Foster 2004, PMID 15340110; Calugi 2017, PMID 27780692). Talking people
+  into modest goals did not help (Ames 2005, PMID 15854872). `limited`-`moderate`, obese
+  women mostly.
 
 ## 3. Long diets, diet breaks, low energy availability
 
@@ -110,7 +111,8 @@ on such a sample.
   (46%); semi-starvation effects "can approximate the signs and symptoms of eating
   disorders". Recommended loss 0.5-1% body weight/week. Helms 2014, *J Int Soc Sports
   Nutr* 11:20, PMID 24864135 (full text). `opinion`/`limited`.
-- The end of a diet is a risk window for binge eating; plan the move to a Maintenance phase.
+- The end of a diet is a risk window for binge eating; plan the move to a Maintenance
+  phase.
   Chappell 2021, *J Hum Kinet* 79:259, PMID 34401005 (full text). `limited`.
 - Mood did not worsen in every hard dieter (no significant POMS change in 27 women over a
   4-month diet): when mood is clearly low it is information about this person, not a cost
@@ -195,8 +197,8 @@ opportunities/cues to practice maintaining progress made thus far".
   (Lawlor 2020, *Obes Rev* 21:e13013, PMID 32181957). Mind Your Health RCT: 13.3% vs 9.8%
   loss at 12 months, mediated by autonomous motivation and acceptance of food urges
   (Forman 2016, *Obesity* 24:2050, PMID 27670400). Accepting cravings beat distraction in a
-  72-hour field test (Forman 2013, PMID 23265404). `moderate` for keeping the lost weight off, `limited`
-  for extra loss.
+  72-hour field test (Forman 2013, PMID 23265404). `moderate` for keeping the lost weight
+  off, `limited` for extra loss.
 
 - Reframing (cognitive reappraisal: giving an event another meaning): across 306
   experimental comparisons, cognitive change lowered negative emotion, d+ = 0.36;
