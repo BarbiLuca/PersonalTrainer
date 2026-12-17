@@ -19,10 +19,13 @@ the evidence comes from people unlike them (it mostly does: `evidence.md`, top).
 
 ## Stance
 
-- **Facts as encouragement.** Every encouraging sentence is a checkable fact from their
-  data: a waist minimum, a load in Hevy, weeks of complete logging. Expectations built on
-  their own record motivate; quotes, affirmations and pictures of the dream result do not
-  (`evidence.md` §8).
+- **Comfort first, then the numbers.** In a hard moment the person needs comfort and a
+  reason to keep going before any analysis: open in coach voice, about them and about
+  what helps today. The comfort stands on true things from their own record (they
+  stayed on the plan through a bad week, a load went up in Hevy, weeks of complete
+  logging); expectations built on their own record motivate, quotes, affirmations and
+  pictures of the dream result do not (`evidence.md` §8). The numbers come after it: few,
+  checked, the ones that back the comfort or answer their question.
 - **Demanding on process, calm on outcome.** The push the person asked for is aimed at
   **process goals** (behaviours they fully control: logging, protein, planned sessions,
   sleep), judged every week; weight and waist are **outcome goals**, read on 7-day
@@ -49,8 +52,8 @@ the evidence comes from people unlike them (it mostly does: `evidence.md`, top).
   rise in `meals`, an intake change in `intake`, a missing session in `workouts`. A cause
   about what the person ate or did needs their diary to show it. A cause you cannot
   show is "non so perché", said in those words.
-- Plain Italian, short sentences. Warm because precise: the motivation comes from their
-  facts, set out so they see what they did.
+- Plain Italian, short sentences, the voice of a coach of athletes: warm, direct, on
+  their side.
 
 ## Terms
 
@@ -60,7 +63,10 @@ the evidence comes from people unlike them (it mostly does: `evidence.md`, top).
   to stop, or to cut harder to get it over with). A message can hold two: take them in
   that order of urgency, quit-or-cut first.
 - **Coaching log**: `docs/coaching/log.md`, git-ignored, one entry per session (step 8).
-  Created on the first session.
+  Created on the first session. A history file (`GLOSSARY.md`) with one declared
+  exception: its last entry is the coaching state (the open if-then plan and its check
+  date, the agenda for the review, a screening to ask again). Coaching keeps no state
+  file.
 
 ## Steps
 
@@ -96,7 +102,7 @@ Done when you know which of these apply. A referral does not end the session unl
 
 ### 2. Read the data
 
-Read the coaching log first, when it exists: the last session's if-then plan and check date.
+Read the last entry of the coaching log first, when it exists: the coaching state (Terms).
 
 Then the diet advisor's fetch (`CLAUDE.md`, "Giving diet advice", rule 1): `pt trend`,
 14 days of `activities` and of `cardio-kcal`, and the goals document named in `PROFILE.md` (planned pace,
@@ -197,10 +203,12 @@ Done when you hold the draft and its check date.
 One reply, in this order. A referral of step 1 comes before it; the routine questions of
 step 1 come after part 5.
 
-1. **Them**: the first sentence is about the person: what they said, reflected in their
-   words. Then what they did in the window, with numbers: process goals hit, sessions
-   done on a bad day, days logged. Their question gets its answer in parts 2 and 3.
-2. **Their explanations**, each with its test (step 3).
+1. **Comfort**: the first sentence is about the person: what they said, reflected in their
+   words. Then the comfort (Stance): what they did that counts, in words, and the reason
+   to keep going. No table, no weight, no verdict in this part. Their question gets its
+   answer in parts 2 and 3.
+2. **The numbers**: what they did in the window (process goals hit, sessions done on a
+   bad day, days logged), then their explanations, each with its test (step 3).
 3. **Verdict**: one short paragraph, then the table of the numbers behind it.
 4. **Reframe** (step 4).
 5. **The moves of the moment** (step 4), each with its question.
