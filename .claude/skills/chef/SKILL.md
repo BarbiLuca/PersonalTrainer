@@ -11,7 +11,7 @@ and after their approval write it to the YAZIO diary and store it as a **Grocy r
 The terms are those of `GLOSSARY.md`.
 
 - `pt` means `.venv/bin/python -m personal_trainer.cli`, run from the repo root.
-- **Sandbox** ("Sandbox" in `CLAUDE.md`): YAZIO calls always fail inside it, so `pt
+- **Sandbox** (`CLAUDE.md`, "Sandbox"): YAZIO calls always fail inside it, so `pt
   meals`, `pt goals`, `pt yazio search|product`, `pt diary write|delete` and the product creation
   of step 8 with `--ean` always run with the sandbox disabled. In a git worktree, the
   commands that write the database run with it disabled too: `pt catalog sync`, `pt
@@ -52,8 +52,8 @@ the number of portions.
 Read all of these before going on:
 
 - The pantry: `pt grocy sync`, then `pt grocy list --at-home --json`, the products at
-  home: `always_home`, or with grams above 0 (the "Pantry" section of
-  `CLAUDE.md`, rule 1). A sync line with missing grams makes that product **short**:
+  home: `always_home`, or with grams above 0 (`CLAUDE.md`, "Pantry",
+  rule 1). A sync line with missing grams makes that product **short**:
   ask how much is left before using it.
 - The Grocy recipes: `pt grocy recipe list --json`.
 - `plan_inputs.yaml`: `diet_rules`, `supplements`, `training_schedule`, and the
@@ -103,11 +103,11 @@ Build the Recipe from the pantry first, then the catalogue.
   When it fails (exit code 5: the sync aborted), go on with the stored prices and give
   their date (`prices_synced_at`). Then `pt catalog search "<words>" [--category ...]
   --json`; exit code 1 (catalogue never synced): say so and use the pantry only. Every
-  shopping-plan rule of `CLAUDE.md` ("Giving diet advice", rule 6) applies.
+  shopping-plan rule (`CLAUDE.md`, "Giving diet advice", rule 6) applies.
   `catalog search` shows neither the EAN nor the variable weight: read them with
   `pt catalog show <sku> ... --json` (`ean` and `variable_weight` of each product).
 - **Opened packages**: a Recipe that opens a perishable package not open in Grocy
-  passes the absorption check first (rule 1 of "Opened packages" in `CLAUDE.md`, run
+  passes the absorption check first (`CLAUDE.md`, "Opened packages", rule 1, run
   as the "Opened packages" item of step 4 of `.claude/skills/plan-menu/SKILL.md`
   describes). When it fails, use one of rule 1's alternatives.
 - **An existing Grocy recipe** that answers the request is proposed as it is, with its
@@ -262,13 +262,13 @@ change touches. After the person approves, in this order:
      names; any other failure: show its output to the person;
    - loose: `pt grocy product add "<name>" --location <location> --yazio "<Name (Brand)>"
      --yazio-id <id>`, with the YAZIO product of step 4;
-   - `--always-home` for a food always rebought or shared ("Pantry", rule 2, in
-     `CLAUDE.md`).
+   - `--always-home` for a food always rebought or shared (`CLAUDE.md`, "Pantry",
+     rule 2).
 
    A product created at 0 g gets its grams when it is bought: `pt grocy stock add`
-   ("Pantry", rule 3), now when the person already has it. Until then a `grocy sync`
+   (`CLAUDE.md`, "Pantry", rule 3), now when the person already has it. Until then a `grocy sync`
    line with missing grams for it is expected.
-2. **Diary**, a one-meal Recipe only, as "Writing the YAZIO diary" in `CLAUDE.md` says:
+2. **Diary**, a one-meal Recipe only, as `CLAUDE.md`, "Writing the YAZIO diary", says:
    - replacing the slot's entries: `pt diary delete <entry_id> ...` first;
    - `PLAN.json` in the session scratchpad: every ingredient with a YAZIO product, the
      slot's fixed foods and supplements, all in the slot of `D`;
@@ -278,13 +278,13 @@ change touches. After the person approves, in this order:
      the person to add it in the app as a product, in the slot of `D`, with the label
      values, never as a quick entry. Then read `pt meals --from D --to D --json`, take its
      `food_id`, and run `pt grocy product update <id> --yazio "<Name (Brand)>" --yazio-id
-     <food_id>` ("Pantry", rule 5).
+     <food_id>` (`CLAUDE.md`, "Pantry", rule 5).
 
    A batch Recipe writes no diary: tell the person to create the YAZIO recipe in the app
    with the cooked-weight method (README, "Limits"), and that `/plan-menu` plans its
    portions day by day.
 3. **Opened package**: when the Recipe opens one on `D` = today, `pt grocy stock open`
-   ("Opened packages" in `CLAUDE.md`, rule 2: ask the label's keeping time and, for
+   (`CLAUDE.md`, "Pantry", rule 7, as `CLAUDE.md`, "Opened packages", rule 2, says: ask the label's keeping time and, for
    an `always_home` product, the printed date; the grams as that rule counts them, after
    the diary write of step 2). A package opened on a later `D`, or not
    bought yet, goes in the close message as an opening to record that day.
@@ -294,8 +294,8 @@ change touches. After the person approves, in this order:
    for all the portions (fixed foods and supplements are not part of it). Then `pt grocy
    recipe add RECIPE.json`; exit code 2 wrote nothing: fix the input it names. An
    existing Grocy recipe proposed again as it is gets no second record.
-5. **iPhone**: after a `diary write`, give the person the reminder of "Giving diet
-   advice", rule 7, in `CLAUDE.md` (log out of YAZIO and back in to see the entries).
+5. **iPhone**: after a `diary write`, give the person the reminder of `CLAUDE.md`, "Giving
+   diet advice", rule 7 (log out of YAZIO and back in to see the entries).
 6. **Preferences**: a stable preference stated in the session ("il pesce lo voglio in
    padella") becomes an entry of `diet_rules`, written as step 7 of
    `.claude/skills/plan-menu/SKILL.md` says (its opening paragraph on editing

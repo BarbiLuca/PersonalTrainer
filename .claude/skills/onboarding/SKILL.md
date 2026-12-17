@@ -172,7 +172,7 @@ Then the body data the target needs, each read before it is asked:
   fat, so `trend` will show no fat or lean mass. Add "pesarsi ogni mattina su Garmin" to
   the to-do list.
 - **Waist**, optional: propose measuring it once a week, same day, on waking, before
-  eating, with the weigh-in, as "Tape measure" in `CLAUDE.md` says. A reading the person has now is recorded in phase 10 with its day; either way, the
+  eating, with the weigh-in, as the tape-measure item of `CLAUDE.md`, "Data sources", says. A reading the person has now is recorded in phase 10 with its day; either way, the
   summary lists the waist as an optional to-do.
 
 These answers wait for phase 8 and go to `PROFILE.md` (Body, Devices, Training, Goal) and
@@ -393,14 +393,14 @@ take the same grams off twice ("Pantry", "double deduction", in `CLAUDE.md`).
    - **some lines counted** → `pt grocy stock set ID <grams Grocy holds then − grams of
      the lines not counted>`;
    - **"non lo so"** on a line, or a line with missing grams → a count of the product at
-     home now, then `pt grocy stock set ID <counted grams>`, less the portions rule 4 of
-     "Pantry" takes off.
+     home now, then `pt grocy stock set ID <counted grams>`, less the portions
+     `CLAUDE.md`, "Pantry", rule 4, takes off.
 
    "Then" is the moment of the write: phase 10 reads the grams again (`pt grocy list --id
    ID --json`), since another clone may sync in between. Its arithmetic is done with a
    command, not by hand.
-3. For each food at home that the pantry lacks (phases 5 and 6), what rules 2 and 3 of
-   "Pantry" need: first `pt grocy list --search NAME` (a product already there takes only
+3. For each food at home that the pantry lacks (phases 5 and 6), what `CLAUDE.md`,
+   "Pantry", rules 2 and 3, need: first `pt grocy list --search NAME` (a product already there takes only
    its grams); otherwise where it is kept, `always_home` or grams, its EAN or YAZIO
    product, the grams at home and, for a perishable, the printed date.
 

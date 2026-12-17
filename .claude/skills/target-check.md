@@ -2,7 +2,7 @@
 
 The rules that turn the estimated target written by `/onboarding` into a measured target,
 and keep it measured. No skill runs them: a normal session sees that a date of the goals
-document has passed (rule 1 of "Giving diet advice" in `CLAUDE.md`, step 2 of
+document has passed (`CLAUDE.md`, "Giving diet advice", rule 1, step 2 of
 `/plan-menu`), proposes the step, and runs it here when the person accepts. `/onboarding`
 writes the dates and labels of "The goals document".
 
