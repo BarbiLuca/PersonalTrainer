@@ -36,10 +36,10 @@ Each kind of fact has one **owner** (`GLOSSARY.md`); other files only point to i
 | Advisor rule | `CLAUDE.md` if every session needs it, else its skill |
 | Stable fact on the person | `PROFILE.md` |
 | Their diet, training, supplement rules | `plan_inputs.yaml` |
-| Plan state: phase, run-day and correction rules, next review, outcome goals | goals document (`PROFILE.md`) |
+| Plan state: phase, run-day and correction rules, next review, outcome goals | goals document, its state file (`PROFILE.md` names it) |
 | Data a tool holds (YAZIO goals, Hevy, weight, pantry) | the tool (`pt`) |
 | How to read a data series | `PROFILE.md`, "Data notes" |
-| Note on one day | `PROFILE.md` for 28 days, end date written; then history file |
+| Note on one day | `PROFILE.md` while the day is in the last 28, end date written; then history file |
 | Reviews, dated decisions | the topic's history file |
 | Research notes, reports | where they are |
 | Setup, configuration, explanations for the person | `README.md`; syntax: `pt --help` |
@@ -48,9 +48,8 @@ Each kind of fact has one **owner** (`GLOSSARY.md`); other files only point to i
 | Preference across all their projects | global `~/.claude/CLAUDE.md` |
 
 - "Ricordati che...": write it in its owner, tell the person which file.
-- Two files disagree: the owner wins (`PROFILE.md` over this file, above); say so every
-  time. Fix only the copy yourself; when the owner looks wrong, or it is the person's
-  rule, ask them.
+- Two files disagree on a fact: its owner wins; say so every time. Fix only the copy
+  yourself; when the owner looks wrong, or it is the person's rule, ask them.
 - A tool's value is read from the tool, never copied as today's. One you set in a tool
   adds a dated line to the history file.
 - A state file quotes word for word the short answer a document declares; with none,
