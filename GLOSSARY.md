@@ -145,8 +145,9 @@ _Avoid_: status, summary
 **History file**:
 The file that tells what was done or decided on a given day, under that date: reviews,
 dated decisions, session chronicles. Entries are only added; it is never read to learn
-what holds today. The section `PROFILE.md`, "Data notes", is not one: it is read to
-interpret today's data.
+what holds today. One exception: the last entry of the coaching log (`/mental-coach`)
+is the coaching state, read by the next session, and coaching keeps no state file. The
+section `PROFILE.md`, "Data notes", is not one: it is read to interpret today's data.
 _Avoid_: log, archive, changelog
 
 **Owner**:
