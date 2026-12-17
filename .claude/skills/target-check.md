@@ -150,7 +150,7 @@ Any day, when the person wants to switch between losing fat and keeping the weig
    numbers, the output of the estimate. `Bilancio pianificato:` becomes minus the deficit
    the estimate printed (0 for `maintain`). The label stays. The next date moves to the
    change day + 28 (`Prima misura:` before the first measurement, `Prossima revisione:`
-   after it): the weeks of a measurement hold one target. `PROFILE.md`, Goal, gets the
+   after it): the weeks of a measurement hold one target. `PROFILE.md`, "Goal", gets the
    new goal (an ordinary edit).
 4. YAZIO, by "Writing a new target".
 

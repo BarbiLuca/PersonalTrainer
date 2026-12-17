@@ -47,7 +47,7 @@ normal portions. Cooking skills and equipment (e.g. oven, air fryer, microwave o
 pregnancy or breastfeeding, the menstrual cycle as a note for reading the weight. Any
 item may be "prefers not to say". -->
 
-## Data history
+## Data notes
 
 <!-- From which date each log is reliable: the onboarding date for the YAZIO diary,
 earlier days left out; when weigh-ins, tape measurements (same time, same spot) and gym

@@ -197,7 +197,7 @@ the menu), and that each takes "preferisco non dirlo":
 6. Is the menstrual cycle regular? (Only to read the weigh-ins: the days before it the
    weight can rise 1-2 kg of water.)
 
-What each answer does, besides going to `PROFILE.md`, Health:
+What each answer does, besides going to `PROFILE.md`, "Health":
 
 - **An intolerance or allergy** leaves its foods out of the lists of phase 5, and gives a
   rule that keeps them out of every plan ("Niente latticini con lattosio: intolleranza").
@@ -444,16 +444,16 @@ which change what goes into a plan.
 | Size of each meal | `onboarding.meal_split` |
 | Foods and pairings excluded (taste, allergy), other people's products, fixed foods, variety, meals eaten, minimum portions, meals out, free meals, household dishes | `diet_rules` |
 | Supplements | `supplements` |
-| Sex, birth date, height, weight asked in place of Garmin | `PROFILE.md`, Body |
-| Devices, what records each sport, the daily mean of active kcal of another device | `PROFILE.md`, Devices |
-| Sports, hours, how hard a cardio no device records, weights, activity outside sport | `PROFILE.md`, Training |
-| Goal (`maintain` for pregnancy or breastfeeding), carbs or fat preference | `PROFILE.md`, Goal |
+| Sex, birth date, height, weight asked in place of Garmin | `PROFILE.md`, "Body" |
+| Devices, what records each sport, the daily mean of active kcal of another device | `PROFILE.md`, "Devices" |
+| Sports, hours, how hard a cardio no device records, weights, activity outside sport | `PROFILE.md`, "Training" |
+| Goal (`maintain` for pregnancy or breastfeeding), carbs or fat preference | `PROFILE.md`, "Goal" |
 | The answers phase 8 passed to `pt goals estimate`, the estimate, its dates | the goals document `docs/goals/<O>.md` ([goals-document.md](goals-document.md)) |
 | The confirmed target | YAZIO goals (`pt goals set`) |
-| Logging method, kitchen | `PROFILE.md`, Food habits |
-| Health answers, "preferisco non dirlo" included | `PROFILE.md`, Health |
-| `O`, start of the reliable diary; weigh-ins and tape since when | `PROFILE.md`, Data history |
-| Shared meals, who eats from the pantry without a diary, shop | `PROFILE.md`, Family |
+| Logging method, kitchen | `PROFILE.md`, "Food habits" |
+| Health answers, "preferisco non dirlo" included | `PROFILE.md`, "Health" |
+| `O`, start of the reliable diary; weigh-ins and tape since when | `PROFILE.md`, "Data notes" |
+| Shared meals, who eats from the pantry without a diary, shop | `PROFILE.md`, "Family" |
 
 ### Write
 
