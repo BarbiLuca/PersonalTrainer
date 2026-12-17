@@ -8,6 +8,11 @@ The one form of a reference is `` `CLAUDE.md`, "Section", rule N `` (also `rules
 `rules N and M`, or the section alone). Inside `CLAUDE.md` the file name is left out:
 `"Section", rule N`. A cited rule is a top-level numbered item (`1.` at the start of a
 line) of that section.
+
+Since LB-129 they also check what every clone can read: a `PROFILE.md` section is cited
+as `` `PROFILE.md`, "Title" `` and exists in `PROFILE.example.md`; no tracked document cites
+a section of a personal file without a tracked template (`CONTEXT.md`, `docs/`); and
+`CLAUDE.md` imports only `PROFILE.md`.
 """
 
 import argparse
@@ -364,6 +369,8 @@ def tracked_paths() -> list[str]:
 
 def tracked_documents() -> dict[str, str]:
     """Read every tracked Markdown file: what any clone of the repo reads.
+
+    Wider than `repo_documents`, which reads only the documents that cite `CLAUDE.md`.
 
     @return: path relative to the repo to text
     """
