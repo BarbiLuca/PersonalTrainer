@@ -8,4 +8,4 @@ By December 2026 the same fact was written in several documents with different v
 
 Considered options: less volume by summarising (rejected: the error came from a summary, and the cut of LB-57 grew back); copying tool-held values with a date (rejected: it is the form that produced the two disagreeing sets of macros); one file with a marked history part (rejected: whoever opens it still loads the history, and it grows without limit).
 
-Consequences: a state file holds no daily kcal or macro goals (`pt goals`); auto memory is switched off once each memory has an owner; the tracked form of the goals document changes to the same two-file shape; regrowth is watched in four places, none of which makes a wrongly written conclusion impossible.
+Consequences: a state file holds no daily kcal or macro goals (`pt goals`); auto memory is switched off once each memory has an owner; the tracked form of the goals document changes to the same two-file shape; the coaching log is the one history file whose last entry is read as state, because coaching keeps no state file; regrowth is watched in four places, none of which makes a wrongly written conclusion impossible.
