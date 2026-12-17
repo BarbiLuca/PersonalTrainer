@@ -572,6 +572,9 @@ evals/claude_md/    headless A/B eval of CLAUDE.md (see "CLAUDE.md eval")
 .venv/bin/mypy   # type check; files and settings in pyproject.toml
 ```
 
+To change the repo (branches, worktrees, pull requests, where a document goes), read
+`DEVELOPMENT.md`; recorded decisions are in `adr/`.
+
 ### CLAUDE.md eval
 
 `evals/claude_md/` measures whether a change to `CLAUDE.md` (or the skills) makes the
