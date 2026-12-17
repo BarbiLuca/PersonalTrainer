@@ -43,8 +43,7 @@ Terms used below:
   end of one and the start of the next (a stop the bike computer split in two) are one
   ride, with summed duration and km.
 - **Run day**: a day with a counted `running` session in `pt cardio-kcal` and no ride.
-- **Rest day**: a day with neither a ride nor a run; a gym-only day is a rest day
-  (`GLOSSARY.md`).
+- **Rest day**: a day with neither a ride nor a run, a gym-only day included.
 - **Training energy**: the active kcal of the cardio sessions `pt cardio-kcal` counts
   (rides and runs, read from YAZIO), the only source. The `active_kcal` and `total_kcal`
   of `pt activities` enter no number.
@@ -181,7 +180,8 @@ Compute, on complete days only:
   kcal, protein, carbs, fat as means for each group, against the goals; carbs also in
   g/kg of body weight;
 - for each group whose kcal mean is off its goal: the gap broken down by slot (mean kcal
-  per slot, the three groups side by side, over the slots without an estimated entry), and
+  per slot, the three groups side by side, over the slots without an estimated entry),
+  and
   the gap again without the group's highest-kcal day. Attribute the gap to one event
   (a single dinner, say) only when it disappears without that day; otherwise name the
   slot that carries it;
@@ -472,10 +472,11 @@ facts the last report recorded that still hold), and the Feed line:
 | Measure | Ride days | Run days | Rest days | Goal |
 |---|---|---|---|---|
 
-Each group's header carries its count of complete days ("Run days (n = 8)").
-Rows: kcal (mean), protein (mean, g/kg), protein per slot, carbs (g, g/kg), fat, fibre
-(with coverage), weight 7-day mean (start → end, kg/week), waist, rides (count, km,
-active kcal), gym sessions. Under the table, the kcal gap by slot when step 3 computed
+Each group's header carries its count of complete days ("Run days (n = 8)"); protein
+per slot gives its own count of slots. Rows: kcal (mean), protein (mean, g/kg), protein
+per slot, carbs (g, g/kg), fat, fibre (with coverage), weight 7-day mean (start → end,
+kg/week), waist, rides (count, km, active kcal), runs (count, active kcal), gym
+sessions. Under the table, the kcal gap by slot when step 3 computed
 one.
 
 ## Proposals
