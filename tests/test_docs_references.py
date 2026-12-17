@@ -12,6 +12,7 @@ line) of that section.
 
 import argparse
 import re
+import subprocess
 from pathlib import Path
 
 from personal_trainer.cli import build_parser
@@ -166,6 +167,71 @@ def missing_readme_titles(claude_md: str, readme: str) -> list[str]:
     ]
 
 
+PROFILE_TEMPLATE = "PROFILE.example.md"
+PROFILE_REFERENCE = re.compile(rf"`PROFILE\.md`,\s+{TITLE}")
+
+
+def missing_profile_sections(template: str, documents: dict[str, str]) -> list[str]:
+    """Check the `PROFILE.md` sections the documents cite, as `` `PROFILE.md`, "Title" ``.
+
+    `PROFILE.md` is git-ignored, so its tracked template stands for every clone's copy.
+
+    @param template: the text of `PROFILE.example.md`
+    @param documents: path to text of the documents to check
+    @return: one `path:line: problem` per title that is no `##` heading of the template
+    """
+    titles = section_spans(template)
+    return [
+        f'{path}:{line_of(text, match.start())}: {PROFILE_TEMPLATE} has no section "{collapse(match["section"])}"'
+        for path, text in documents.items()
+        for match in PROFILE_REFERENCE.finditer(text)
+        if collapse(match["section"]) not in titles
+    ]
+
+
+FILE_SECTION_REFERENCE = re.compile(rf"`(?P<file>[\w./<>-]+\.(?:md|yaml))`,\s+{TITLE}")
+
+
+def template_of(path: str) -> str:
+    """Name the tracked template of a personal file: `PROFILE.md` has `PROFILE.example.md`.
+
+    @param path: a file path relative to the repo
+    @return: the path its template would have
+    """
+    stem, dot, extension = path.rpartition(".")
+    return f"{stem}.example{dot}{extension}"
+
+
+def sections_of_untracked_files(documents: dict[str, str], tracked: set[str]) -> list[str]:
+    """Find the references to a section of a file that neither git nor a tracked template holds.
+
+    Such a file (`CONTEXT.md`, the goals documents under `docs/`) is one person's, so the
+    reference points at nothing in another clone.
+
+    @param documents: path to text of the tracked documents
+    @param tracked: the paths git tracks
+    @return: one `path:line: problem` per such reference
+    """
+    return [
+        f"{path}:{line_of(text, match.start())}: cites a section of {match['file']}, a file another clone may lack"
+        for path, text in documents.items()
+        for match in FILE_SECTION_REFERENCE.finditer(text)
+        if match["file"] not in tracked and template_of(match["file"]) not in tracked
+    ]
+
+
+IMPORT = re.compile(r"^@(\S+)\s*$", re.MULTILINE)
+
+
+def imports(claude_md: str) -> list[str]:
+    """List the files `CLAUDE.md` imports: Claude Code loads each one into every session.
+
+    @param claude_md: the text of `CLAUDE.md`
+    @return: the imported paths, in order
+    """
+    return IMPORT.findall(claude_md)
+
+
 # Facts of `CLAUDE.md` as it was before LB-57 (4933c5e), which moved many of them out:
 # each must still be written in one of its places. A regex is matched on the source with
 # its whitespace collapsed, so a fact wrapped over two lines still matches.
@@ -285,6 +351,23 @@ def repo_documents() -> dict[str, str]:
     """
     paths = sorted((REPO_ROOT / ".claude").rglob("*.md")) + [REPO_ROOT / README]
     return {str(p.relative_to(REPO_ROOT)): p.read_text(encoding="utf-8") for p in paths}
+
+
+def tracked_paths() -> list[str]:
+    """List the files git tracks, as every clone has them.
+
+    @return: paths relative to the repo
+    """
+    listed = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True)
+    return listed.stdout.splitlines()
+
+
+def tracked_documents() -> dict[str, str]:
+    """Read every tracked Markdown file: what any clone of the repo reads.
+
+    @return: path relative to the repo to text
+    """
+    return {path: read(path) for path in tracked_paths() if path.endswith(".md")}
 
 
 def read(name: str) -> str:
@@ -410,3 +493,57 @@ def test_a_renamed_pantry_section_is_reported_not_measured_elsewhere():
     claude_md = read(CLAUDE_MD).replace("## Pantry", "## Larder")
 
     assert 'CLAUDE.md has no section "Pantry" to measure' in over_byte_caps(claude_md)
+
+
+PROFILE_TEMPLATE_FIXTURE = """# Profile: <name>
+
+## Body
+
+## Data notes
+"""
+
+
+def test_profile_section_references_resolve_in_the_template():
+    skill = 'Line one.\nSee `PROFILE.md`, "Data notes", and\n`PROFILE.md`, "Data history".\n'
+
+    assert missing_profile_sections(PROFILE_TEMPLATE_FIXTURE, {"skill.md": skill}) == [
+        'skill.md:3: PROFILE.example.md has no section "Data history"'
+    ]
+
+
+def test_profile_section_references_in_the_repo_resolve():
+    assert missing_profile_sections(read(PROFILE_TEMPLATE), tracked_documents()) == []
+
+
+def test_no_tracked_document_uses_the_old_data_history_name():
+    # Renamed "Data notes" in LB-129: the "history" of a topic is a history file (GLOSSARY.md).
+    assert [path for path, text in tracked_documents().items() if "Data history" in collapse(text)] == []
+
+
+def test_a_section_of_a_personal_file_without_template_is_reported():
+    skill = (
+        'Terms in `CONTEXT.md`, "Nutrition review".\nRules in `CLAUDE.md`, "Pantry", and '
+        '`PROFILE.md`, "Body".\nGoals in `docs/goals/x.md`, "Diet".\n'
+    )
+
+    problems = sections_of_untracked_files({"skill.md": skill}, {"CLAUDE.md", "PROFILE.example.md"})
+
+    assert problems == [
+        'skill.md:1: cites a section of CONTEXT.md, a file another clone may lack',
+        'skill.md:3: cites a section of docs/goals/x.md, a file another clone may lack',
+    ]
+
+
+def test_tracked_documents_cite_no_section_of_a_personal_file():
+    assert sections_of_untracked_files(tracked_documents(), set(tracked_paths())) == []
+
+
+def test_imports_lists_the_files_claude_md_loads():
+    claude_md = "# P\n\n@PROFILE.md\n\nMail me at x@y.z, see `@DEVELOPMENT.md` in a code span.\n@DEVELOPMENT.md\n"
+
+    assert imports(claude_md) == ["PROFILE.md", "DEVELOPMENT.md"]
+
+
+def test_claude_md_loads_only_the_profile():
+    # Every import is read in every diet session: the development rules stay out (LB-129).
+    assert imports(read(CLAUDE_MD)) == ["PROFILE.md"]
