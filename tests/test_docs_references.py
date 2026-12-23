@@ -251,7 +251,6 @@ FACTS: list[tuple[str, tuple[str, ...]]] = [
     (r"fails halfway", (CLAUDE_MD, README, CLI_HELP)),
     (r"UUID", (README, CLI_HELP)),
     (r"\$\{=ids\}", (README, CLI_HELP)),
-    (r"log(?:ging)? out of YAZIO", (CLAUDE_MD, README)),
     (r"about 1 kg", (CLAUDE_MD,)),
     (r"total_kcal", (CLAUDE_MD, README)),
     (r"Mifflin-St Jeor", (CLAUDE_MD, README, CLI_HELP)),

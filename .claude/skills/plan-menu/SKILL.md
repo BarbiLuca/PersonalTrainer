@@ -382,8 +382,7 @@ Read the day back: `pt intake --from D --to D --json`. Show the real totals agai
 goals in the rows of the step 4 table (day, goals, left; kcal, protein, carbs, fat),
 flagging an incomplete day. When the cardio goal applies, the kcal and carb goals are those from step 4, not the
 YAZIO goals `intake` prints. Correcting the plan after the session with its real active kcal is not part of this
-skill. Then remind the person to log out of YAZIO and back in on the iPhone to see the new
-entries (see `CLAUDE.md`, "Giving diet advice", rule 7).
+skill.
 
 ## 7. Update the clone's files
 
