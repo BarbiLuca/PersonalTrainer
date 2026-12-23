@@ -221,10 +221,7 @@ the sandbox write paths: commands that write it (`measure add`, `catalog sync`,
    - `fibre_g`, `sugars_g`, `saturated_fat_g` and `salt_g` are `null` where YAZIO has no
      value (a real 0 stays 0; always `null` for quick entries): a total over a period
      counts only the non-`null` entries, so give the share of the period's kcal those
-     entries cover next to it;
-   - after every `diary write`, tell the person: the iPhone app counts the new entries
-     in the day totals at once, but lists them in the meals only after logging out of
-     YAZIO and back in (closing the app or switching day is not enough).
+     entries cover next to it.
 
 ## Opened packages
 

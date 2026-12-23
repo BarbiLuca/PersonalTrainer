@@ -294,9 +294,7 @@ change touches. After the person approves, in this order:
    for all the portions (fixed foods and supplements are not part of it). Then `pt grocy
    recipe add RECIPE.json`; exit code 2 wrote nothing: fix the input it names. An
    existing Grocy recipe proposed again as it is gets no second record.
-5. **iPhone**: after a `diary write`, give the person the reminder of `CLAUDE.md`, "Giving
-   diet advice", rule 7 (log out of YAZIO and back in to see the entries).
-6. **Preferences**: a stable preference stated in the session ("il pesce lo voglio in
+5. **Preferences**: a stable preference stated in the session ("il pesce lo voglio in
    padella") becomes an entry of `diet_rules`, written as step 7 of
    `.claude/skills/plan-menu/SKILL.md` says (its opening paragraph on editing
    `plan_inputs.yaml`, and its "Diet rules" item); a momentary one ("stasera niente pesce")

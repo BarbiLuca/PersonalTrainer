@@ -501,9 +501,6 @@ therefore go in `diet_rules` of `plan_inputs.yaml`, which moves with the clone.
   count the active kcal of the workout types in `YAZIO_CARDIO_TRAININGS`, read from YAZIO
   alone: gym sessions and walks are left out by choice, and no number adds or compares
   the kcal of Garmin or Hevy, so a session is never counted twice.
-- **YAZIO iPhone app cache.** Entries written through the API count in the day totals at
-  once, but appear in the app's meal lists only after logging out of YAZIO and back in.
-  Closing the app or switching day is not enough.
 - **`meals`, `diary write` and `yazio recipe` assume a way of logging your own recipes.** The
   "cooked-weight method": ingredients weighed raw, the cooked dish weighed, and the
   recipe's portion count set to the cooked grams, so 1 portion = 1 g eaten; dishes over
